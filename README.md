@@ -580,8 +580,10 @@ provider runs or fails. Completion, hover and navigation are subsequent work.
 Nerd-mode saves run the installed `nerd format` from PATH on a private temporary
 copy before atomic replacement. This includes Ctrl+S, `:w`, `:ww`, `:w!` and
 `:wq`; save-as uses the destination extension. Successful formatting updates every
-view of the buffer and adds one undo step if the text changed. Overwrite approval
-comes first. Missing/failing/timed-out formatters refuse the save and preserve
+view of the buffer and adds one undo step if the text changed. Ctrl+Z restores
+pre-format bytes; further undo reaches earlier edits, and Ctrl+R redoes them in
+order. Ordinary `:q` retains this undo/redo history through continuation recovery.
+Saving Nerd text again applies formatting again. Overwrite approval comes first. Missing/failing/timed-out formatters refuse the save and preserve
 buffer edits and the destination. Formatting runs in the background with a
 30-second child-process deadline; formatter output never reaches the terminal.
 Editing its buffer cancels the pending save. Quitting or killing a buffer also

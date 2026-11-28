@@ -2751,6 +2751,58 @@ def nerd_format_save(binary, folder):
         assert not list(Path("/tmp").glob(f"me-format-{session.process.pid}-*"))
 
 
+def nerd_format_history(binary, folder):
+    path = folder / "history.n"
+    states = [b"value:=1", b"value:=12", b"value:=123", b"value := 123\n", b"value := 1234\n"]
+    path.write_bytes(states[0])
+
+    def assert_checkpoint(applied):
+        snapshot = next((folder / "home/.config/me").glob("*/snapshot"))
+        data = snapshot.read_bytes()
+        offset = 0
+        def number():
+            nonlocal offset
+            value, = struct.unpack_from("<Q", data, offset)
+            offset += 8
+            return value
+        def text():
+            nonlocal offset
+            count = number()
+            value = data[offset:offset + count]
+            offset += count
+            return value
+        assert text() == b"ME/MS1/4"
+        assert text() == os.fsencode(folder)
+        assert number() == 1
+        assert text() == os.fsencode(path)
+        assert text() == states[3], "undo/redo changed the saved baseline"
+        assert number() == 1 and number() == 0  # Existing, present backing file.
+        assert text() == states[applied], "formatting undo restored different bytes"
+        assert number() == applied and number() == 4, "history was cleared or regrouped"
+        assert path.read_bytes() == states[3], "undo/redo rewrote the backing file"
+
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send("A23")  # Separate ordinary edits at offsets changed by formatting.
+        session.send(b"\x13")
+        await_screen(session, b"Saved")
+        assert path.read_bytes() == states[3]
+        session.normal()
+        session.send("kA4")  # Formatting added a newline; edit the preceding code line.
+        session.send(b"\x1a" * 4)
+        assert screen(session).splitlines()[0].rstrip().endswith(b" value:=1")
+        session.send(b"\x12" * 4)
+        assert screen(session).splitlines()[0].rstrip().endswith(b" value := 1234")
+        session.quit()
+    assert_checkpoint(4)
+    # Restart at every undo/redo position; retain both sides of the history cursor.
+    for applied, key in [(3, b"\x1a"), (2, b"\x1a"), (1, b"\x1a"), (0, b"\x1a"),
+                         (1, b"\x12"), (2, b"\x12"), (3, b"\x12"), (4, b"\x12")]:
+        with Session(binary, folder) as session:
+            session.send(key)
+            session.quit()
+        assert_checkpoint(applied)
+
+
 def nerd_format_failures(binary, folder):
     path = folder / "main.n"
     original = b"value:=42"
@@ -2891,7 +2943,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

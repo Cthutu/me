@@ -1089,3 +1089,37 @@ failure/timeout, missing Nerd, overwrite cancellation/approval, target changes,
 stale-save cancellation, responsive typing and save-and-quit continuation.
 Required commit/push and release installation follow. Installed formatter smoke,
 large-module responsiveness and binary identity are recorded on the sole panel.
+
+
+## T19 — Formatting undo and recovered history verification
+
+The existing format record already owns complete before/after document bytes.
+Keep it within ordinary document history, including continuation persistence;
+no separate snapshot files, exit-time deletion or diff-storage redesign are
+introduced. README and design §38 explain undoing formatting, saving again and
+retaining both undo and redo through ordinary quitting.
+
+The new native workspace regression mixes four ordinary edits with two actual
+installed-Nerd formats. It checks exact states across changing byte offsets,
+UTF-8 comments, CRLF conversion and final-newline insertion. Checkpoint/restore
+at all seven applied positions, including a wholly undone stack, then traverse
+both undo and redo chains for each recovered document. Disk bytes and saved
+baseline remain unchanged. An unchanged save preserves redo; reformatting after
+undo creates a new format record, replaces the redo suffix and keeps earlier
+edits undoable.
+
+The terminal regression edits numeric text before/after real asynchronous
+formatting, undoes/redoes the complete live sequence, and restarts at each of
+its five history positions. Checkpoint text, applied/count fields, baseline and
+disk bytes are asserted exactly. The fixture explicitly moves from the formatter's
+new trailing blank line before making its later code-line edit; the initial
+fixture's append targeted that blank line rather than its intended code line.
+
+No runtime history-alignment bug surfaced. All 202 native tests (90 ME + 112
+imported) and four focused terminal groups on both debug and release passed:
+formatting history, formatting save, continuation recovery and undo carets.
+Type checking, idempotent formatting, Python compilation, UTF-8 and diff checks
+passed. The rebuilt release is byte-identical to the prior installed executable,
+confirming this change adds regression coverage/documentation. Required commit,
+push and installation follow; installed history/restart checks and final revision
+are recorded on the sole task panel.

@@ -550,3 +550,12 @@ Run the installed `nerd format` on Nerd-mode saves. Save-as uses the destination
 mode. Initial safe execution, undo, shared-view and error behaviour are recorded
 in design §37. Generic mode/provider configuration and Markdown formatting remain
 open; Nerd formatting is now delivered by T18 rather than an unchosen provider.
+
+
+## Formatting undo history — settled
+
+Retain self-contained before/after bytes in the undo stack and verify complete
+edit/format/edit chains, including undo and redo after continuation recovery.
+Ordinary quitting preserves that history; exit-time deletion of external snapshot
+files would contradict continuation. Separate snapshot storage and smaller diffs
+are not part of T19. Saving again can reapply formatting as a new undoable edit.

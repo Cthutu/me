@@ -629,3 +629,21 @@ Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
   rerun. Type checking, idempotent formatting, Python compilation, UTF-8 and
   diff checks passed. Required commit/push and installation follow; the panel
   records the final revision and installed smoke results.
+
+
+### T19 — Verify formatting undo and recovered history — done
+
+- Keep existing self-contained before/after undo records; do not introduce
+  external snapshot files or change continuation/exit semantics.
+- Verify edits before/after multiple formats, full undo/redo, byte-offset changes,
+  UTF-8/endings, and checkpoint recovery at every applied history position.
+- Exercise real terminal undo/redo and restart with both undo and redo entries;
+  confirm memory history operations preserve disk bytes and the saved baseline.
+- Cover unchanged saves preserving redo and reformatting replacing its redo branch.
+- Verified: all 202 native tests (90 ME + 112 imported) and four focused
+  terminal groups on both debug and release passed: formatting history,
+  formatting save, continuation recovery and undo carets. Type checking,
+  idempotent formatting, Python compilation, UTF-8 and diff checks passed.
+  No runtime/history-alignment fix was needed; the release binary is unchanged.
+  Commit/push and installation follow; the panel records installed verification.
+  See design §38 for scope and behaviour.

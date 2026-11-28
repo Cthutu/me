@@ -1889,3 +1889,29 @@ a Markdown formatter or a generic configuration system.
 - Nerd owns the resulting layout and endings, including its trailing newline.
   Plain Text and Markdown saves preserve source bytes. This supersedes earlier
   blanket statements that saving never reformats; loading still preserves bytes.
+
+
+## 38. Formatting undo and continuation verification (T19)
+
+Matt agreed to strengthen verification of formatting within ordinary undo/redo
+history and across restart. Keep the existing self-contained undo representation:
+`EditRecord` owns removed and added bytes; a formatting edit stores the complete
+before/after document as one record. No separate snapshot files or exit-time
+cleanup mechanism are introduced. Smaller grouped diffs remain a possible future
+optimisation, not agreed implementation work.
+
+- Undo later edits, then formatting, then earlier edits against their respective
+  document states; redo reconstructs the same states in order. Undo/redo never
+  rewrites the backing file or advances the saved baseline.
+- Ordinary continuation includes the history cursor and both undo and redo
+  entries. Restore must validate both chains, including when every edit has
+  been undone. Ordinary `:q` preserves history; it is not deleted on exit.
+- Formatting is a normal edit: saving a still-formatted document after undoing a
+  later edit preserves redo when no text changes. Saving unformatted text after
+  undoing formatting adds a fresh format record and replaces the old redo branch,
+  while earlier edits remain undoable.
+- Native regression coverage mixes two formats with edits at changing byte
+  offsets, UTF-8 comments, CRLF conversion and absent final newlines. Checkpoint
+  and restore every history position, then undo and redo every recovered chain.
+  Terminal coverage exercises real Ctrl+Z/Ctrl+R and restarts at each applied
+  position, checking exact checkpoint text, history sizes and unchanged disk bytes.

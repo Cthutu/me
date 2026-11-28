@@ -1674,3 +1674,136 @@ test "Nerd saves format clean buffers, preserve shared positions and keep one un
         }
     }
 }
+
+test {
+
+    format_history_edit :: fn (doc   : ^Document,
+                               range : TextRange,
+                               text  : string) -> void\string {
+        on doc.edit(range, text) {
+            _change => {
+            }
+
+            _error! => return "Cannot apply formatting-history fixture edit"!
+        }
+    }
+
+    assert_format_history :: fn (doc: ^Document, states: []string) {
+        assert doc.history.count + 1 == states.count
+        assert doc.text() == states[doc.applied]
+        for doc.applied > 0 {
+            assert doc.undo_edit() != nil
+            assert doc.text() == states[doc.applied]
+        }
+        assert doc.undo_edit() == nil
+        for doc.applied < doc.history.count {
+            assert doc.redo_edit() != nil
+            assert doc.text() == states[doc.applied]
+        }
+        assert doc.redo_edit() == nil
+    }
+
+    exercise_format_history :: fn () -> void\string {
+        scratch : arena
+        defer scratch.done()
+        pid      := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
+        path     := scratch.pr($"/tmp/me-format-history-{pid}.n")
+        snapshot := scratch.pr($"/tmp/me-format-history-{pid}.snapshot")
+
+        defer _ := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+        defer _ := syscall(SYS_UNLINK, snapshot.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+        states := [
+            "value:=1",
+            "-- café\r\nvalue:=1",
+            "-- café\r\nvalue:=22",
+            """
+                -- café
+                value := 22
+                """,
+            "-- café\nvalue := 22\nother:=4",
+            """
+                -- café
+                value := 22
+                other := 4
+                """,
+            """
+                -- café
+                value := 7
+                other := 4
+                """,
+        ]
+        atomic_write(^scratch, path, states[0], no)?
+        workspace : Workspace
+        workspace.lock_fd = -1
+        defer workspace.release()
+        own(^workspace.folder, "/tmp")
+        own(^workspace.session_path, snapshot)
+        workspace.persistent = yes
+        workspace.open_file(^scratch, path)?
+        entry := workspace.active_document()
+        doc   := ^entry.text
+
+        format_history_edit(doc, { start: 0 end: 0 }, "-- café\r\n")?
+        assert doc.text() == states[1]
+        format_history_edit(doc, { start: doc.text().count - 1 end: doc.text().count }, "22")?
+        assert doc.text() == states[2]
+        workspace.save(^scratch, 0, "", no, no)?
+        assert doc.text() == states[3] && doc.applied == 3
+        format_history_edit(doc, { start: doc.text().count end: doc.text().count }, "other:=4")?
+        assert doc.text() == states[4]
+        workspace.save(^scratch, 0, "", no, no)?
+        assert doc.text() == states[5] && doc.applied == 5
+        number := doc.line_start(1) + 9
+        format_history_edit(doc, { start: number end: number + 2 }, "7")?
+        assert doc.text() == states[6] && doc.applied == 6
+        assert_format_history(doc, states[..])
+        -- Recover every applied position, including an entirely undone stack.
+        -- The codec must retain and validate the redo suffix as well as undo.
+        for {
+            applied := doc.applied
+            workspace.checkpoint(^scratch)?
+            restored : Workspace
+            restored.lock_fd = -1
+            defer restored.release()
+            own(^restored.folder, "/tmp")
+            own(^restored.session_path, snapshot)
+            restored.restore(^scratch)?
+            recovered := restored.active_document()
+            assert recovered.text.applied == applied
+            assert recovered.text.text() == states[applied]
+            assert bytes_text(recovered.disk) == states[5]
+            assert recovered.modified() == (applied != 5)
+            assert_format_history(^recovered.text, states[..])
+            assert read_file(^scratch, path)? == states[5]
+            on applied == 0 => break
+            assert doc.undo_edit() != nil
+        }
+        assert_format_history(doc, states[..])
+        -- An unchanged format/save preserves an existing redo branch.
+        assert doc.undo_edit() != nil
+        workspace.save(^scratch, 0, "", no, no)?
+        assert doc.applied == 5 && doc.history.count == 6
+        assert doc.redo_edit() != nil && doc.text() == states[6]
+        -- Reformatting after undo is a new edit: replace the redo branch,
+        -- retaining all preceding edits and the ability to undo that format.
+        assert doc.undo_edit() != nil && doc.undo_edit() != nil
+        assert doc.text() == states[4]
+        workspace.save(^scratch, 0, "", no, no)?
+        assert doc.applied == 5 && doc.history.count == 5
+        assert doc.redo_edit() == nil
+        assert_format_history(doc, states[..6])
+        assert read_file(^scratch, path)? == states[5]
+    }
+
+}
+
+test "formatting undo chains and redo branches remain exact through every continuation position" {
+    on exercise_format_history() {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}
