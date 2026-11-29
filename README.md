@@ -107,7 +107,7 @@ these letters remain literal text in Insert and prompts.
 | `I` | Insert at first non-whitespace |
 | `o` / `O` | New line below / above with intelligent indentation |
 | `w` / `e` / `b` | Move to next word start / current or next word end / previous word start |
-| `W` / `E` / `B` | Extend selection with the corresponding word motion |
+| `W` | Select the whole current word; repeat to extend through the next word |
 | `q` | Select a line; repeats extend |
 | `y` / `x` / `v` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` | Delete selection and enter Insert; no selection just enters Insert |
@@ -118,6 +118,7 @@ these letters remain literal text in Insert and prompts.
 | Ctrl+D | Duplicate selected lines below (keeping the copy selected), or the current line at the same display column; clear character selections; one undo |
 | Ctrl+Z / Ctrl+R | Undo / redo |
 | Ctrl+S | Save active document; unnamed opens `:w ` |
+| Ctrl+Q | Quit like `:q`, preserving unsaved work in the continuation snapshot |
 | Ctrl+N | New unnamed buffer in the current pane; start in Normal |
 | Normal `[` / `]` / `.` | Start recording / finish recording / replay |
 | Ctrl+G | Cancel unfinished recording; preserve edits and previous macro |
@@ -187,15 +188,19 @@ Legacy Ctrl+H/Ctrl+Backspace remappings cannot be distinguished from ordinary
 Backspace without configuration or enhanced keyboard reporting.
 
 Positive Normal counts prefix arrows, `h`/`j`/`k`/`l`, word/paragraph/page
-movement, `w`/`e`/`b`, `W`/`E`/`B` and `q`. For example, `3j` moves down three lines and `3q` selects
+movement, `w`/`e`/`b`, `W` and `q`. For example, `3j` moves down three lines and `3q` selects
 three lines; `qqq` also selects three lines.
-Word ends are the boundary after the final grapheme, so `E` includes the last
-character. Shift word motions retain the selection anchor; lowercase word
-motions collapse selection at their destination. Neither rewinds to include text
-before the caret. Words include letters/digits/underscores; punctuation forms
-separate runs. Whitespace, including newlines, separates runs. `w`/`W` advance
-to the next run's start; `e`/`E` skip whitespace and reach a run's end; `b`/`B`
-return to the current run's start, or the previous run when already at a start.
+Word ends are caret boundaries after the final whole grapheme. Lowercase word
+motions collapse selection at their destination. `W` initially selects the entire
+word containing the caret, including text before it; on whitespace it selects the
+next word. Repeated `W` extends through another word, including intervening
+separators; `3W` selects three runs. Words include letters/digits/underscores,
+with punctuation forming separate runs. `E` and `B` have no Normal-mode binding.
+All six letters remain literal text in Insert and prompts.
+
+Ctrl+Q works from editing, prompts and popups, including during recording. It
+uses the same checkpoint/failure safeguards as `:q`, without saving backing files;
+quitting cancels the draft recording and preserves the previous completed macro.
 
 A count also prefixes `dd` for line deletion. Pending `d` waits for its second
 `d`; Escape cancels, and an invalid continuation cancels with an error.

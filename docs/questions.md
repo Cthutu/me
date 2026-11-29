@@ -153,17 +153,17 @@ Remaining:
 ## Next: selection units and typed paste
 
 - Adopt experimental Normal bindings: `y` copy, `x` cut, `v` paste, `q` line,
-  `c` changes selection. T22 supersedes the former `w` whole-word selector.
+  `c` changes selection. T23 binds whole-word selection to `W`; lowercase `w/e/b` move.
 - Yank preserves selection; cut leaves caret at deletion point; characterwise
   paste replaces selection or inserts at caret, as one undo operation.
-- `q` includes the line ending; T22 word motions and Shift selection start at
-  the active caret (design §41).
+- `q` includes the line ending; T23 `W` selects the whole containing word and
+  extends on repetition (design §42).
 - Preserve characterwise/linewise clipboard metadata so `v` can distinguish them.
 
 1. Linewise paste without selection inserts below the current line (settled).
    How should it behave with an existing characterwise/linewise selection?
-2. T22 settles `w/e/b` movement and `W/E/B` selection, including counts and
-   existing anchors; see design §41. Repeated `q` still extends line selection.
+2. T23 keeps `w/e/b` movement and binds whole-word selection/extension to `W`,
+   including counts; `E/B` are unbound in Normal. See design §42. Repeated `q` still extends line selection.
    `<num>q` is also supported. Ctrl+D duplicates below, moves to the duplicate
    at the same column and is one undo operation. Latest Ctrl-command policy
    supersedes state preservation: Ctrl+D enters Normal. Define selection handling.
@@ -289,8 +289,8 @@ Remaining:
    is settled for all except `i`, which preserves it.
    When Left/Right cancels selection, collapse to that edge or move one character
    from the active end? What should Up/Down do?
-4. T22 settles word motions and selection from the active caret, preserving
-   anchors for Shift and retaining existing word/punctuation runs; see design §41.
+4. T23 settles `W` as whole-word selection initially and extension through the
+   next word afterwards, retaining existing word/punctuation runs; see design §42.
 5. Clipboard expectations: desktop clipboard, internal clipboard, terminal/SSH,
    keyboard copy/paste, and mouse selection?
 
@@ -573,9 +573,10 @@ queued work. Rename binding/review, word search boundaries/case/wrapping, brace
 scope/lexical exclusions, and find alphabet/ordering/cancellation/pane scope and
 two-character display still need decisions. Do not infer Vim semantics for `f`.
 
-## Word motion adjustment before T21 — agreed
+## Word command adjustments before T21 — agreed
 
-Implement T22 first: Normal `w/e/b` move, and `W/E/B` extend selection with the
-same motion. Counts, partial-word behaviour and the initial boundary convention
-are recorded in design §41. The old whole-word `w` selector is superseded;
-rename, `*`, `%` and labelled `f` remain queued as T21.
+T22 delivered lowercase `w/e/b` movement. T23 supersedes its uppercase selection
+policy: `W` selects the whole containing word initially and extends through later
+words on repeats/counts; `E/B` have no Normal binding. Ctrl+Q invokes `:q`'s
+safe snapshot-based quit, including cancellation of draft recordings. Initial
+edge policies are in design §42. Rename, `*`, `%` and labelled `f` remain queued.

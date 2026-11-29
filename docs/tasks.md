@@ -664,7 +664,7 @@ Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
   `remove-linux-libc` at `428d6826`. Local Nerd main is integrated; remote Nerd
   main is unchanged. The completed worktree/local branch have been removed.
 
-### T21 — Navigation and selection follow-ups — queued after T22
+### T21 — Navigation and selection follow-ups — queued after T23
 
 - Rename symbol; binding and review interaction remain open.
 - `*`: next instance of the word under the cursor.
@@ -675,6 +675,8 @@ Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
 - Detailed agreed behaviour and unresolved policies are in design §40/questions.
 
 ### T22 — Word movement and Shift selection — done
+
+Uppercase selection policy superseded by T23; lowercase movement remains.
 
 - Deliver before the T21 navigation work: lowercase `w/e/b` move; `W/E/B`
   extend selection using the corresponding word-start/end/backwards motion.
@@ -688,3 +690,21 @@ Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
   Type checking, idempotent formatting, Python compilation, UTF-8 and diff
   checks passed. Required commit/push and installation follow; installed
   verification and the final revision are recorded on the sole panel.
+
+### T23 — Whole-word W selection and Ctrl+Q — done
+
+- Keep lowercase `w/e/b`; `W` selects the whole current word initially, then
+  extends through the next word per press/count. Remove Normal `E/B` bindings.
+- Preserve Unicode/BOM safety, counts, reversed selection spans and recording.
+- Ctrl+Q invokes `:q` semantics, including snapshots, non-persisting/checkpoint
+  failure safeguards, pending UI input and recording cancellation. See design §42.
+- Verified: 214 native tests (102 ME + 112 imported), nine focused debug and
+  nine release terminal groups passed: word motions, Ctrl+Q, normal/line deletion,
+  macro failure/playback, recovery, confirmation recovery and picker recovery.
+  Type checking, stable formatting, Python compilation, UTF-8 and diff checks
+  passed. Required commit/push/install follow; final revision and installed
+  verification are recorded on the sole panel.
+- Nerd formatter UTF-8 boundary fix `b7a92b00` passed its full gate (77 passed,
+  zero failures, two skips), was pushed on its fix/libc branches and installed
+  directly from `~/nerd` on `remove-linux-libc`. Local Nerd main is integrated;
+  remote Nerd main is unchanged. Completed worktree/local branch removed.

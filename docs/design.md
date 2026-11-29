@@ -1942,7 +1942,7 @@ optimisation, not agreed implementation work.
 
 ## 40. Navigation and selection follow-ups — agreed, queued (T21)
 
-After T20 and the T22 word-motion adjustment, add:
+After T20 and the T22/T23 word-command adjustments, add:
 
 - Rename symbol through the language service; its binding and edit review
   interaction remain to be settled.
@@ -1959,7 +1959,10 @@ After T20 and the T22 word-motion adjustment, add:
   The label alphabet, ordering, cancellation, pane scope when a buffer appears
   in multiple panes and exact two-character presentation remain to be settled.
 
-## 41. Word movement and Shift selection — agreed (T22)
+## 41. Word movement and Shift selection — historical T22 delivery
+
+The W/E/B selection policy below is superseded by T23 (§42); lowercase movement
+remains delivered.
 
 - In Normal, `w` moves to the next word start, `e` to the current/next word end,
   and `b` backwards to a word start. `W`, `E` and `B` extend selection using the
@@ -1979,3 +1982,26 @@ After T20 and the T22 word-motion adjustment, add:
   Word movement creates no undo records and remains usable in macro recording
   and playback. Ctrl+word movement, `q` line selection and pending `d` retain
   their current behaviour. T21's other navigation work remains queued afterwards.
+
+## 42. Whole-word W selection and Ctrl+Q — agreed (T23)
+
+- Keep Normal lowercase `w/e/b` movement exactly as delivered in T22. Replace
+  `W` with whole-word selection and remove the Normal `E` and `B` bindings.
+- With no selection, `W` selects the entire containing word, including its
+  beginning when the caret is inside it. On whitespace, select the next word.
+  With a selection, extend from its end through the following word, keeping the
+  full original span even when it was reversed. Repeated/count-prefixed `W`
+  includes intervening separators. Retain word/punctuation run classification.
+- Clamp at EOF, without adding trailing whitespace when no later word exists.
+  Preserve whole graphemes and the non-editable BOM. `W` selects characterwise.
+  All letters remain literal in Insert/prompts. Semantic selection remains
+  recordable/replayable and adds no undo entries by itself.
+- Ctrl+Q invokes the same safe-quit path as `:q`, from editing, prompts and
+  popups. Honour legacy control bytes and enhanced physical reports; releases
+  and paired text must not trigger another action. Cancel a pending go-to prefix.
+- Quit checkpoints unsaved named/unnamed/hidden work, without writing backing
+  files. Checkpoint failures and non-persisting dirty sessions prevent quitting.
+  Cancel an unfinished recording while preserving the previous completed macro;
+  never record the quit shortcut as a playback action. Pending prompt text is
+  cancelled rather than executed.
+- Deliver this adjustment before the other T21 navigation/selection work.

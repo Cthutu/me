@@ -52,6 +52,7 @@ pub Command :: enum {
     Paste
     Change
     Save
+    Quit
     BufferPicker
     FilePicker
     ClosePane
@@ -351,9 +352,10 @@ impl View {
                 }
                 on start == text.count => return
                 kind := word_kind(text, start)
-                for start > 0 {
+                for start > doc.line_start(0) {
                     prior := previous_character(text, start)
-                    on word_kind(text, prior) != kind => break
+                    on prior < doc.line_start(0) ||
+                        word_kind(text, prior) != kind => break
                     start = prior
                 }
                 self.selection.anchor = start
@@ -365,15 +367,20 @@ impl View {
                     word_kind(text, start) == 0 {
                     start = next_character(text, start)
                 }
+                on start == text.count => return
+                self.selection.anchor = self.selection.start()
             }
         }
         for index in [0 .. count] {
+            next_start := start
             on index > 0 => {
-                for start < text.count && word_kind(text, start) == 0 {
-                    start = next_character(text, start)
+                for next_start < text.count &&
+                    word_kind(text, next_start) == 0 {
+                    next_start = next_character(text, next_start)
                 }
             }
-            on start >= text.count => break
+            on next_start >= text.count => break
+            start = next_start
             kind := word_kind(text, start)
             for start < text.count &&
                 word_kind(text, start) == kind {
@@ -512,7 +519,7 @@ test "word motions use run boundaries, counts and whole Unicode graphemes" {
     assert view.selection.empty() && view.selection.active == 3
 }
 
-test "Shift word motions retain their anchor and lowercase motions clear selection" {
+test "explicitly extended word motions retain their anchor and lowercase motions clear selection" {
     doc : Document
     defer doc.release()
     on doc.load("one two, three") {
@@ -537,4 +544,51 @@ test "Shift word motions retain their anchor and lowercase motions clear selecti
     view.move(^doc, Direction.WordEnd, 1, yes)
     assert !view.linewise
     assert doc.history.count == 0
+}
+
+test "whole-word selection starts inside words and extends through later words" {
+    doc : Document
+    defer doc.release()
+    on doc.load("one two, three  ") {
+        _success => {
+        }
+
+        error! => {
+            assert no, error.show()
+        }
+    }
+    view : View
+    view.place(^doc, 1, no)
+    view.select_word(^doc, 1)
+    assert view.selection.anchor == 0 && view.selection.active == 3
+    view.select_word(^doc, 1)
+    assert view.selection.anchor == 0 && view.selection.active == 7
+    view.select_word(^doc, 1)
+    assert view.selection.active == 8
+    view.select_word(^doc, 99)
+    assert view.selection.active == 14
+    view.select_word(^doc, 1)
+    assert view.selection.active == 14
+    view.selection = { anchor: 7 active: 4 }
+    view.select_word(^doc, 1)
+    assert view.selection.anchor == 4 && view.selection.active == 8
+    view.place(^doc, 5, no)
+    view.select_word(^doc, 2)
+    assert view.selection.anchor == 4 && view.selection.active == 8
+    assert doc.history.count == 0
+    on doc.load("﻿👩‍💻 é 字") {
+        _success => {
+        }
+
+        error! => {
+            assert no, error.show()
+        }
+    }
+    view.place(^doc, 3, no)
+    view.select_word(^doc, 1)
+    assert view.selection.anchor == 3 && view.selection.active == "﻿👩‍"
+        +"💻".count
+
+    view.select_word(^doc, 2)
+    assert view.selection.anchor == 3 && view.selection.active == doc.text().count
 }

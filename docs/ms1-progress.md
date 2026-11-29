@@ -1223,3 +1223,56 @@ passed. Required commit/push and release installation follow; installed
 motion/deletion verification and the final revision are recorded on
 the sole agreed-task panel. T21's rename/word-instance/brace/labelled-find work
 remains queued after this adjustment; see design §41 and tasks.
+
+
+## T23 — Whole-word W selection and Ctrl+Q
+
+Normal `W` now selects the entire containing word, including the beginning when
+starting inside it. On whitespace it selects the next run. Repeats/counts extend
+through later runs and intervening separators, retaining the full original span
+of reversed selections. No later word means no added trailing whitespace.
+Selection stays characterwise and respects complete graphemes and the BOM.
+Lowercase `w/e/b` movement remains; `E/B` are unbound in Normal and literal in
+Insert/prompts. Semantic selection remains recordable without extra undo entries.
+
+Ctrl+Q invokes the existing `:q` safe-quit path globally, including Insert,
+prompts, popups and draft recordings. Cancel unfinished prompt input and go-to
+prefixes; checkpoint unsaved work without saving backing files. Retain checkpoint
+failure and non-persisting-session safeguards. Cancel the macro draft while
+preserving the previous completed recording; quit is never a recorded action.
+Legacy control bytes and enhanced physical reports are supported, with releases
+and associated text suppressed appropriately.
+
+Native coverage verifies keyboard mappings/counts, whole/partial words,
+punctuation, trailing whitespace, reversed spans, BOM/Unicode and cancellation
+with unsafe-session refusal. Real PTYs verify exact movement/deletion bytes,
+counts, removed bindings, Insert literals, recording/playback and grouped undo,
+enhanced Shift+W, Ctrl+Q releases, snapshots across restart, unfinished prompt
+cancellation, popup quit and terminal restoration.
+
+Final UTF-8 validation exposed a Nerd formatter defect: byte-width string
+wrapping inserted quotes inside an emoji's UTF-8 sequence. Native compilation
+had accepted the resulting byte fragments, so UTF-8 source validation was
+essential. A dedicated compiler worktree adds UTF-8 boundary-aware splits and
+regressions for two-, three- and four-byte characters; the old installed compiler
+fails those cases. This is fixed in Nerd rather than hidden by changing the ME
+assertion. Nerd `b7a92b00` passed the full gate (77 passed, zero failures, two skips),
+including LLVM/C and both compiler profiles. `just format` left the validated
+diff unchanged. The fix is backed up on `agent/fix/format-utf8-boundaries` and
+fast-forwarded into local Nerd `main` and the existing `remove-linux-libc`
+checkout; remote Nerd `main` remains unchanged. `just install` ran directly in `~/nerd` on `remove-linux-libc`; its binary matches
+the installed executable and the installed formatter regression passed. That
+branch is pushed to `agent/remove-linux-libc`. The completed worktree and merged
+local temporary branch have been removed; only `~/nerd` remains. Gate evidence
+is retained locally under `_tmp`.
+
+Final ME checks passed with the updated installed compiler: 214 native tests
+(102 ME + 112 imported), type checking, stable formatting, Python compilation,
+UTF-8 and diff checks. Formatting settled after the second pass; a third pass
+left the final source unchanged. Nine focused debug and nine release terminal
+groups passed: word motions, Ctrl+Q, normal and counted line deletion, macro
+failure/playback, recovery, confirmation recovery and buffer-picker recovery.
+The source-only UTF-8 defect was repaired without changing the assertion's
+meaning. Required ME commit/push and release installation follow; the sole
+agreed-task panel records the final revision, installed motion/quit checks and
+binary identity. T21 remains the next agreed navigation work.

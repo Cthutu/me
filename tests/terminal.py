@@ -220,6 +220,36 @@ def cli_files(binary, folder):
     assert rejected.returncode == 2 and b"[filename ...]" in rejected.stderr
 
 
+def control_quit(binary, folder):
+    path = folder / "unsaved.txt"
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send("iunsaved")
+        session.send(b"\x11")
+        session.wait()
+    assert not path.exists(), "Ctrl+Q saved the backing file"
+    with Session(binary, folder) as session:
+        assert b"unsaved" in screen(session), "Ctrl+Q did not checkpoint unsaved edits"
+        session.send(b"\x1b[113;5:3u")
+        assert session.process.poll() is None, "Ctrl+Q release quit the editor"
+        session.send(b"\x1b[H[iA")
+        session.normal()
+        session.send("]")
+        session.send("[iB")
+        session.send(b"\x1b[113;5;17u\x1b[113;5:3u")
+        session.wait()
+    with Session(binary, folder) as session:
+        assert b"ABunsaved" in screen(session), screen(session)
+        session.send(",")
+        session.send(b"\x11")
+        session.wait()
+    with Session(binary, folder) as session:
+        assert b"ABunsaved" in screen(session)
+        session.send(":e unfinished")
+        session.send(b"\x11")
+        session.wait()
+    assert not path.exists() and not (folder / "unfinished").exists()
+
+
 def recovery(binary, folder):
     path = folder / "note.txt"
     with Session(binary, folder, "-r", "note.txt") as session:
@@ -2085,7 +2115,7 @@ def delete_lines(binary, folder):
         session.send("di")  # invalid continuation cancels without entering Insert
         assert b"Expected d" in screen(session)
         session.normal()
-        session.send("E2dd")  # an explicit count also works with an existing selection
+        session.send("W2dd")  # an explicit count also works with an existing selection
         session.send(b"\x13")
         assert path.read_bytes() == b"three\r\nfour\r\nfive"
         session.send(b"\x1a\x13")
@@ -2107,7 +2137,7 @@ def delete_lines(binary, folder):
         session.send("idd")
         session.send(b"\x13")
         assert path.read_bytes() == b"ddfive", "Insert dd was not literal"
-        session.send(b"\x1b[HEd")  # select from the word start, then delete immediately
+        session.send(b"\x1b[HWd")  # select from the word start, then delete immediately
         session.send(b"\x13")
         assert path.read_bytes() == b""
         session.quit()
@@ -2130,28 +2160,34 @@ def word_motions(binary, folder):
         session.send("eb")
         assert b"1:8" in screen(session), screen(session)
         for recipe, expected in [
-            ("Ed", b" two, three\nfour five\n"),
-            ("Wd", b"two, three\nfour five\n"),
-            ("wwBd", b"one , three\nfour five\n"),
-            ("2Ed", b", three\nfour five\n"),
-            ("lEd", b"o two, three\nfour five\n"),
+            ("Wd", b" two, three\nfour five\n"),
+            ("WWd", b", three\nfour five\n"),
+            ("2Wd", b", three\nfour five\n"),
+            ("lWd", b" two, three\nfour five\n"),
+            ("wWd", b"one , three\nfour five\n"),
         ]:
             session.send(b"\x1b[H" + recipe.encode() + b"\x13")
             assert path.read_bytes() == expected, (recipe, path.read_bytes(), screen(session))
             session.send(b"\x1a\x13")
             assert path.read_bytes() == original
+        session.send(b"\x1b[HEB")
+        assert b"1:1" in screen(session) and b"Unknown Normal command" in screen(session), screen(session)
+        session.send("WEd\x13")
+        assert path.read_bytes() == b" two, three\nfour five\n", "removed E changed the W selection"
+        session.send(b"\x1a\x13")
+        assert path.read_bytes() == original
         session.send(b"\x1b[HiwWeEbB\x13")
         assert path.read_bytes() == b"wWeEbB" + original, "word keys were not literal in Insert"
         session.send(b"\x1a" * 6 + b"\x13")
         assert path.read_bytes() == original
-        session.send(b"\x1b[H[Ed].\x13")
-        assert path.read_bytes() == b", three\nfour five\n", "word end selection failed in macro playback"
+        session.send(b"\x1b[H[Wd].\x13")
+        assert path.read_bytes() == b" , three\nfour five\n", "whole-word selection failed in macro playback"
         session.send(b"\x1a\x13")
         assert path.read_bytes() == b" two, three\nfour five\n", "macro replay did not undo as one edit"
         session.send(b"\x1a\x13")
         assert path.read_bytes() == original
         session.send(b"\x1b[H\x1b[87;2;87u\x1b[87;2:3ud\x13")
-        assert path.read_bytes() == b"two, three\nfour five\n", ("enhanced Shift+W/release", path.read_bytes(), screen(session))
+        assert path.read_bytes() == b" two, three\nfour five\n", ("enhanced Shift+W/release", path.read_bytes(), screen(session))
         session.quit()
 
 
@@ -2163,7 +2199,7 @@ def normal_delete(binary, folder):
         session.send("d")
         session.send(b"\x13")
         assert path.read_bytes() == b"abc\nz", "d split a Unicode grapheme"
-        session.send("Ed")
+        session.send("Wd")
         session.send(b"\x13")
         assert path.read_bytes() == b"\nz", "d did not delete the selected word"
         session.send(b"\x1a\x13")
@@ -2288,10 +2324,10 @@ def repeat_failure(binary, folder):
     with Session(binary, folder, "-r", "source.txt") as session:
         session.send("[iX")
         session.normal()
-        session.send("Ey]")  # selection/copy succeeds in this buffer
+        session.send("Wy]")  # selection/copy succeeds in this buffer
         session.send(b"\x0e")
         session.normal()
-        session.send(".")  # after inserting X, E at EOF leaves no selection for y
+        session.send(".")  # after inserting X, W at EOF leaves no selection for y
         shown = screen(session)
         assert b"Replay stopped at step" in shown and b"No selection" in shown, shown
         session.send(b"\x13")
@@ -3093,7 +3129,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

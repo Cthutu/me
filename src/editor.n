@@ -1472,6 +1472,16 @@ impl Editor {
         }
     }
     pub execute :: fn (self: ^Self, scratch: ^arena, command: Command) -> void\string {
+        on command {
+            Quit => {
+                self.workspace.active_view().keyboard.goto_pending = no
+                on self.prompt_kind != 0 => self.prompt_cancel()
+                self.quit_safely(scratch)?
+                return
+            }
+            else => {
+            }
+        }
         on self.overwrite.active => {
             on command {
                 Escape => self.confirm_save(scratch, 27)?
@@ -2117,6 +2127,15 @@ impl Editor {
         return "Expected d to delete lines; Escape cancels"!
     }
     pub key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
+        on key.action != TermKeyAction.Release && key.scan_code == TermScanCode.Q && (key.modifiers & TERM_MOD_CONTROL) != 0 => {
+            self.suppress_character = key.character != nil
+            on self.execute(scratch, Command.Quit) {
+                _success => {
+                }
+                error! => self.tell(error)
+            }
+            return
+        }
         on self.diagnostics.active => {
             on (key.modifiers & TERM_MOD_ALT) != 0 && key.action != TermKeyAction.Release => {
                 on key.scan_code {
@@ -2299,6 +2318,14 @@ impl Editor {
     pub character :: fn (self: ^Self, scratch: ^arena, rune: u32) {
         on self.suppress_character => {
             self.suppress_character = no
+            return
+        }
+        on rune == 17 => {
+            on self.execute(scratch, Command.Quit) {
+                _success => {
+                }
+                error! => self.tell(error)
+            }
             return
         }
         on self.overwrite.active => {
@@ -4885,4 +4912,43 @@ test "navigation reuses unsaved buffers without changing another pane" {
             assert no, error
         }
     }
+}
+
+test "Ctrl Q quit semantics cancel a draft and retain unsafe-session protection" {
+    editor : Editor
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.lock_fd = -1
+    editor.workspace.add_empty()
+    on editor.execute(^scratch, Command.EnterInsert('i'.as(u32))) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on editor.execute(^scratch, Command.InsertText("dirty")) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    editor.recording.saved.push(RecordedAction { command: Command.Copy enabled: yes ... })
+    editor.recording.active = yes
+    on editor.execute(^scratch, Command.Quit) {
+        _success => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    assert !editor.quit && !editor.recording.active
+    assert editor.recording.saved.count == 1
+    assert editor.workspace.active_document().text.text() == "dirty"
+    assert editor.workspace.active_document().modified()
 }
