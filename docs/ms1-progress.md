@@ -1339,3 +1339,38 @@ Type checking, whole-source idempotent formatting, Python compilation, UTF-8 and
 diff checks passed. No Nerd changes were required. Required ME commit/push and
 release installation follow; the sole agreed-task panel records the final
 revision, installed feature checks and binary identity.
+
+
+## T24 — F2 terminal compatibility
+
+The reported silent F2 failure reproduces with CSI `ESC [ Q`, parameterised CSI
+`ESC [ 1 ; 1 Q` and tilde `ESC [ 12 ~`; the former SS3-only integration fixture
+(`ESC O Q`) passes against the same installed editor. The missing mappings belong
+to Nerd's `std.term`, before ME receives any key event. The fix adds F1–F4 CSI
+finals and traditional 11–14 tilde numbers there, preserving existing modifier
+and event-action handling. ME has no terminal-decoding workaround.
+
+The editor transport regression checks all four legacy forms plus enhanced CSI
+and tilde press/release pairs, cancellation without buffer edits, then ordinary
+rename preview/cancel/apply, per-buffer undo, stale replies and file races. It
+fails against the previous binary and passes when built with the fixed modules.
+The real Nerd rename scenarios and existing enhanced-key, diagnostics and
+Ctrl+HJKL terminal scenarios also pass against that debug build.
+
+Nerd `d34a821d` passed its complete debug/release gate (79 passed, zero failures,
+two platform skips), whole-repository formatting and the formatted terminal
+module's 110 native tests. The fix is pushed on `agent/fix/term-function-keys`
+and `agent/main`; `just install` ran directly in `~/nerd` on `main` at that
+revision. Installed compiler and terminal module bytes match the source release.
+The clean merged worktree/local branch were removed after retention/process
+checks; `~/nerd` is the sole remaining Nerd checkout.
+
+With the installed compiler/modules, ME type checking, all 225 native tests
+(112 ME + 113 imported), Python compilation and diff checks passed. Five focused
+debug and five release terminal scenarios passed: rename transport, real Nerd
+rename, enhanced-key actions, keyboard diagnostics and Ctrl+HJKL. The real-server
+regression now starts its Unicode rename using CSI F2 rather than a command,
+then checks preview, save, undo and redo. Required ME commit/push and `just
+install` follow; final revision and installed rename checks are recorded on the
+sole agreed-task panel. ME source needs no change: rebuilding incorporates the
+fixed standard-library decoder.

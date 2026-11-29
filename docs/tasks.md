@@ -719,3 +719,19 @@ Uppercase selection policy superseded by T23; lowercase movement remains.
   zero failures, two skips), was pushed on its fix/libc branches and installed
   directly from `~/nerd` on `remove-linux-libc`. Local Nerd main is integrated;
   remote Nerd main is unchanged. Completed worktree/local branch removed.
+
+
+### T24 — F2 terminal compatibility — done
+
+- Fix F2 failing to reach rename when terminals send CSI or tilde forms instead
+  of SS3. Correct Nerd's terminal decoder rather than add an ME workaround.
+- Cover legacy and enhanced F2 press/release reports through the real editor
+  input path, including cancellation and ordinary rename preview/apply/undo.
+- Nerd fix `d34a821d` passed the complete gate (79 passed, zero failures, two
+  platform skips), formatting and all 110 terminal-module/imported native tests.
+  Pushed to `agent/fix/term-function-keys` and `agent/main`, then installed
+  directly from `~/nerd` on `main`. Installed compiler/modules match the source
+  release; the clean merged worktree and local temporary branch are removed.
+- ME type checking and all 225 native tests (112 ME + 113 imported) passed.
+  Final terminal/release and installation evidence is in ms1-progress and the
+  sole agreed-task panel.

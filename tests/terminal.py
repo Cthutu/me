@@ -3209,8 +3209,18 @@ def rename_transport(binary, folder):
     environment = fake_nerd(folder)
     with Session(binary, folder, "-r", path.name, environment=environment) as session:
         await_screen(session, b"E:0")
-        session.send(b"\x1bOQ")
-        assert b":rename " in screen(session), screen(session)
+        # Terminals use SS3, CSI (with or without parameters), or tilde F2.
+        # Enhanced release reports must not open the prompt a second time.
+        for encoded in (b"\x1bOQ", b"\x1b[Q", b"\x1b[1;1Q", b"\x1b[12~",
+                        b"\x1b[1;1:1Q\x1b[1;1:3Q", b"\x1b[12;1:1~\x1b[12;1:3~"):
+            session.normal()
+            session.send(encoded)
+            assert b":rename " in screen(session), (encoded, screen(session))
+            # Escape cancels without changing the source or starting an LSP request.
+            session.send(b"\x1b", 0.15)
+            assert b":rename " not in screen(session), (encoded, screen(session))
+            assert path.read_bytes() == source
+        session.send(b"\x1b[1;1Q")
         session.send("renamed\r")
         await_screen(session, b"Rename to renamed")
         session.send("n")
@@ -3288,7 +3298,9 @@ def rename_real(binary, folder):
     with Session(binary, folder, "-r", path.name) as session:
         await_screen(session, b"E:0", seconds=10)
         session.command(str(line + 1))
-        session.command("rename renamed")
+        session.send(b"\x1b[1;1Q")
+        assert b":rename " in screen(session), screen(session)
+        session.send("renamed\r")
         await_screen(session, b"Rename to renamed", seconds=10)
         assert path.read_bytes() == original
         session.send("y")
