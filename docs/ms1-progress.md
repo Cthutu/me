@@ -1495,3 +1495,39 @@ focused rename terminal groups in both debug and release. Type checking,
 reviewed source formatting, Python compilation, UTF-8 and diff checks passed.
 Required commit/push and release installation follow; final revision, installed
 rename checks and binary identity are recorded on the sole agreed-task panel.
+
+
+## T28 — Rename highlights during name entry
+
+The T27 removal of the bottom preview also removed the only state that painted
+semantic occurrences. Name entry now has a separate read-only discovery state:
+a same-name Nerd LSP rename supplies exact ranges, and the parser optionally
+retains unchanged replacements for painting. The default application parser
+continues to discard unchanged edits. Discovery never applies its plan or
+changes buffer text, caret, gap position or undo history. Its reply does not
+replace text already typed in the field. Visible affected panes use the existing
+exact-range painter, including shared views and exclusion of spelling lookalikes.
+
+Enter cancels discovery and sends the actual new-name request, preserving T27's
+immediate validated application and per-buffer undo. Closing the field cancels
+both ready and pending discovery; Escape reaches the normal prompt handler even
+while a read-only request is pending. Old response IDs are discarded after
+cancellation or replacement. The existing source/caret/dependency/language checks
+also invalidate read-only ranges. Discovery errors keep the field editable.
+No bottom preview, extra confirmation, lexical guessing or Nerd changes were
+introduced.
+
+Native coverage retains unchanged semantic ranges without mutating the real
+buffer and checks shared-pane colours, unchanged geometry and cancellation.
+Terminal coverage checks fake and real Nerd highlights while the field remains
+open, typed input before delayed discovery, Escape before/after reply, early
+confirmation superseding discovery, semantic application, unsaved state and
+undo. Existing transport/version/error and cross-file tests are retained.
+
+Verification passed: all 230 native tests (117 ME + 113 imported) and all five
+focused rename terminal groups in debug and release, including real Nerd.
+Type checking, reviewed source formatting, Python compilation, UTF-8 and diff
+checks passed. The edge-placement renderer check now accepts variable feedback
+height while requiring the title above the source in the focused pane.
+Required commit/push and release installation follow; final revision, installed
+rename checks and binary identity are recorded on the sole agreed-task panel.

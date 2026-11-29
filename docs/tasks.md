@@ -793,3 +793,21 @@ Uppercase selection policy superseded by T23; lowercase movement remains.
   Type checking, reviewed source formatting, Python compilation, UTF-8 and
   diff checks passed. Commit/push and release installation follow; final
   revision and installed checks are recorded on the sole agreed-task panel.
+
+
+### T28 — Restore semantic highlights during rename entry — done
+
+- Highlight server-confirmed occurrences across visible affected panes while
+  the floating name field is open; exclude unrelated spelling matches.
+- Discover ranges with a read-only same-name LSP request, preserving text,
+  undo history and input typed before its reply.
+- Keep Enter as the single confirmation, immediate validated application and
+  per-buffer undo. Escape cancels pending discovery and the field together;
+  discard stale/late replies and clear highlights on cancellation/application.
+- Verify real Nerd, shared panes, unchanged edits, delayed discovery, early
+  confirmation, cancellation and existing rename transport/error/undo paths.
+- Verified: all 230 native tests (117 ME + 113 imported) and all five focused
+  rename terminal groups passed in debug and release, including real Nerd.
+  Type checking, reviewed formatting, Python compilation, UTF-8 and diff checks
+  passed. Required commit/push and release installation follow; final revision,
+  installed rename checks and binary identity are recorded on the sole panel.

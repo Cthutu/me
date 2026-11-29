@@ -2106,3 +2106,20 @@ remains delivered.
 - The preview machinery is retained for possible later use. Whether Markdown
   rename needs a preview remains undecided; Markdown rename is not delivered
   or newly committed by this change.
+
+
+## 47. Rename highlights during name entry — agreed (T28)
+
+- Keep the one-confirmation Nerd rename from §46 and restore exact semantic
+  occurrence highlights while its floating name field is open. Show confirmed
+  ranges across all visible affected panes, excluding spelling-only lookalikes.
+- On opening the field, send a same-name LSP rename request solely to discover
+  ranges. Retain unchanged edits for painting; never apply this read-only plan
+  or create undo history. Typing the new name does not restart discovery or
+  overwrite typed input when the reply arrives.
+- Enter cancels the discovery session and requests the actual new-name rename,
+  which retains §46's immediate validated application. Escape dismisses both
+  pending discovery and the field in one press. Late replies, closed fields and
+  changed source/caret/dependency/language state cannot leave stale highlights.
+- No bottom preview or second confirmation is reintroduced. Markdown policy
+  remains undecided.

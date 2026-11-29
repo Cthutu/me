@@ -113,14 +113,15 @@ impl RenamePlan {
         self.bytes = 0
     }
 
-    add_file :: fn (self       : ^Self,
-                    scratch    : ^arena,
-                    reader     : ^Json,
-                    edits_node : usize,
-                    path       : string,
-                    version    : ?u64,
-                    workspace  : ^Workspace,
-                    language   : ^NerdLsp) -> void\string {
+    add_file :: fn (self           : ^Self,
+                    scratch        : ^arena,
+                    reader         : ^Json,
+                    edits_node     : usize,
+                    path           : string,
+                    version        : ?u64,
+                    workspace      : ^Workspace,
+                    language       : ^NerdLsp,
+                    keep_unchanged : bool) -> void\string {
         on edits_node >= reader.nodes.count ||
             reader.nodes[edits_node].kind != JsonKind.Array => return "Invalid "
             +"rename edits"!
@@ -197,7 +198,8 @@ impl RenamePlan {
                 +"lid rename replacement"!
             text := reader.text(text_node)
             on text.count > 4096 => return "Rename replacement limit exceeded"!
-            on text == doc.text()[start..end] => {
+            on !keep_unchanged &&
+                text == doc.text()[start..end] => {
                 child = reader.nodes[child].after
                 again
             }
@@ -241,11 +243,12 @@ impl RenamePlan {
         transferred = yes
     }
 
-    pub parse :: fn (self      : ^Self,
-                     scratch   : ^arena,
-                     source    : string,
-                     workspace : ^Workspace,
-                     language  : ^NerdLsp) -> void\string {
+    pub parse :: fn (self           : ^Self,
+                     scratch        : ^arena,
+                     source         : string,
+                     workspace      : ^Workspace,
+                     language       : ^NerdLsp,
+                     keep_unchanged : bool = no) -> void\string {
         self.release()
         reader : Json
         defer reader.release()
@@ -268,7 +271,7 @@ impl RenamePlan {
             child := changes + 1
             for child < reader.nodes[changes].after {
                 path := uri_path(scratch, reader.nodes[child].key)?
-                self.add_file(scratch, ^reader, child, path, nil, workspace, language)?
+                self.add_file(scratch, ^reader, child, path, nil, workspace, language, keep_unchanged)?
                 child = reader.nodes[child].after
             }
         }
@@ -290,7 +293,7 @@ impl RenamePlan {
                     on version == nil => return "Invalid rename document "
                         +"version"!
                 }
-                self.add_file(scratch, ^reader, reader.field(child, "edits"), path, version, workspace, language)?
+                self.add_file(scratch, ^reader, reader.field(child, "edits"), path, version, workspace, language, keep_unchanged)?
                 child = reader.nodes[child].after
             }
         }
@@ -468,6 +471,7 @@ pub RenameRevision :: plex {
 pub RenameSession :: plex {
     pending         bool
     previewing      bool
+    highlighting    bool
     view_id         usize
     document_id     usize
     selection_start usize
@@ -482,6 +486,7 @@ impl RenameSession {
     pub cancel :: fn (self: ^Self) {
         self.pending = no
         self.previewing = no
+        self.highlighting = no
         self.plan.release()
         self.dependencies.clear()
         self.name.clear()
@@ -777,4 +782,46 @@ test "rename highlights use exact sorted semantic ranges" {
     assert !file.overlaps(8, 20)
     assert !file.overlaps(0, 3)
     assert !file.overlaps(25, 26)
+}
+
+test "rename highlight discovery retains unchanged semantic edits without mutating buffers" {
+    workspace : Workspace
+    defer workspace.release()
+    rename_fixture(^workspace, "value value value")
+    language : NerdLsp
+    defer language.release()
+    scratch : arena
+    defer scratch.done()
+    plan : RenamePlan
+    defer plan.release()
+    edits :=
+        """
+        [{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":5}},"newText":"value"},
+        {"range":{"start":{"line":0,"character":12},"end":{"line":0,"character":17}},"newText":"value"}]
+        """
+    reply := rename_reply(^scratch,
+                          bytes_text(workspace.active_document().path),
+                          edits)
+    on plan.parse(^scratch, reply, ^workspace, ^language, keep_unchanged = yes) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert plan.ready && plan.edits == 2
+    assert plan.files[0].overlaps(0, 5) && plan.files[0].overlaps(12, 17)
+    assert !plan.files[0].overlaps(6, 11)
+    assert workspace.active_document().text.text() == "value value value"
+    assert workspace.active_document().text.applied == 0
+    on plan.parse(^scratch, reply, ^workspace, ^language) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    assert !plan.ready && plan.edits == 0
 }

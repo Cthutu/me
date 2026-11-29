@@ -605,3 +605,11 @@ confirmed plan. Design §45 records the placement and resize behaviour.
 The user finds an additional preview unnecessary for LSP-backed Nerd rename.
 Enter in the name field now authorises the validated edits immediately when
 Nerd replies (design §46). A possible Markdown preview remains undecided.
+
+
+## Rename highlights without a preview (T28) — settled
+
+The user reported that removing the Nerd preview also removed the agreed
+occurrence highlights. Restore them during name entry using server-confirmed
+ranges, while retaining §46's single-confirmation rename. Design §47 records
+the read-only discovery and cancellation policy.

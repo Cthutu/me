@@ -219,8 +219,11 @@ resizing or edits cancel stale labels. No source text or undo history changes.
 F2 or `:rename` opens a small popup beside the source caret, with the Nerd
 identifier prefilled and selected; typing replaces it and Enter requests the
 rename. The popup moves above the caret near the bottom and stays within the
-focused pane. Invalid names remain editable. `:rename new_name` requests it
-directly. The installed LSP resolves the semantic occurrences, and ME applies
+focused pane. While the field is open, server-confirmed occurrences are
+highlighted across visible affected panes, excluding unrelated spelling matches.
+Discovery is read-only and does not change text or undo history. Invalid names
+remain editable. `:rename new_name` requests it directly. The installed LSP
+resolves the semantic occurrences, and ME applies
 its validated edits immediately without another confirmation. Changes remain
 unsaved, with one undo unit per affected buffer and other panes retained. Every
 target is revalidated before application. Pending replies are cancelled after

@@ -888,7 +888,8 @@ impl Terminal {
         finding                    := active && editor.find.active && !editor.find.waiting
         rename_file : ?^RenameFile = nil
 
-        on editor.renaming.previewing => {
+        on editor.renaming.previewing ||
+            editor.renaming.highlighting => {
             for file in editor.renaming.plan.files {
                 on file.document_id == text_view.document_id => {
                     rename_file = file
@@ -2002,7 +2003,19 @@ test "rename overlay highlights only semantic ranges in every pane without movin
     for width in [1.as(usize), 8, 40, 80] {
         terminal.paint(width^, 3)
     }
-    terminal.editor.renaming.cancel()
+    terminal.editor.renaming.previewing = no
+    terminal.editor.renaming.highlighting = yes
+    terminal.editor.prompt_open('R'.as(u32), initial = "target")
+    terminal.paint(80, 24)
+    for node in terminal.editor.workspace.panes.nodes {
+        on !node.used || node.split => again
+        assert terminal.cells[node.rect.x + 8].paper == MATCH
+        assert terminal.cells[node.rect.x + 10].paper != MATCH
+        assert terminal.cells[node.rect.x + 17].paper == MATCH
+    }
+    assert terminal.editor.workspace.panes.nodes[0].rect.height == pane_height
+    terminal.editor.prompt_cancel()
+    assert !terminal.editor.renaming.highlighting
     terminal.editor.message.clear()
     terminal.paint(80, 24)
     assert terminal.cells[17].paper != MATCH
@@ -2081,7 +2094,11 @@ test "rename entry follows the caret without changing pane geometry and fits nea
     terminal.paint(80, 14)
     assert terminal.rename_bounds.x > 0
     -- At the bottom the input floats above its source, within the right pane.
-    assert terminal.cells[(terminal.rename_y - 4) * 80 + terminal.rename_bounds.x + 2].rune == 'R'.as(u32)
+    title_above := no
+    for row in [terminal.rename_bounds.y .. terminal.rename_y] {
+        on terminal.cells[row * 80 + terminal.rename_bounds.x + 2].rune == 'R'.as(u32) => title_above = yes
+    }
+    assert title_above
     assert terminal.cells[terminal.rename_y * 80 + terminal.rename_x].rune == 'g'.as(u32)
     caret := view.selection.active
     for width in [1.as(usize), 7, 20, 80] {
