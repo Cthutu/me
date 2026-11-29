@@ -2090,3 +2090,19 @@ remains delivered.
   Recompute placement on resize using the rendered caret/scroll coordinates.
 - Enter transitions to the existing bottom review overlay and confirmed
   occurrence highlights. Escape dismisses the field without document edits.
+
+
+## 46. Direct Nerd rename — agreed (T27)
+
+- Confirming the floating name field with Enter requests Nerd's LSP rename;
+  apply the validated semantic edits as soon as the reply arrives. Direct
+  `:rename name` has the same behaviour. There is no second preview/Apply step.
+  This supersedes the Nerd preview transitions in §§43–45.
+- Retain the selected initial name, invalid-name feedback, asynchronous request
+  cancellation and source/version/dependency checks. Provider, plan and apply
+  validation failures return to the name field with the entered name retained.
+- Edits remain unsaved and preserve one undo unit per affected buffer and pane
+  focus. Use the existing all-target validation/application path.
+- The preview machinery is retained for possible later use. Whether Markdown
+  rename needs a preview remains undecided; Markdown rename is not delivered
+  or newly committed by this change.

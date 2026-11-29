@@ -276,7 +276,7 @@ impl Editor {
         self.cancel_definition()
         self.prompt_open('R'.as(u32), initial = self.rename_symbol())
         self.prompt_selected = self.prompt.count > 0
-        self.tell("Enter preview · Escape cancel · type to replace the "
+        self.tell("Enter rename · Escape cancel · type to replace the "
             +"selected name")
     }
 
@@ -337,10 +337,16 @@ impl Editor {
         on self.renaming.plan.parse(scratch, bytes_text(self.language.rename_reply), ^self.workspace, ^self.language) {
             _success => {
                 self.renaming.pending = no
-                self.renaming.previewing = yes
-                self.renaming.plan.preview(scratch, bytes_text(self.renaming.name), ^self.message)
-                self.message_scroll = 0
                 self.language.cancel_rename()
+                name := scratch.pr(bytes_text(self.renaming.name))
+                on self.apply_rename(scratch) {
+                    _ok => {
+                    }
+                    error! => {
+                        self.prompt_open('R'.as(u32), initial = name)
+                        self.tell(error)
+                    }
+                }
             }
             error! => {
                 name := scratch.pr(bytes_text(self.renaming.name))
@@ -362,6 +368,10 @@ impl Editor {
             on self.message_scroll > 0 => self.message_scroll -= 1 return
         }
         on rune != 13 && rune != 10 && rune != 'y'.as(u32) && rune != 'Y'.as(u32) => return
+        self.apply_rename(scratch)?
+    }
+
+    apply_rename :: fn (self: ^Self, scratch: ^arena) -> void\string {
         on !self.renaming.current(^self.workspace) => {
             self.cancel_rename() return "Rename cancelled: a buffer changed"!
         }

@@ -598,3 +598,10 @@ ready; spelling-only lookalikes are excluded. Enter applies, with Y/N retained.
 The user accepted a floating name field near the symbol where rename starts,
 with edge-aware positioning and the existing bottom overlay for reviewing the
 confirmed plan. Design §45 records the placement and resize behaviour.
+
+
+## Nerd rename confirmation (T27) — settled
+
+The user finds an additional preview unnecessary for LSP-backed Nerd rename.
+Enter in the name field now authorises the validated edits immediately when
+Nerd replies (design §46). A possible Markdown preview remains undecided.

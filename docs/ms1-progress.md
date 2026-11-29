@@ -1462,3 +1462,36 @@ leader overlay, mode presentation, graphemes/resize and pane controls. Type
 checking, reviewed source formatting, Python compilation, UTF-8 and diff checks
 passed. Required commit/push and release installation follow; final revision,
 installed rename checks and binary identity are recorded on the sole panel.
+
+
+## T27 — Direct Nerd rename
+
+The asynchronous Nerd rename reply now enters the existing validated application
+path immediately. Confirming the floating name field (including enhanced Enter)
+or using `:rename name` is the only confirmation. The field hints say Enter
+rename. The old preview renderer/plan presentation remain available internally
+for possible later modes; Markdown rename and its preview policy are undecided.
+This supersedes T25/T26's preview transition for Nerd.
+
+Application is shared with the retained preview handler. It still revalidates
+all targets, preserves pane focus, leaves edits unsaved and creates one undo
+unit per affected buffer. Provider/parse/application failures reopen the name
+field with the entered name. Requests cancelled by changed state or Escape
+cannot apply delayed replies. No Nerd changes or additional protocol calls
+were needed.
+
+The terminal rename scenarios now assert immediate semantic application with no
+review controls, enhanced Enter press/release behaviour, field error recovery,
+unsaved multi-file edits and per-buffer undo. Delayed requests test both caret
+movement and Escape cancellation, including no closed-target mounting or late
+source mutation. Version rejection retains the entered name. Real Nerd checks
+Unicode-sensitive positions, imported symbols and undo/redo. Existing native
+plan tests retain stale/overlap/resource-operation and all-target atomicity
+coverage; there is no longer an interactive pause between parsing and applying
+in which to run the former preview-time disk-change scenario.
+
+Verification passed: all 229 native tests (116 ME + 113 imported) and the four
+focused rename terminal groups in both debug and release. Type checking,
+reviewed source formatting, Python compilation, UTF-8 and diff checks passed.
+Required commit/push and release installation follow; final revision, installed
+rename checks and binary identity are recorded on the sole agreed-task panel.

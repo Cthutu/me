@@ -537,7 +537,7 @@ impl Terminal {
         title   := self.scratch.pr($"Rename {label}")
         message := bytes_text(self.editor.message)
 
-        on message.starts_with("Enter preview") => message = "Type to replace the selected name"
+        on message.starts_with("Enter rename") => message = "Type to replace the selected name"
         width    := on bounds.width > 52 { yes => 52.as(usize) else => bounds.width }
         padding  := on width >= 8 { yes => 2.as(usize) else => 0 }
         inner    := width - padding * 2
@@ -629,7 +629,7 @@ impl Terminal {
             }
         }
         on height >= 2 => self.text(left + padding, top + height - 1, "Enter "
-            +"preview · Esc cancel", GUTTER_INK, MENU_PAPER, inner)
+            +"rename · Esc cancel", GUTTER_INK, MENU_PAPER, inner)
     }
 
     paint_rename :: fn (self: ^Self) {

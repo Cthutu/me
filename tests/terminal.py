@@ -3222,13 +3222,8 @@ def rename_transport(binary, folder):
             assert path.read_bytes() == source
         session.send(b"\x1b[1;1Q")
         session.send("renamed\r")
-        await_screen(session, b"Rename to renamed")
-        session.send("n")
-        assert path.read_bytes() == source and other.read_bytes() == b"target\n"
-        session.command("rename renamed")
-        await_screen(session, b"Rename to renamed")
-        session.send(b"\x1b[121;1;121u\x1b[121;1:3u")
         await_screen(session, b"Renamed 3 occurrences")
+        assert b"Enter/Y Apply" not in screen(session), "Nerd rename still needs preview confirmation"
         assert b"1/2" in screen(session), "rename changed pane focus"
         assert path.read_bytes() == source and other.read_bytes() == b"target\n", "rename saved backing files"
         session.send(b"\x13")
@@ -3242,29 +3237,24 @@ def rename_transport(binary, folder):
         assert other.read_bytes() == b"target\n"
         session.quit()
     assert_lsp_gone(folder)
-    for mode in ["race", "rename-slow"]:
-        case = folder / mode
+    for action in ["move", "escape"]:
+        case = folder / action
         case.mkdir()
         path, other = case / "source.n", case / "other.n"
         path.write_bytes(source)
         other.write_bytes(b"target\n")
         (case / "rename.json").write_text(json.dumps({"result": {"changes": {path.as_uri(): [edit(0, 6)], other.as_uri(): [edit(0, 6)]}}}))
-        environment = fake_nerd(case, mode)
+        environment = fake_nerd(case, "rename-slow")
         with Session(binary, case, "-r", path.name, environment=environment) as session:
             await_screen(session, b"E:0")
             session.command("rename renamed")
-            if mode == "race":
-                await_screen(session, b"Rename to renamed")
-                other.write_bytes(b"external\n")
-                session.send("y")
-                assert b"Rename target changed on disk" in screen(session), screen(session)
-                assert b"1/1" in screen(session)
-            else:
-                session.send("l")
-                await_screen(session, b"Rename cancelled")
-                session.drain(0.8)
-                assert b"Rename to renamed" not in screen(session), screen(session)
-            assert path.read_bytes() == source
+            session.send("l" if action == "move" else b"\x1b", 0.15)
+            await_screen(session, b"Rename cancelled")
+            session.drain(0.8)
+            assert b"Renamed 2 occurrences" not in screen(session), screen(session)
+            assert path.read_bytes() == source and other.read_bytes() == b"target\n"
+            assert b"1/1" in screen(session), "cancelled rename mounted a target"
+            assert b"target target" in screen(session).splitlines()[0], "late reply changed the source"
             session.quit()
     for version in [1, 99]:
         case = folder / f"version-{version}"
@@ -3278,12 +3268,11 @@ def rename_transport(binary, folder):
             await_screen(session, b"E:0")
             session.command("rename renamed")
             if version == 1:
-                await_screen(session, b"Rename to renamed")
-                session.send("y")
                 await_screen(session, b"Renamed 1 occurrence")
                 assert path.read_bytes() == source
             else:
                 await_screen(session, b"Rename document version changed")
+                assert b"> renamed" in screen(session), "validation error lost the entered name"
                 assert b"1/1" in screen(session) and path.read_bytes() == source
             session.quit()
 
@@ -3357,26 +3346,13 @@ def rename_ux(binary, folder):
         assert b"> newtarget" in screen(session), "Left did not collapse the selected name"
         session.send(b"\x1b", 0.15)
         session.send(b"\x1b[Q")
-        start = len(session.output)
-        session.send("renamed\r")
-        await_screen(session, b"RENAME")
-        await_screen(session, b"Rename to renamed")
-        shown = screen(session)
-        assert b"Enter/Y Apply" in shown and b"Esc/N Cancel" in shown
-        assert b"48;2;91;80;48m" in session.output[start:], "semantic ranges were not highlighted"
-        assert b"target target target" in shown.splitlines()[0], "preview replaced the source viewport"
-        assert path.read_bytes() == source
-        session.send(b"\x1b[B" * 30)
-        assert b"Enter/Y Apply" in screen(session), "preview controls scrolled away"
-        session.send(b"\x1b", 0.15)
-        assert b"REVIEW CHANGES" not in screen(session)
-        assert path.read_bytes() == source
-        session.send(b"\x1b[Q")
-        session.send("renamed\r")
-        await_screen(session, b"Rename to renamed")
-        # Enhanced Enter carries a press and release; apply exactly once.
+        # The enhanced Enter press confirms the field; release cannot apply twice.
+        session.send("renamed")
         session.send(b"\x1b[13;1:1u\x1b[13;1:3u")
         await_screen(session, b"Renamed 2 occurrences in 1 buffer")
+        shown = screen(session)
+        assert b"renamed renamed target" in shown.splitlines()[0], "rename did not update the source immediately"
+        assert b"Enter/Y Apply" not in shown and b"REVIEW CHANGES" not in shown
         assert b"changes are unsaved" in screen(session)
         assert path.read_bytes() == source
         session.send(b"\x13")
@@ -3399,10 +3375,8 @@ def rename_real(binary, folder):
         session.send(b"\x1b[1;1Q")
         assert b"> value" in screen(session), screen(session)
         session.send("renamed\r")
-        await_screen(session, b"Rename to renamed", seconds=10)
+        await_screen(session, b"Renamed 2 occurrences", seconds=10)
         assert path.read_bytes() == original
-        session.send("y")
-        await_screen(session, b"Renamed 2 occurrences")
         session.send(b"\x13", 0.6)
         assert path.read_bytes() == expected, path.read_bytes()
         session.send(b"\x1a\x13", 0.6)
@@ -3428,9 +3402,7 @@ def rename_real(binary, folder):
         session.send(b"\x1b[H")
         session.send(f"{prefix}l")
         session.command("rename renamed")
-        await_screen(session, b"Rename to renamed", seconds=10)
-        session.send("y")
-        await_screen(session, b"Renamed 2 occurrences")
+        await_screen(session, b"Renamed 2 occurrences", seconds=10)
         assert b"1/2" in screen(session)
         assert path.read_bytes() == original and helper.read_bytes() == original_helper
         session.send(b"\x13", 0.6)

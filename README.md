@@ -111,7 +111,7 @@ these letters remain literal text in Insert and prompts.
 | `*` | Next case-sensitive whole-word instance, wrapping at EOF; counts supported |
 | `%` | Matching nested `()`, `[]` or `{}` under the cursor, with mode-aware exclusions |
 | `f` then a character | Label visible matches in the focused pane, then type a label to jump |
-| F2 | Prompt for a Nerd symbol rename, with edit preview before applying |
+| F2 | Prompt for a Nerd symbol rename and apply on Enter |
 | `q` | Select a line; repeats extend |
 | `y` / `x` / `v` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` | Delete selection and enter Insert; no selection just enters Insert |
@@ -217,16 +217,15 @@ more matches report an error rather than an incomplete list. View changes,
 resizing or edits cancel stale labels. No source text or undo history changes.
 
 F2 or `:rename` opens a small popup beside the source caret, with the Nerd
-identifier prefilled and selected; typing replaces it and Enter requests a
-preview. The popup moves above the caret near the bottom and stays within the
-focused pane. Invalid names remain editable. `:rename new_name`
-requests it directly. The installed LSP returns a bottom overlay with counts,
-affected files and before/after context. Exact semantic occurrences are
-highlighted across all visible affected panes. Enter/Y applies; N/Escape/Ctrl+G
-cancels. Arrow/Page keys, j/k and Alt+PageUp/Down scroll while controls stay
-visible. Changes remain unsaved, with one undo unit per affected buffer and
-other panes retained. Every target is revalidated before application. Pending
-replies are cancelled after source/caret/dependency changes. Find and rename are
+identifier prefilled and selected; typing replaces it and Enter requests the
+rename. The popup moves above the caret near the bottom and stays within the
+focused pane. Invalid names remain editable. `:rename new_name` requests it
+directly. The installed LSP resolves the semantic occurrences, and ME applies
+its validated edits immediately without another confirmation. Changes remain
+unsaved, with one undo unit per affected buffer and other panes retained. Every
+target is revalidated before application. Pending replies are cancelled after
+source/caret/dependency changes. Provider and validation errors return to the
+name field with the entered name intact. Find and rename are
 unavailable during macro recording; `*` and `%` are recordable semantic commands.
 
 Ctrl+Q works from editing, prompts and popups, including during recording. It
@@ -441,7 +440,7 @@ capability reporting, not detection of every terminal-specific protocol.
 | `:e path` | Open/create a file-backed buffer, or focus its existing buffer without discarding other work |
 | `:w` | Save active document; unchanged existing files are not written |
 | `:ww` | Force a write, but do not bypass external conflicts |
-| `:rename [name]` | Preview a Nerd symbol rename; prompt for the new name if omitted |
+| `:rename [name]` | Apply a Nerd symbol rename; prompt for the new name if omitted |
 | `:w!` | Force writing including conflict overwrite |
 | `:w filename` | Write and reassociate; confirm an existing different target with Y/N |
 | `:wq` | Save all modified documents and quit only on success |

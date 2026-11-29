@@ -776,3 +776,20 @@ Uppercase selection policy superseded by T23; lowercase movement remains.
   formatting, Python compilation, UTF-8 and diff checks passed. Rendered popup
   inspected. Required commit/push and release installation follow; final
   revision and installed rename checks are recorded on the sole panel.
+
+
+### T27 — Apply Nerd rename without a preview step — done
+
+- Enter in the floating name field, or `:rename name`, requests the LSP rename
+  and immediately applies the validated reply without another confirmation.
+- Keep name feedback/recovery, stale-state cancellation, all-target validation,
+  unsaved edits, pane focus and one undo unit per affected buffer.
+- Retain preview machinery for possible future modes; Markdown policy remains
+  undecided and no Markdown rename is added.
+- Verify field confirmation, direct commands, enhanced Enter, real Nerd and
+  cross-file application/undo, invalid replies and delayed cancellation.
+- Verified: all 229 native tests and all four focused rename terminal groups
+  passed in debug and release, including real Nerd and cross-file undo.
+  Type checking, reviewed source formatting, Python compilation, UTF-8 and
+  diff checks passed. Commit/push and release installation follow; final
+  revision and installed checks are recorded on the sole agreed-task panel.
