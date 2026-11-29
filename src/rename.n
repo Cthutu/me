@@ -1,4 +1,5 @@
 use buffer
+use characters
 use document
 use json
 use modes
@@ -29,6 +30,22 @@ pub RenameFile :: plex {
 }
 
 impl RenameFile {
+
+    pub overlaps :: fn (self: ^Self, start: usize, end: usize) -> bool {
+        -- Plans keep ranges in descending source order. Find the first range
+        -- beginning before this grapheme ends, without scanning every edit.
+        low  : usize = 0
+        high         := self.edits.count
+
+        for low < high {
+            middle := low + (high - low) / 2
+            on self.edits[middle].range.start >= end {
+                yes   => low = middle + 1
+                else  => high = middle
+            }
+        }
+        return low < self.edits.count && self.edits[low].range.end > start
+    }
 
     pub release :: fn (self: ^Self) {
         self.path.free()
@@ -327,18 +344,46 @@ impl RenamePlan {
                        name    : string,
                        output  : ^[..]u8) {
         output.clear()
+        occurrences := on self.edits == 1 { yes => "occurrence" else => "occurrences" }
+        files       := on self.files.count == 1 { yes => "file" else => "files" }
+
         append_text(output,
-                    scratch.pr($"Rename to {name}: {self.edits} edits in {self.files.count} files\n"))
+                    scratch.pr($"Rename to {name} · {self.edits} {occurrences} in {self.files.count} {files}\n"))
         for file in self.files {
             append_text(output, scratch.pr($"{bytes_text(file.path)}\n"))
-            for edit in file.edits {
-                old := bytes_text(file.before)[edit.range.start..edit.range.end]
+            -- Application order is descending; readers see source order.
+            index := file.edits.count
+            for index > 0 {
+                index -= 1
+                edit   := ^file.edits[index]
+                source := bytes_text(file.before)
+                old    := source[edit.range.start..edit.range.end]
+                start  := edit.range.start
+                end    := edit.range.end
+
+                for _ in [0 .. 20] {
+                    on start == 0 => break
+                    prior := previous_character(source, start)
+                    on source[prior] == '\n' || source[prior] == '\r' => break
+                    start = prior
+                }
+                for _ in [0 .. 36] {
+                    on end >= source.count ||
+                        source[end] == '\n' ||
+                        source[end] == '\r' => break
+                    end = next_character(source, end)
+                }
+                prefix := source[start..edit.range.start]
+                suffix := source[edit.range.end..end]
+
                 append_text(output,
-                            scratch.pr($"  {edit.line + 1}:{edit.character + 1} {json_quote(scratch, old)} → {json_quote(scratch, bytes_text(edit.replacement))}\n"))
+                            scratch.pr($"  {edit.line + 1}:{edit.character + 1}  {json_quote(scratch, old)} → {json_quote(scratch, bytes_text(edit.replacement))}\n"))
+                append_text(output,
+                            scratch.pr($"    − {source[start..end]}\n"))
+                after := scratch.pr($"{prefix}{bytes_text(edit.replacement)}{suffix}")
+                append_text(output, scratch.pr($"    + {after}\n"))
             }
         }
-        append_text(output, "Y apply · N/Escape cancel · Alt+PageUp/Down "
-            +"scroll")
     }
 
     pub apply :: fn (self      : ^Self,
@@ -719,4 +764,17 @@ test "rename validates every buffer before applying any edit" {
     }
     assert workspace.documents[0].text.text() == "value" && workspace.documents[0].text.applied == 0
     assert workspace.documents[1].text.text() == "xvalue"
+}
+
+test "rename highlights use exact sorted semantic ranges" {
+    file : RenameFile
+    defer file.release()
+    file.edits.push(RenameEdit { range: TextRange { start: 20 end: 25 } ... })
+    file.edits.push(RenameEdit { range: TextRange { start: 3 end: 8 } ... })
+    assert file.overlaps(3, 4)
+    assert file.overlaps(7, 8)
+    assert file.overlaps(20, 25)
+    assert !file.overlaps(8, 20)
+    assert !file.overlaps(0, 3)
+    assert !file.overlaps(25, 26)
 }

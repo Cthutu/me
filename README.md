@@ -216,13 +216,16 @@ use a group letter and then a target letter in the same cells. Labels follow
 more matches report an error rather than an incomplete list. View changes,
 resizing or edits cancel stale labels. No source text or undo history changes.
 
-F2 or `:rename` asks for the new Nerd identifier; `:rename new_name` requests it
-directly. The installed LSP returns an edit preview listing affected files and
-replacements. Y applies; N/Escape/Ctrl+G cancels; Alt+PageUp/Down scrolls. Changes
-remain unsaved in buffers, with one undo unit per affected buffer and other panes
-retained. Every target is revalidated before application. Pending replies are
-cancelled after source/caret/dependency changes. Find and rename are unavailable
-during macro recording; `*` and `%` are recordable semantic commands.
+F2 or `:rename` opens a prefilled, selected Nerd identifier; typing replaces it
+and Enter requests a preview. Invalid names remain editable. `:rename new_name`
+requests it directly. The installed LSP returns a bottom overlay with counts,
+affected files and before/after context. Exact semantic occurrences are
+highlighted across all visible affected panes. Enter/Y applies; N/Escape/Ctrl+G
+cancels. Arrow/Page keys, j/k and Alt+PageUp/Down scroll while controls stay
+visible. Changes remain unsaved, with one undo unit per affected buffer and
+other panes retained. Every target is revalidated before application. Pending
+replies are cancelled after source/caret/dependency changes. Find and rename are
+unavailable during macro recording; `*` and `%` are recordable semantic commands.
 
 Ctrl+Q works from editing, prompts and popups, including during recording. It
 uses the same checkpoint/failure safeguards as `:q`, without saving backing files;

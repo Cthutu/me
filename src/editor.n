@@ -140,6 +140,7 @@ pub Editor :: plex {
     clipboard           Clipboard
     prompt              [..]u8
     prompt_kind         u32
+    prompt_selected     bool
     prompt_caret        usize
     search_saved        View
     last_search         [..]u8
@@ -259,15 +260,46 @@ impl Editor {
         self.language.cancel_rename()
     }
 
+    pub rename_symbol :: fn (self: ^Self) -> string {
+        doc := ^self.workspace.active_document().text
+        on word_range(doc, self.workspace.active_view().interaction.selection.active) => [word] {
+            name := doc.text()[word.start .. word.end]
+            on valid_rename_name(name) => return name
+        }
+        return ""
+    }
+
     rename_prompt :: fn (self: ^Self) -> void\string {
         on self.workspace.active_document().file_mode() != FileMode.Nerd || self.workspace.active_document().path.count == 0 => return "Rename needs a named Nerd buffer"!
         on self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != 0 => return "Rename needs Normal mode with no prompt"!
         self.cancel_rename()
         self.cancel_definition()
-        self.prompt_open(':'.as(u32))
-        own(^self.prompt, "rename ")
-        self.prompt_caret = self.prompt.count
-        self.tell("Enter the new symbol name")
+        self.prompt_open('R'.as(u32), initial = self.rename_symbol())
+        self.prompt_selected = self.prompt.count > 0
+        self.tell("Enter preview · Escape cancel · type to replace the "
+            +"selected name")
+    }
+
+    finish_rename :: fn (self: ^Self, scratch: ^arena) {
+        name := scratch.pr(bytes_text(self.prompt))
+        on !valid_rename_name(name) => {
+            self.tell("Enter a valid Nerd identifier")
+            return
+        }
+        on name == self.rename_symbol() => {
+            self.tell("Choose a different symbol name")
+            return
+        }
+        self.prompt_kind = 0
+        self.prompt_selected = no
+        on self.start_rename(scratch, name) {
+            _ok => {
+            }
+            error! => {
+                self.prompt_open('R'.as(u32), initial = name)
+                self.tell(error)
+            }
+        }
     }
 
     start_rename :: fn (self: ^Self, scratch: ^arena, name: string) -> void\string {
@@ -297,7 +329,10 @@ impl Editor {
         on !self.renaming.pending || !self.language.rename_done => return
         on self.language.rename_error.count > 0 => {
             error := scratch.pr(bytes_text(self.language.rename_error))
-            self.cancel_rename() self.tell(error) return
+            name := scratch.pr(bytes_text(self.renaming.name))
+            self.cancel_rename()
+            self.prompt_open('R'.as(u32), initial = name)
+            self.tell(error) return
         }
         on self.renaming.plan.parse(scratch, bytes_text(self.language.rename_reply), ^self.workspace, ^self.language) {
             _success => {
@@ -308,7 +343,10 @@ impl Editor {
                 self.language.cancel_rename()
             }
             error! => {
-                self.cancel_rename() self.tell(error)
+                name := scratch.pr(bytes_text(self.renaming.name))
+                self.cancel_rename()
+                self.prompt_open('R'.as(u32), initial = name)
+                self.tell(error)
             }
         }
     }
@@ -317,7 +355,13 @@ impl Editor {
         on rune == 27 || rune == 7 || rune == 'n'.as(u32) || rune == 'N'.as(u32) => {
             self.cancel_rename() self.tell("Rename cancelled") return
         }
-        on rune != 'y'.as(u32) && rune != 'Y'.as(u32) => return
+        on rune == 'j'.as(u32) => {
+            self.message_scroll += 1 return
+        }
+        on rune == 'k'.as(u32) => {
+            on self.message_scroll > 0 => self.message_scroll -= 1 return
+        }
+        on rune != 13 && rune != 10 && rune != 'y'.as(u32) && rune != 'Y'.as(u32) => return
         on !self.renaming.current(^self.workspace) => {
             self.cancel_rename() return "Rename cancelled: a buffer changed"!
         }
@@ -332,7 +376,13 @@ impl Editor {
         }
         self.cancel_rename()
         self.changed()
-        self.tell(scratch.pr($"Renamed {count} occurrences in {files} buffers; changes are unsaved"))
+        occurrences := on count == 1 {
+            yes => "occurrence" else => "occurrences"
+        }
+        buffers := on files == 1 {
+            yes => "buffer" else => "buffers"
+        }
+        self.tell(scratch.pr($"Renamed {count} {occurrences} in {files} {buffers}; changes are unsaved"))
     }
 
     find_character :: fn (self: ^Self, rune: u32) -> void\string {
@@ -562,12 +612,13 @@ impl Editor {
         self.completion.reset()
         self.message.clear()
         self.prompt_kind = kind
+        self.prompt_selected = no
         own(^self.prompt, initial)
         self.prompt_caret = initial.count
         self.workspace.active_view().keyboard.count = 0
         self.workspace.active_view().interaction.state = Interaction.Normal
         self.search_saved = self.workspace.active_view().interaction
-        on kind != ':'.as(u32) => self.preview_search()
+        on kind != ':'.as(u32) && kind != 'R'.as(u32) => self.preview_search()
     }
     pub search_query :: fn (self: ^Self) -> string {
         query := bytes_text(self.prompt)
@@ -619,7 +670,7 @@ impl Editor {
     }
     pub prompt_cancel :: fn (self: ^Self) {
         self.completion.reset()
-        on self.prompt_kind != ':'.as(u32) && self.prompt_kind != 0 => {
+        on self.prompt_kind != ':'.as(u32) && self.prompt_kind != 'R'.as(u32) && self.prompt_kind != 0 => {
             query := self.search_query()
             on query.count > 0 && query != bytes_text(self.last_search) => own(^self.last_search, query)
             view := ^self.workspace.active_view().interaction
@@ -628,6 +679,7 @@ impl Editor {
             view.reveal = no
         }
         self.prompt_kind = 0
+        self.prompt_selected = no
         self.prompt.clear()
         self.highlights = no
         self.active_match = nil
@@ -635,7 +687,12 @@ impl Editor {
     }
     pub prompt_insert :: fn (self: ^Self, text: string) {
         filtering := self.completion.active
-        on self.prompt_kind == ':'.as(u32) => self.message.clear()
+        on self.prompt_selected => {
+            self.prompt.clear()
+            self.prompt_caret = 0
+            self.prompt_selected = no
+        }
+        on self.prompt_kind == ':'.as(u32) || self.prompt_kind == 'R'.as(u32) => self.message.clear()
         old_count := self.prompt.count
         self.prompt.resize_undefined_to(old_count + text.count)
         index := old_count
@@ -646,11 +703,18 @@ impl Editor {
         self.prompt[self.prompt_caret .. self.prompt_caret + text.count] = text.as([]u8)
         self.prompt_caret += text.count
         on filtering => self.refilter_completion()
-        on self.prompt_kind != ':'.as(u32) => self.preview_search()
+        on self.prompt_kind != ':'.as(u32) && self.prompt_kind != 'R'.as(u32) => self.preview_search()
     }
     pub prompt_delete :: fn (self: ^Self, backwards: bool, word: bool = no) {
+        on self.prompt_selected => {
+            self.prompt.clear()
+            self.prompt_caret = 0
+            self.prompt_selected = no
+            self.message.clear()
+            return
+        }
         filtering := self.completion.active
-        on self.prompt_kind == ':'.as(u32) => self.message.clear()
+        on self.prompt_kind == ':'.as(u32) || self.prompt_kind == 'R'.as(u32) => self.message.clear()
         start := on backwards {
             yes => on word {
                 yes => word_start_before(bytes_text(self.prompt), self.prompt_caret)
@@ -667,7 +731,7 @@ impl Editor {
         self.prompt.resize_undefined_to(self.prompt.count - (end - start))
         self.prompt_caret = start
         on filtering => self.refilter_completion()
-        on self.prompt_kind != ':'.as(u32) => self.preview_search()
+        on self.prompt_kind != ':'.as(u32) && self.prompt_kind != 'R'.as(u32) => self.preview_search()
     }
     pub finish_slash :: fn (self: ^Self, scratch: ^arena) -> void\string {
         body := forward_body(bytes_text(self.prompt))
@@ -683,6 +747,7 @@ impl Editor {
         view.selection.collapse(view.selection.active)
         before := view.selection.active
         self.prompt_kind = 0
+        self.prompt_selected = no
         self.prompt.clear()
         self.highlights = no
         self.active_match = nil
@@ -852,6 +917,7 @@ impl Editor {
         on query != bytes_text(self.last_search) => own(^self.last_search, query)
         matched := self.active_match != nil
         self.prompt_kind = 0
+        self.prompt_selected = no
         self.prompt.clear()
         self.highlights = no
         self.active_match = nil
@@ -1226,6 +1292,7 @@ impl Editor {
         self.completion.reset()
         pending := self.save_all_pending
         self.prompt_kind = 0
+        self.prompt_selected = no
         self.prompt.clear()
         self.save_all_pending = no
         on self.recording.active && command != "q" && command != "q!" && command != "wq" => return "Command unavailable while recording; use ] to finish or Ctrl+G to cancel"!
@@ -1301,7 +1368,14 @@ impl Editor {
         filename := command[split ..].trim()
         on verb == "rename" => {
             on filename.count == 0 {
-                yes => self.rename_prompt()? else => self.start_rename(scratch, filename)?
+                yes => self.rename_prompt()?
+                else => on self.start_rename(scratch, filename) {
+                    _ok => {
+                    }
+                    error! => {
+                        self.prompt_open('R'.as(u32), initial = filename) self.tell(error)
+                    }
+                }
             }
             return
         }
@@ -1910,8 +1984,11 @@ impl Editor {
                 InsertText(text) => {
                     on text == "\n" {
                         yes => {
-                            on self.prompt_kind == ':'.as(u32) {
-                                yes => self.command_line(scratch)? else => self.finish_slash(scratch)?
+                            on self.prompt_kind == 'R'.as(u32) {
+                                yes => self.finish_rename(scratch)
+                                else => on self.prompt_kind == ':'.as(u32) {
+                                    yes => self.command_line(scratch)? else => self.finish_slash(scratch)?
+                                }
                             }
                         }
                         else => self.prompt_insert(text)
@@ -1934,7 +2011,14 @@ impl Editor {
                     direction, count, extend
                 }
                 => {
-                    on self.prompt_kind == ':'.as(u32) => {
+                    on self.prompt_kind == ':'.as(u32) || self.prompt_kind == 'R'.as(u32) => {
+                        on self.prompt_selected => {
+                            self.prompt_selected = no
+                            self.prompt_caret = on direction == Direction.Left || direction == Direction.Home || direction == Direction.First {
+                                yes => 0 else => self.prompt.count
+                            }
+                            return
+                        }
                         on direction {
                             Left => self.prompt_caret = previous_character(bytes_text(self.prompt), self.prompt_caret)
                             Right => self.prompt_caret = next_character(bytes_text(self.prompt), self.prompt_caret)
@@ -2359,6 +2443,25 @@ impl Editor {
         -- Diagnostics must observe releases; ordinary UI/command handlers must not.
         on key.action == TermKeyAction.Release => return
         on self.renaming.previewing => {
+            on key.scan_code == TermScanCode.Enter => {
+                self.suppress_character = key.character != nil
+                on self.rename_character(scratch, 13) {
+                    _ok => {
+                    }
+                    error! => self.tell(error)
+                }
+                return
+            }
+            on key.scan_code == TermScanCode.ArrowDown || key.scan_code == TermScanCode.PageDown => {
+                self.message_scroll += on key.scan_code == TermScanCode.PageDown {
+                    yes => 5 else => 1
+                }
+                return
+            }
+            on key.scan_code == TermScanCode.ArrowUp || key.scan_code == TermScanCode.PageUp => {
+                on self.message_scroll > 0 => self.message_scroll -= 1 return
+            }
+
             on key.modifiers == TERM_MOD_ALT => {
                 on key.scan_code {
                     PageUp => {
@@ -5191,4 +5294,51 @@ test "Ctrl Q quit semantics cancel a draft and retain unsafe-session protection"
     assert editor.recording.saved.count == 1
     assert editor.workspace.active_document().text.text() == "dirty"
     assert editor.workspace.active_document().modified()
+}
+
+test "rename field preselects the symbol and retains invalid names without edits" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    own(^editor.workspace.active_document().path, "/rename.n")
+    on editor.workspace.active_document().text.load("""
+    greet greet
+    """) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    editor.workspace.active_view().interaction.selection.collapse(2)
+    on editor.execute(^scratch, Command.RenameSymbol) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert editor.prompt_kind == 'R'.as(u32) && editor.prompt_selected
+    assert bytes_text(editor.prompt) == "greet"
+    editor.prompt_insert("new-name")
+    assert bytes_text(editor.prompt) == "new-name" && !editor.prompt_selected
+    editor.finish_rename(^scratch)
+    assert editor.prompt_kind == 'R'.as(u32) && bytes_text(editor.prompt) == "n"
+        +"ew-name"
+
+    assert bytes_text(editor.message) == "Enter a valid Nerd identifier"
+    editor.prompt_delete(yes)
+    assert bytes_text(editor.prompt) == "new-nam"
+    editor.prompt_cancel()
+    assert editor.workspace.active_document().text.text() == """
+        greet greet
+        """
+
+    assert editor.workspace.active_document().text.applied == 0
+    assert editor.workspace.active_view().interaction.selection.active == 2
 }

@@ -582,3 +582,12 @@ policy: `W` selects the whole containing word initially and extends through late
 words on repeats/counts; `E/B` have no Normal binding. Ctrl+Q invokes `:q`'s
 safe snapshot-based quit, including cancellation of draft recordings. Initial
 edge policies are in design §42. Rename, `*`, `%` and labelled `f` are delivered by T21 (design §43).
+
+
+## Rename UX (T25) — settled
+
+The user accepted a prefilled selected name, explicit validation/progress,
+a dedicated preview overlay and clear Apply/Cancel actions, and additionally
+requested highlights for all occurrences. Design §44 records the implementation:
+server-confirmed ranges are highlighted across visible panes when the plan is
+ready; spelling-only lookalikes are excluded. Enter applies, with Y/N retained.

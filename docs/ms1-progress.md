@@ -1374,3 +1374,61 @@ then checks preview, save, undo and redo. Required ME commit/push and `just
 install` follow; final revision and installed rename checks are recorded on the
 sole agreed-task panel. ME source needs no change: rebuilding incorporates the
 fixed standard-library decoder.
+
+
+## T25 — Rename interaction and semantic highlights
+
+F2 and bare :rename now open a dedicated name field prefilled from the current
+Nerd identifier, with its bytes selected. Typing replaces the selection;
+Backspace/Delete clear it and Left/Right collapse it to the corresponding edge.
+Unchanged/invalid names remain editable with feedback. Direct commands and
+provider/plan validation failures retain the entered name in that same field.
+Reference discovery retains the existing asynchronous progress and stale-state
+guards. No additional protocol request or lexical reference guessing is used.
+
+The ready plan is an opaque bottom overlay over the ordinary pane geometry,
+with an accented heading, correctly pluralised counts, files and locations,
+source-ordered before/after snippets with bounded neighbouring grapheme context,
+and fixed Apply/Cancel/scroll controls. Enter/Y applies; Escape/N/Ctrl+G cancels.
+Arrows, Page keys, j/k and the existing Alt+Page keys scroll. Deferred composite
+source glyphs are masked beneath the overlay, including on small terminals.
+All visible affected panes use the exact staged edit ranges for amber occurrence
+backgrounds; a binary search over descending non-overlapping ranges avoids
+scanning the complete edit list for every grapheme. Spelling-only lookalikes are
+not highlighted. Cancellation/application removes the overlay and highlights.
+Shared-view adjustments, all-file validation, unsaved state and one undo unit
+per buffer retain their earlier behaviour. Success messages pluralise correctly.
+
+A confirmed Nerd compiler bug interrupted implementation: early return-context
+seeding inferred local slice initialisers before their enclosing optional or
+other pattern bindings had types, producing a false unknown-member/type error.
+Fix ff1efe32 defers slices and their aliases to the ordinary body walk, which
+still validates every bound. Regressions cover optional/enum/loop bindings,
+aliases, strings and byte slices in LLVM/C debug/release. The old compiler fails
+the regression, while a separate invalid-string-bound probe remains rejected.
+The complete Nerd gate passed (79 passed, zero failures, two platform skips),
+followed by formatting. The fix is pushed on agent/fix/pattern-return-local and
+agent/main and installed directly from ~/nerd on main at ff1efe32. Installed
+binary identity was checked; the clean merged worktree/local branch were
+removed after retention/process checks, leaving only ~/nerd.
+
+Native coverage checks field selection and rejected names without edits, exact
+range boundaries and shared-pane highlight colours, unchanged pane geometry,
+gap position/undo history, clearing on cancellation and tiny resize rendering.
+The new terminal scenario checks selection colours, unchanged/invalid names,
+direct-command recovery, Left collapse, all six F2 encodings through existing
+transport coverage, pinned controls, visible source and semantic colours,
+scroll/cancel, enhanced Enter press/release, unsaved application and undo.
+Real-server Unicode/imported renames remain covered. A rendered three-occurrence
+greet → welcome preview was inspected; this prompted source ordering and plain
+code snippets rather than JSON-escaped code. All 228 native tests and the three
+final focused debug rename scenarios passed with the installed compiler.
+
+Final verification passed: all 228 native tests (115 ME + 113 imported), all 79
+debug terminal scenarios, eight focused release scenarios and three focused
+debug rename scenarios after the final preview text/order adjustment. Release
+coverage includes rename UX/transport/real Nerd, command completion, search and
+buffers, word motions, Ctrl+Q and enhanced-key actions. Type checking, reviewed
+source formatting, Python compilation, UTF-8 and diff checks passed. Required ME
+commit/push and release installation follow; final revision, installed rename
+checks and binary identity are recorded on the sole agreed-task panel.

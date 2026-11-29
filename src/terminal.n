@@ -12,6 +12,7 @@ use os.linux
 use panes
 use picker
 use positions
+use rename
 use std.term
 use std.text
 use std.time
@@ -525,6 +526,63 @@ impl Terminal {
         on footer => self.text(left, bottom, hint, MUTED, GUTTER_PAPER, inner)
     }
 
+    paint_rename :: fn (self: ^Self) {
+        on self.width == 0 || self.height == 0 => return
+        full := self.height / 2 + 2
+        on full > self.height => full = self.height
+        top          := self.height - full
+        kept : usize = 0
+
+        for glyph in self.glyphs {
+            on glyph.y < top => {
+                self.glyphs[kept] = glyph^
+                kept += 1
+            }
+        }
+        self.glyphs.resize_undefined_to(kept)
+        for y in [top .. self.height] {
+            for x in [0.as(usize) .. self.width] {
+                self.set(x, y, ' '.as(u32), INK, MENU_PAPER)
+            }
+        }
+        padding := on self.width >= 8 { yes => 2.as(usize) else => 0 }
+        inner   := self.width - padding * 2
+
+        for x in [0.as(usize) .. self.width] {
+            self.set(x, top, 0x2500, MENU_EDGE, MENU_PAPER)
+        }
+        on full > 0 => self.text(padding, top, "RENAME · REVIEW CHANGES", GUTTER_INK, MENU_PAPER, inner)
+        shown := display_text(^self.scratch, bytes_text(self.editor.message))
+        rows  := message_rows(shown, inner)
+
+        defer rows.free()
+        on full > 1 &&
+            rows.count > 0 => self.text(padding, top + 1, rows[0], INK, MENU_PAPER, inner)
+        available := on full > 4 { yes => full - 4 else => 0 }
+        content   := on rows.count > 0 { yes => rows.count - 1 else => 0 }
+        maximum   := on content > available { yes => content - available else => 0 }
+
+        on self.editor.message_scroll > maximum => self.editor.message_scroll = maximum
+        for row in [0.as(usize) .. available] {
+            index := self.editor.message_scroll + row + 1
+            on index >= rows.count => break
+            ink := on rows[index].starts_with("    +") {
+                yes   => NORMAL_CARET
+                else  => INK
+            }
+            self.text(padding,
+                      top + 2 + row,
+                      rows[index],
+                      ink,
+                      MENU_PAPER,
+                      inner)
+        }
+        on full > 2 => self.text(padding, self.height - 2, "Changes remain "
+            +"unsaved · one undo per buffer", MUTED, MENU_PAPER, inner)
+        on full > 1 => self.text(padding, self.height - 1, "Enter/Y Apply · "
+            +"Esc/N Cancel · ↑↓/PgUp/PgDn scroll", GUTTER_INK, MENU_PAPER, inner)
+    }
+
     paint_leader :: fn (self: ^Self, current: Instant) {
         prefix          := self.editor.leader_prefix
         choices : usize = 0
@@ -703,7 +761,17 @@ impl Terminal {
             else  => bytes_text(editor.last_search)
         }
         on active => editor.poll_find()
-        finding := active && editor.find.active && !editor.find.waiting
+        finding                    := active && editor.find.active && !editor.find.waiting
+        rename_file : ?^RenameFile = nil
+
+        on editor.renaming.previewing => {
+            for file in editor.renaming.plan.files {
+                on file.document_id == text_view.document_id => {
+                    rename_file = file
+                    break
+                }
+            }
+        }
         for row in [0.as(usize) .. rows] {
             line := view.top + row
             on line >= doc.lines.count => again
@@ -799,6 +867,12 @@ impl Terminal {
                     view.selection.active < next => {
                     paper = caret_paper
                     ink   = PAPER
+                }
+                on rename_file => [file] {
+                    on file.overlaps(position, next) => {
+                        paper = MATCH
+                        ink   = INK
+                    }
                 }
                 on column >= horizontal &&
                     column - horizontal + cells <= view.columns => {
@@ -993,6 +1067,7 @@ impl Terminal {
                 else => 1
             }
         }
+        on editor.renaming.previewing => message_height = 1
         -- Keep the candidate viewport stable while help text changes stages.
         on editor.find.active &&
             editor.workspace.panes.nodes.count > 0 &&
@@ -1061,8 +1136,14 @@ impl Terminal {
                 size             := editor.prompt_kind.as(Rune).utf8_encode(encoded[..])
                 shown            := display_text(^self.scratch, bytes_text(editor.prompt), single_line = yes)
                 prefix           := display_text(^self.scratch, bytes_text(editor.prompt)[..editor.prompt_caret], single_line = yes)
-                prompt           := self.scratch.pr($"{encoded[..size].as(string)}{shown}")
-                column           := 1 + display_column(prefix, 0, prefix.count)
+
+                label := on editor.prompt_kind == 'R'.as(u32) {
+                    yes   => self.scratch.pr($"Rename {editor.rename_symbol()} to: ")
+                    else  => encoded[..size].as(string)
+                }
+                prompt        := self.scratch.pr($"{label}{shown}")
+                label_columns := display_column(label, 0, label.count)
+                column        := label_columns + display_column(prefix, 0, prefix.count)
 
                 horizontal := on column >= width {
                     yes   => column - width + 1
@@ -1077,6 +1158,12 @@ impl Terminal {
                     offset  = next_character(prompt, offset)
                 }
                 self.text(0, prompt_y, prompt[offset..], INK, PAPER, width)
+                on editor.prompt_selected => {
+                    for x in [0.as(usize) .. width] {
+                        on x + skipped >= label_columns &&
+                            x + skipped < label_columns + shown.count => self.cells[prompt_y * width + x].paper = SELECT
+                    }
+                }
                 on column >= skipped &&
                     column - skipped < width => {
                     cell := ^self.cells[prompt_y * width + column - skipped]
@@ -1170,6 +1257,7 @@ impl Terminal {
             self.paint_picker(^editor.picker, preview)
         }
         on editor.leader && editor.leader_shown => self.paint_leader(now())
+        on editor.renaming.previewing => self.paint_rename()
         -- Invalidate an old composite only when its text/colour/position changes.
         -- Otherwise std.term must leave its base cell clean for the overlay.
         for previous in self.previous_glyphs {
@@ -1732,4 +1820,69 @@ test "find labels mask complete glyphs, dim source and cancel on resize without 
     terminal.paint(80, 11)
     assert !terminal.editor.find.active
     assert entry.text.text() == source && entry.text.applied == 0 && entry.text.storage.gap_start == gap
+}
+
+test "rename overlay highlights only semantic ranges in every pane without moving views" {
+    terminal : Terminal
+    terminal.signal_fd = -1
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    own(^entry.path, "/rename.n")
+    source :=
+        """
+        target target target
+        """
+    on entry.text.load(source) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 24)
+    on terminal.editor.workspace.split_pane(SplitAxis.Columns) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 24)
+    pane_height              := terminal.editor.workspace.panes.nodes[0].rect.height
+    gap                      := entry.text.storage.gap_start
+    file        : RenameFile
+
+    file.document_id = 0
+    own(^file.path, "/rename.n")
+    own(^file.before, source)
+    file.edits.push(RenameEdit { range: TextRange { start: 14 end: 20 } ... })
+    file.edits.push(RenameEdit { range: TextRange { start: 0 end: 6 } ... })
+    terminal.editor.renaming.plan.files.push(file)
+    terminal.editor.renaming.plan.edits = 2
+    terminal.editor.renaming.previewing = yes
+    terminal.editor.renaming.plan.preview(^terminal.scratch,
+                                          "renamed",
+                                          ^terminal.editor.message)
+    terminal.paint(80, 24)
+    for node in terminal.editor.workspace.panes.nodes {
+        on !node.used || node.split => again
+        assert terminal.cells[node.rect.x + 3].paper == MATCH
+        assert terminal.cells[node.rect.x + 8].paper == MATCH
+        assert terminal.cells[node.rect.x + 10].paper != MATCH
+        assert terminal.cells[node.rect.x + 17].paper == MATCH
+    }
+    assert terminal.editor.workspace.panes.nodes[0].rect.height == pane_height
+    assert entry.text.text() == source && entry.text.applied == 0 && entry.text.storage.gap_start == gap
+    for width in [1.as(usize), 8, 40, 80] {
+        terminal.paint(width^, 3)
+    }
+    terminal.editor.renaming.cancel()
+    terminal.editor.message.clear()
+    terminal.paint(80, 24)
+    assert terminal.cells[17].paper != MATCH
+    assert entry.text.text() == source && entry.text.applied == 0
 }

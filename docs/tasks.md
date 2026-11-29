@@ -735,3 +735,26 @@ Uppercase selection policy superseded by T23; lowercase movement remains.
 - ME type checking and all 225 native tests (112 ME + 113 imported) passed.
   Final terminal/release and installation evidence is in ms1-progress and the
   sole agreed-task panel.
+
+
+### T25 — Rename presentation and occurrence highlights — done
+
+- Prefill and select the current Nerd identifier in a dedicated rename field;
+  retain entered names with validation feedback and show pending work.
+- Use a bottom preview overlay with counts, grouped before/after snippets,
+  persistent Apply/Cancel controls and scrolling; preserve underlying panes.
+- Highlight the server-confirmed occurrence ranges in every visible affected
+  pane while the preview is open; never highlight unrelated spelling matches.
+- Retain snapshot/version checks, cancellation, unsaved edits, caret/focus and
+  one undo unit per buffer. Enter applies the preview; Y/N remain aliases.
+- Nerd fix `ff1efe32` corrects premature inference of returned local slices
+  inside pattern bindings. Its full gate passed (79 stages, zero failures, two
+  platform skips). Pushed on `agent/fix/pattern-return-local` and `agent/main`,
+  installed directly from `~/nerd` on `main`; completed worktree/local branch
+  removed. ME uses the installed compiler without a workaround.
+- Verified: all 228 native tests (115 ME + 113 imported), all 79 debug terminal
+  groups, eight focused release groups and the three final debug rename groups
+  passed. Type checking, reviewed source formatting, Python compilation, UTF-8
+  and diff checks passed. Rendered preview inspected. Required ME commit/push
+  and release installation follow; final revision and installed checks are
+  recorded on the sole panel. Details: design §44 and ms1-progress.

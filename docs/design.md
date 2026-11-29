@@ -2050,3 +2050,28 @@ remains delivered.
   edits, 8 MiB of snapshots and 4 KiB per replacement. Provider JSON/transport
   retain existing bounds. Over-limit or unsupported replies are refused before
   applying edits. Further mode/provider configuration remains future work.
+
+
+## 44. Rename interaction and highlights — agreed (T25)
+
+- F2 or bare `:rename` opens a dedicated field containing the current Nerd
+  identifier, initially selected. Typing replaces it; Backspace/Delete clear
+  the selection. Left/Right collapse it to the beginning/end. Enter requests a
+  preview; an unchanged or invalid name stays editable with feedback.
+- Retain the entered name after identifier/provider validation failures. Direct
+  `:rename name` uses the same recovery field on rejection. Show reference
+  discovery progress while the asynchronous request is outstanding.
+- Present the confirmed plan as an opaque bottom overlay above the source,
+  retaining the ordinary pane geometry. Show occurrence/file counts and grouped
+  locations with bounded neighbouring source context before and after each edit.
+  Keep Apply/Cancel controls visible while scrolling: Enter or Y applies;
+  Escape/N/Ctrl+G cancels; arrows, PageUp/Down, j/k and Alt+PageUp/Down scroll.
+- Once the plan is ready, highlight every server-confirmed occurrence visible in
+  any mounted affected pane. Use the exact edit ranges, including whole
+  graphemes, rather than spelling matches; unrelated identifiers, strings and
+  comments remain unchanged. Off-screen/closed-file edits remain in the preview.
+  Highlights are presentation only and disappear on apply, cancellation or
+  invalidation. Existing stale-source/dependency/target guards still apply.
+- Rename retains pane focus and shared-view position adjustment. Changes remain
+  unsaved and each buffer receives one undo unit. Report correctly pluralised
+  occurrence/buffer counts on success. This augments §43's original preview UI.

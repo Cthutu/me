@@ -3215,10 +3215,10 @@ def rename_transport(binary, folder):
                         b"\x1b[1;1:1Q\x1b[1;1:3Q", b"\x1b[12;1:1~\x1b[12;1:3~"):
             session.normal()
             session.send(encoded)
-            assert b":rename " in screen(session), (encoded, screen(session))
+            assert b"Rename target to: target" in screen(session), (encoded, screen(session))
             # Escape cancels without changing the source or starting an LSP request.
             session.send(b"\x1b", 0.15)
-            assert b":rename " not in screen(session), (encoded, screen(session))
+            assert b"Rename target to: target" not in screen(session), (encoded, screen(session))
             assert path.read_bytes() == source
         session.send(b"\x1b[1;1Q")
         session.send("renamed\r")
@@ -3280,13 +3280,71 @@ def rename_transport(binary, folder):
             if version == 1:
                 await_screen(session, b"Rename to renamed")
                 session.send("y")
-                await_screen(session, b"Renamed 1 occurrences")
+                await_screen(session, b"Renamed 1 occurrence")
                 assert path.read_bytes() == source
             else:
                 await_screen(session, b"Rename document version changed")
                 assert b"1/1" in screen(session) and path.read_bytes() == source
             session.quit()
 
+
+
+def rename_ux(binary, folder):
+    import json
+    path = folder / "source.n"
+    source = b"target target target\n"
+    path.write_bytes(source)
+    edits = [{"range": {"start": {"line": 0, "character": start}, "end": {"line": 0, "character": start + 6}}, "newText": "renamed"} for start in (0, 7)]
+    (folder / "rename.json").write_text(json.dumps({"result": {"changes": {path.as_uri(): edits}}}))
+    environment = fake_nerd(folder)
+    with Session(binary, folder, "-r", path.name, environment=environment) as session:
+        await_screen(session, b"E:0")
+        session.send(b"\x1b[Q")
+        assert b"Rename target to: target" in screen(session)
+        assert b"48;2;56;106;145m" in session.output, "prefilled name was not selected"
+        session.send("\r")
+        await_screen(session, b"Choose a different symbol name")
+        session.send("bad-name\r")
+        await_screen(session, b"Enter a valid Nerd identifier")
+        assert b"Rename target to: bad-name" in screen(session)
+        session.send(b"\x1b", 0.15)
+        session.command("rename bad-name")
+        assert b"Rename target to: bad-name" in screen(session)
+        session.send(b"\x1b", 0.15)
+        session.send(b"\x1b[Q")
+        session.send(b"\x1b[D")
+        session.send("new")
+        assert b"Rename target to: newtarget" in screen(session), "Left did not collapse the selected name"
+        session.send(b"\x1b", 0.15)
+        session.send(b"\x1b[Q")
+        start = len(session.output)
+        session.send("renamed\r")
+        await_screen(session, b"RENAME")
+        await_screen(session, b"Rename to renamed")
+        shown = screen(session)
+        assert b"Enter/Y Apply" in shown and b"Esc/N Cancel" in shown
+        assert b"48;2;91;80;48m" in session.output[start:], "semantic ranges were not highlighted"
+        assert b"target target target" in shown.splitlines()[0], "preview replaced the source viewport"
+        assert path.read_bytes() == source
+        session.send(b"\x1b[B" * 30)
+        assert b"Enter/Y Apply" in screen(session), "preview controls scrolled away"
+        session.send(b"\x1b", 0.15)
+        assert b"REVIEW CHANGES" not in screen(session)
+        assert path.read_bytes() == source
+        session.send(b"\x1b[Q")
+        session.send("renamed\r")
+        await_screen(session, b"Rename to renamed")
+        # Enhanced Enter carries a press and release; apply exactly once.
+        session.send(b"\x1b[13;1:1u\x1b[13;1:3u")
+        await_screen(session, b"Renamed 2 occurrences in 1 buffer")
+        assert b"changes are unsaved" in screen(session)
+        assert path.read_bytes() == source
+        session.send(b"\x13")
+        assert path.read_bytes() == b"renamed renamed target\n"
+        session.send(b"\x1a\x13")
+        assert path.read_bytes() == source
+        session.quit()
+    assert_lsp_gone(folder)
 
 def rename_real(binary, folder):
     path = folder / "real.n"
@@ -3299,7 +3357,7 @@ def rename_real(binary, folder):
         await_screen(session, b"E:0", seconds=10)
         session.command(str(line + 1))
         session.send(b"\x1b[1;1Q")
-        assert b":rename " in screen(session), screen(session)
+        assert b"Rename value to: value" in screen(session), screen(session)
         session.send("renamed\r")
         await_screen(session, b"Rename to renamed", seconds=10)
         assert path.read_bytes() == original
@@ -3359,7 +3417,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [word_instances, brace_navigation, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [rename_ux, word_instances, brace_navigation, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]
