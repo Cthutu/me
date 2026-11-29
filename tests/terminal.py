@@ -2541,6 +2541,11 @@ while True:
                 diagnostics = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 6}}, "severity": 1, "message": "Unknown BROKEN"}]
             send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
         send({"jsonrpc": "2.0", "id": message["id"], "result": []})
+    elif method == "textDocument/definition":
+        if mode == "definition-slow":
+            time.sleep(0.65)
+        configuration = json.loads((root / "definition.json").read_text())
+        send({"jsonrpc": "2.0", "id": message["id"], **configuration})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": message["id"], "result": None})
     elif method == "exit":
@@ -2664,6 +2669,109 @@ def nerd_lsp_real(binary, folder):
         assert b"no_such_symbol" in screen(session)
         session.quit()
     assert path.read_bytes() == b"main :: fn() {}\n"
+
+
+def nerd_definition_real(binary, folder):
+    main = folder / "main.n"
+    helper = folder / "helper.n"
+    main.write_text("use helper\nmain :: fn() {\n    _ := destination()\n}\n")
+    helper.write_text("pub destination :: fn() -> i32 { return 7 }\n")
+    with Session(binary, folder, "-r", main.name) as session:
+        await_screen(session, b"E:0", seconds=10)
+        session.send("jj9lgd")
+        await_screen(session, b"helper.n", seconds=10)
+        assert b"2/2" in screen(session), screen(session)
+        session.send(b"\x1b[1;3D")  # Alt+Left: exact call-site position.
+        await_screen(session, b"3:10")
+        assert b"1/2" in screen(session), screen(session)
+        session.send(b"\x1b[1;3C")
+        assert b"2/2" in screen(session), screen(session)
+        session.send(b"\x1b[1;3D")
+        session.send("gd")
+        await_screen(session, b"2/2")  # Reuse helper; never a third buffer.
+        session.send(b"\x1b[1;3D")
+        session.send("g")
+        session.send(b"\x1b", 0.15)
+        session.send("l")  # Cancelled prefix leaves ordinary movement intact.
+        assert b"3:11" in screen(session), screen(session)
+        session.quit()
+
+    # Real UTF-16 request and response conversion, including a non-BMP scalar.
+    unicode = folder / "unicode.n"
+    source = 'take :: fn(_text: string, _value: i32) {}\nvalue :: 1\nmain :: fn() { take("é😀", value) }\n'
+    unicode.write_text(source)
+    prefix = source.splitlines()[2].split("value")[0]
+    with Session(binary, folder, "-r", unicode.name) as session:
+        await_screen(session, b"E:0", seconds=10)
+        session.send(f"jj{len(prefix)}lgd")
+        await_screen(session, b"2:1", seconds=10)
+        session.send(b"\x1b[1;3D")
+        assert f"3:{len(prefix) + 2}".encode() in screen(session), screen(session)
+        session.quit()
+
+
+def nerd_definition_transport(binary, folder):
+    import json
+    main = folder / "main.n"
+    target = folder / "target space.n"
+    main.write_text("source\nnext\n")
+    target.write_text("first\na😀éZ\n")
+    environment = fake_nerd(folder, "definition-slow")
+    response = folder / "definition.json"
+    location = {"uri": target.as_uri(), "range": {"start": {"line": 1, "character": 5}, "end": {"line": 1, "character": 6}}}
+    def result(value):
+        response.write_text(json.dumps({"result": value}))
+    result([location])
+    with Session(binary, folder, "-r", main.name, environment=environment) as session:
+        await_screen(session, b"E:0")
+        session.send("lgd", 0.05)
+        session.send("l", 0.8)  # Late response must not steal a moved cursor.
+        assert b"1/1" in screen(session) and b"1:3" in screen(session), screen(session)
+        session.send("gd", 0.05)
+        session.send(b"\x1b", 0.15)
+        session.drain(0.75)
+        assert b"1/1" in screen(session) and b"1:3" in screen(session), screen(session)
+        session.send("gd", 0.05)
+        session.send("[", 0.8)
+        assert b"1/1" in screen(session) and b"REC" in screen(session), screen(session)
+        session.send(b"\x07")
+        session.send("gd", 0.8)
+        await_screen(session, b"2/2")
+        assert b"2:5" in screen(session), screen(session)  # Grapheme/display column.
+        session.send("l")
+        session.send(b"\x1b[1;3D")
+        assert b"1:3" in screen(session), screen(session)
+        session.send(b"\x1b[1;3C")
+        assert b"2:6" in screen(session), screen(session)  # Return to where we left.
+        session.send(b"\x1b[1;3D")
+        result(None)
+        session.send("gd", 0.8)
+        await_screen(session, b"No definition found")
+        session.send(b"\x1b[1;3C")  # Failed requests keep the forward branch.
+        assert b"2/2" in screen(session), screen(session)
+        session.send(b"\x1b[1;3D")
+        result({"uri": (folder / "missing.n").as_uri(), "range": location["range"]})
+        session.send("gd", 0.8)
+        await_screen(session, b"Navigation target no longer exists")
+        assert b"1/2" in screen(session) and not (folder / "missing.n").exists()
+        result([location])
+        session.send("gd", 0.05)
+        session.send("iX", 0.8)  # Editing also invalidates the response.
+        assert b"1/2" in screen(session) and b"INSERT" in screen(session), screen(session)
+        session.normal()
+        await_screen(session, b"E:0")
+        session.send("gd", 0.8)
+        await_screen(session, b"2/2")
+        # New jump after going back drops the old forward branch.
+        session.send(b"\x1b[1;3C")
+        await_screen(session, b"No further cursor position")
+        session.quit()
+    messages = [json.loads(line) for line in (folder / "lsp.log").read_text().splitlines()]
+    definitions = [message for message in messages if message["method"] == "textDocument/definition"]
+    assert definitions[0]["params"]["position"] == {"line": 0, "character": 1}
+    assert definitions[0]["params"]["textDocument"]["uri"] == main.as_uri()
+    assert main.read_text() == "source\nnext\n" and target.read_text() == "first\na😀éZ\n"
+    assert_lsp_gone(folder)
 
 
 def normal_start_and_cut(binary, folder):
@@ -2943,7 +3051,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

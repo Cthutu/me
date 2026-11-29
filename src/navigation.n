@@ -1,0 +1,221 @@
+use characters
+use document
+use native
+use std.text
+
+-- LSP positions count UTF-16 code units, never bytes or terminal columns.
+pub cursor_coordinates :: fn (doc: ^Document, position: usize) -> (usize, usize) {
+    line   := doc.line_at(position)
+    offset := doc.line_start(line)
+
+    on line == 0 => offset = 0  -- The preserved BOM occupies one protocol unit.
+    units : usize = 0
+
+    for offset < position {
+        (rune, size) := utf8_decode(doc.text()[offset..].as([]u8))
+        units  += on rune > 0xffff { yes => 2.as(usize) else => 1.as(usize) }
+        offset += size
+    }
+    return (line, units)
+}
+
+pub cursor_position :: fn (doc       : ^Document,
+                           line      : usize,
+                           character : usize,
+                           strict    : bool = yes) -> usize\string {
+    row := line
+    on row >= doc.lines.count => {
+        on strict => return "Navigation line is outside the buffer"!
+        row = doc.lines.count - 1
+    }
+    offset := doc.line_start(row)
+    on row == 0 => offset = 0
+    end           := doc.line_end(row)
+    units : usize = 0
+
+    for offset < end && units < character {
+        (rune, size) := utf8_decode(doc.text()[offset..].as([]u8))
+        width := on rune > 0xffff {
+            yes   => 2.as(usize)
+            else  => 1.as(usize)
+        }
+        on units + width > character => break
+        offset += size
+        units  += width
+    }
+    on strict &&
+        units != character => return "Invalid UTF-16 navigation position"!
+    -- Providers may point inside a combining/ZWJ cluster. Land at its start.
+    boundary := doc.line_start(row)
+    for boundary < offset {
+        next := next_character(doc.text(), boundary)
+        on next > offset => break
+        boundary = next
+    }
+    return boundary
+}
+
+pub JumpLocation :: plex {
+    path      [..]u8
+    line      usize
+    character usize
+}
+
+impl JumpLocation {
+
+    pub release :: fn (self: ^Self) {
+        self.path.free()
+    }
+
+    pub same :: fn (self: ^Self, other: ^Self) -> bool {
+        return bytes_text(self.path) == bytes_text(other.path) && self.line == other.line && self.character == other.character
+    }
+
+}
+
+pub JumpHistory :: plex {
+    entries [..]JumpLocation
+    index   usize
+}
+
+impl JumpHistory {
+
+    pub release :: fn (self: ^Self) {
+        for entry in self.entries {
+            entry.release()
+        }
+        self.entries.free()
+    }
+
+    pub push :: fn (self: ^Self, location: ^JumpLocation) {
+        entry := JumpLocation { line: location.line character: location.character ... }
+        own(^entry.path, bytes_text(location.path))
+        self.entries.push(entry)
+        on self.entries.count > 256 => {
+            self.entries[0].release()
+            for slot in [1.as(usize) .. self.entries.count] {
+                self.entries[slot - 1] = self.entries[slot]
+            }
+            _ := self.entries.pop()
+        }
+        self.index = self.entries.count - 1
+    }
+
+    pub record :: fn (self: ^Self, origin: ^JumpLocation, target: ^JumpLocation) {
+        for self.entries.count > 0 &&
+            self.entries.count > self.index + 1 {
+            entry := self.entries.pop()
+            entry.release()
+        }
+        on self.entries.count == 0 ||
+            !self.entries[self.index].same(origin) => self.push(origin)
+        on !origin.same(target) => self.push(target)
+    }
+
+}
+
+test "navigation converts UTF-16 and clamps history to whole graphemes" {
+    doc : Document
+    defer doc.release()
+    on doc.load("a😀éZ\r\nnext") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no, "Invalid navigation fixture"
+        }
+    }
+    (line, units) := cursor_coordinates(^doc, 8)
+    assert line == 0 && units == 5
+    on cursor_position(^doc, 0, 5) {
+        position => {
+            assert position == 8
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on cursor_position(^doc, 0, 2) {
+        _position => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    on cursor_position(^doc, 0, 4) {
+        position => {
+            assert position == 5
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on cursor_position(^doc, 9, 99, strict = no) {
+        position => {
+            assert position == doc.text().count
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}
+
+test "jump history prunes forward entries and bounds retained locations" {
+    history : JumpHistory
+    defer history.release()
+    origin : JumpLocation
+    target : JumpLocation
+
+    defer origin.release()
+    defer target.release()
+    own(^origin.path, "/a.n")
+    own(^target.path, "/b.n")
+    history.record(^origin, ^target)
+    assert history.entries.count == 2 && history.index == 1
+    history.index = 0
+    target.line = 8
+    history.record(^origin, ^target)
+    assert history.entries.count == 2 && history.entries[1].line == 8
+    for row in [0.as(usize) .. 300] {
+        target.line = row
+        history.push(^target)
+    }
+    assert history.entries.count == 256 && history.index == 255 && history.entries[255].line == 299
+}
+
+test "UTF-16 navigation includes a preserved BOM without making it editable" {
+    doc : Document
+    defer doc.release()
+    on doc.load("﻿value") {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    (line, character) := cursor_coordinates(^doc, 3)
+    assert line == 0 && character == 1
+    on cursor_position(^doc, 0, 1) {
+        position => {
+            assert position == 3
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on cursor_position(^doc, 0, 0) {
+        position => {
+            assert position == 3
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}

@@ -1915,3 +1915,48 @@ optimisation, not agreed implementation work.
   and restore every history position, then undo and redo every recovered chain.
   Terminal coverage exercises real Ctrl+Z/Ctrl+R and restarts at each applied
   position, checking exact checkpoint text, history sizes and unchanged disk bytes.
+
+## 39. Go-to commands and cursor history — agreed (T20)
+
+- Normal `g` is a pending go-to prefix; `gd` requests the definition from the
+  installed Nerd LSP. Escape cancels the prefix, unsupported suffixes report an
+  error, and counts are not accepted. Insert and prompt text remain literal.
+- Alt+Left and Alt+Right traverse cursor positions associated with successful
+  jumps. Ordinary movement does not add entries. Returning forwards restores
+  the position actually left, including movement after the original jump.
+- Initial delivery uses the current pane, reuses open buffers (including their
+  unsaved text), and opens definition files when necessary. Other panes retain
+  their views. A new successful jump after going back removes the forward branch.
+- Initial implementation retains at most 256 locations in memory for this ME
+  session. Locations own absolute paths and logical line/UTF-16 coordinates;
+  revisiting changed text clamps to an existing line and complete grapheme.
+  These are saved coordinates, not edit-tracking marks or persisted history.
+- Requests are asynchronous and require a synchronised named Nerd buffer. While
+  the provider is starting/synchronising, report that `gd` can be retried.
+  Responses are guarded against source/view/caret/selection/mode changes,
+  recording/prompts/popups and revisions of every open Nerd dependency. Errors, missing/invalid destinations,
+  cancellation and stale replies leave the pane and jump history unchanged.
+- Accept LSP Location, Location arrays and LocationLink arrays, choosing the
+  first returned destination. UTF-16 positions are validated before switching;
+  cluster-internal positions land at the grapheme start. Requests time out after
+  ten seconds. Provider configuration and a multiple-definition chooser remain
+  outside this first delivery.
+
+## 40. Navigation and selection follow-ups — agreed, queued (T21)
+
+After T20, add:
+
+- Rename symbol through the language service; its binding and edit review
+  interaction remain to be settled.
+- Normal `*` jumps to the next instance of the word under the cursor. Word
+  boundaries, wrapping and case policy remain to be settled.
+- Normal `%` jumps to the matching brace. Delimiter scope, lexical exclusions
+  and behaviour away from a brace remain to be settled.
+- Normal `f<character>` enters a labelled find over matching characters visible
+  on screen in the current buffer. Render highlighted selection letters over
+  the matches and render the remaining buffer text in monochrome. Press the
+  label to jump to that character; e.g. `fse` selects the `s` labelled `e`.
+  Use two-character labels when matches exceed the single-character alphabet.
+  This is a presentation overlay; it never changes document text or history.
+  The label alphabet, ordering, cancellation, pane scope when a buffer appears
+  in multiple panes and exact two-character presentation remain to be settled.

@@ -1123,3 +1123,72 @@ passed. The rebuilt release is byte-identical to the prior installed executable,
 confirming this change adds regression coverage/documentation. Required commit,
 push and installation follow; installed history/restart checks and final revision
 are recorded on the sole task panel.
+
+## T20 — Go-to-definition and cursor navigation history
+
+Normal `g` is a pending go-to prefix and `gd` requests a definition from the
+installed Nerd LSP. Escape cancels; unsupported suffixes/counts are rejected.
+Alt+Left/Right traverse session-owned jump locations. Requests and history
+commands are semantic commands, so existing macro recording guards apply.
+
+The first delivery changes the current pane, reuses unsaved/open documents and
+retains views in other panes. Preflight paths, file kind, UTF-8 and UTF-16 target
+positions before mounting a destination. Whole graphemes and the hidden BOM
+preamble remain protected. Accept Location, Location arrays and LocationLink
+arrays, taking the first location. A request has a ten-second deadline; starting
+or unsynchronised providers report that `gd` can be retried. Source/view identity,
+revision, caret/selection, interaction state and every open Nerd dependency guard
+responses. Escape cancels an outstanding request. Failed/cancelled/stale/no-op
+jumps retain history; ordinary movement adds no entry.
+
+History owns at most 256 absolute-path/line/UTF-16 locations for this session.
+Back/forward restores the position actually left, including local movement.
+Successful new jumps prune the forward branch. Locations are saved coordinates,
+clamped to valid lines and graphemes after edits, rather than edit-tracking marks.
+They can reopen a closed named file; they are not persisted in continuation.
+
+Native coverage checks UTF-16/BOM/CRLF/graphemes, history branching/bounds,
+protocol result shapes/errors/cancelled IDs, pending-prefix handling and unsaved
+buffer reuse without changing another pane. Terminal coverage checks the real
+Nerd server, cross-file/reused targets, exact back/forward positions, history
+branching, encoded file URIs, delayed replies across movement/editing/Escape,
+missing/no-result targets and unchanged disk bytes. All 208 native tests and all
+71 debug terminal groups passed before the compiler update; final real-Unicode,
+release and installed checks are recorded below when complete.
+
+The Unicode audit exposed a confirmed Nerd LSP bug: default UTF-16 positions
+were treated as byte columns. A dedicated `~/nerd-lsp-utf16` worktree fixes the
+protocol conversion while retaining compiler byte spans. Protocol fixtures also
+exposed escaped surrogate pairs being decoded separately as invalid UTF-8; the
+same fix combines pairs, emits four-byte UTF-8 and rejects unpaired surrogates.
+Regression coverage includes definition/hover, rename/references, document
+symbols, semantic tokens, incremental edits and diagnostic ranges. Full compiler
+validation, direct installation from the existing `remove-linux-libc` checkout
+and final revisions follow; no ME workaround or private compiler is used.
+
+T21 records the explicitly agreed later rename, word/brace navigation and labelled
+find. The find is a presentation overlay with monochrome surrounding buffer text,
+one-character labels or two-character labels when needed; it never rewrites the
+buffer. Remaining interaction choices stay open in design §40/questions.
+
+Nerd `428d6826` passed the complete gate: 77 passed, zero failures, two skips,
+including both compiler profiles and LLVM/C optimisation levels. `just format`
+passed without changing the validated diff. Pushed to
+`agent/fix/lsp-utf16-positions`, fast-forwarded local Nerd `main` and the clean
+`remove-linux-libc` checkout from `e8f194a5`, and pushed `agent/remove-linux-libc`.
+Remote Nerd `main` remains unchanged. `just install` ran directly in `~/nerd` on
+`remove-linux-libc`; its binary matches `~/.local/bin/nerd` and the installed
+Unicode protocol fixture passed. After checking cleanliness, ancestry and process
+use, removed the completed worktree and merged local temporary branch. Only
+`~/nerd` remains. The gate summary is retained locally under `_tmp`.
+
+Final ME checks with the updated installed compiler passed: 208 native tests
+(96 ME + 112 imported), type checking, idempotent formatting, Python compilation,
+UTF-8 and diff checks. Six focused terminal groups passed on both debug and
+release: real definitions (including a Unicode call site and same-file jump),
+delayed definition transport (including recording/Escape cancellation), real LSP
+diagnostics, pane controls, repeat recording and formatting saves. The earlier
+complete debug run passed all 71 terminal groups; final focused coverage follows
+the BOM/preflight/UI guard refinements and compiler installation. Required ME
+commit/push and release installation follow; the sole task panel records final
+revision, installed navigation checks and binary identity.

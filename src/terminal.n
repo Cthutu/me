@@ -195,6 +195,7 @@ impl Terminal {
         }
         self.editor.poll_format(^self.scratch)
         self.editor.language.poll(^self.scratch, ^self.editor.workspace)
+        self.editor.poll_navigation(^self.scratch)
         self.editor.poll_file_picker()
         current := now()
         self.editor.poll_leader(current)
@@ -849,15 +850,19 @@ impl Terminal {
                     else  => " ~"
                 }
             }
-            count := on text_view.keyboard.delete_count > 0 {
-                yes => on text_view.keyboard.delete_count == 1 {
-                    yes   => " d"
-                    else  => self.scratch.pr($" {text_view.keyboard.delete_count}d")
-                }
+            count := on text_view.keyboard.goto_pending {
+                yes => " g"
 
-                else => on text_view.keyboard.count > 0 {
-                    yes   => self.scratch.pr($"  {text_view.keyboard.count}")
-                    else  => ""
+                else => on text_view.keyboard.delete_count > 0 {
+                    yes => on text_view.keyboard.delete_count == 1 {
+                        yes   => " d"
+                        else  => self.scratch.pr($" {text_view.keyboard.delete_count}d")
+                    }
+
+                    else => on text_view.keyboard.count > 0 {
+                        yes   => self.scratch.pr($"  {text_view.keyboard.count}")
+                        else  => ""
+                    }
                 }
             }
             recording := on active && editor.recording.active { yes => " REC" else => "" }

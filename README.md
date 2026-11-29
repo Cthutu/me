@@ -94,6 +94,8 @@ these letters remain literal text in Insert and prompts.
 | --- | --- |
 | Cursor keys | Grapheme/line navigation |
 | `h` / `j` / `k` / `l` | Normal-only left / down / up / right; same movement as arrows |
+| Normal `gd` | Go to definition through Nerd LSP; `g` waits for a suffix |
+| Alt+Left/Right | Backwards/forwards through jump cursor positions |
 | Ctrl+Left/Right or Ctrl+H/L | Word movement |
 | Home / End | First non-whitespace, then line start / line end |
 | Ctrl+Home/End | Document edges |
@@ -124,6 +126,13 @@ these letters remain literal text in Insert and prompts.
 | Space w w | Pick a file, then open it in a new automatic split |
 | Space h/j/k/l or Space + cursor key | Focus the neighbouring pane without wrapping |
 | Ctrl+W | Close the current pane; in the buffer picker, remove the highlighted saved buffer |
+
+In Normal mode, `gd` goes to the definition under the cursor in a named Nerd
+buffer. Alt+Left/Right move backwards/forwards through jump positions. Definitions
+reuse open buffers and appear in the current pane. Escape cancels a pending `g`.
+If the Nerd server is still synchronising, retry `gd` once diagnostics are ready.
+Jump history is retained for the current session; revisiting edited files clamps
+saved line/character coordinates to valid cursor positions.
 
 Only `i` preserves selection on Insert entry; other entry commands clear it.
 Ctrl-bound editing commands enter Normal even on failure/no-op; Ctrl+N starts

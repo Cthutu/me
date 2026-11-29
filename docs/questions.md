@@ -498,8 +498,8 @@ mode (T16). Syntax trees and range-based services remain valid consumers without
 being forced into the line cache. T16 now starts Nerd lexical highlighting and
 live diagnostics using the installed `nerd lsp`; first-delivery defaults are
 recorded in design §35. T18 adds formatting on Nerd saves using the installed CLI.
-Configuration, completion, hover and navigation remain open. Other later modes
-milestones remain unscoped.
+T20 delivers go-to-definition/history. Configuration, completion, hover and further
+navigation remain open. Other later modes milestones remain unscoped.
 
 
 ## Recording follow-ups — agreed
@@ -559,3 +559,16 @@ edit/format/edit chains, including undo and redo after continuation recovery.
 Ordinary quitting preserves that history; exit-time deletion of external snapshot
 files would contradict continuation. Separate snapshot storage and smaller diffs
 are not part of T19. Saving again can reapply formatting as a new undoable edit.
+
+## Go-to navigation and selection follow-ups (T20/T21)
+
+Settled: Normal `g` is a go-to prefix, `gd` goes to definition, and Alt+Left/Right
+traverse jump cursor positions. First-delivery behaviour is recorded in design
+§39, including session-only bounded history and clamping saved coordinates after
+edits. This delivers navigation within T16; completion/hover/configuration remain.
+
+Afterwards: rename symbol, `*` for the next word instance, `%` for the matching
+brace, and the labelled `f<character>` find described in design §40 are agreed
+queued work. Rename binding/review, word search boundaries/case/wrapping, brace
+scope/lexical exclusions, and find alphabet/ordering/cancellation/pane scope and
+two-character display still need decisions. Do not infer Vim semantics for `f`.

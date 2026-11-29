@@ -10,6 +10,7 @@ use keyboard
 use leader_menu
 use modes
 use native
+use navigation
 use nerd_lsp
 use nerd_syntax
 use os.linux
@@ -102,46 +103,56 @@ impl PendingSave {
 }
 
 pub Editor :: plex {
-    formatting         PendingSave
-    save_all_next      usize
-    language           NerdLsp
-    workspace          Workspace
-    completion         PromptCompletion
-    overwrite          SaveConfirmation
-    confirmation       ReplaceConfirmation
-    diagnostics        KeyDiagnostics
-    recording          RepeatRecording
-    picker             FuzzyPicker
-    files              FileDiscovery
-    leader             bool
-    leader_shown       bool
-    leader_started     Instant
-    leader_revealed    Instant
-    leader_prefix      string
-    picking_files      bool
-    splitting_file     bool
-    split_origin       usize
-    suppress_character bool
-    search_decoded     [..]u8
-    clipboard          Clipboard
-    prompt             [..]u8
-    prompt_kind        u32
-    prompt_caret       usize
-    search_saved       View
-    last_search        [..]u8
-    highlights         bool
-    active_match       ?usize
-    message            [..]u8
-    message_scroll     usize
-    dirty              bool
-    changed_at         Instant
-    checkpoint_at      Instant
-    quit               bool
-    save_all_pending   bool
+    jumps               JumpHistory
+    definition_origin   JumpLocation
+    definition_pending  bool
+    definition_view     usize
+    definition_identity u64
+    definition_revision u64
+    definition_caret    usize
+    definition_anchor   usize
+    formatting          PendingSave
+    save_all_next       usize
+    language            NerdLsp
+    workspace           Workspace
+    completion          PromptCompletion
+    overwrite           SaveConfirmation
+    confirmation        ReplaceConfirmation
+    diagnostics         KeyDiagnostics
+    recording           RepeatRecording
+    picker              FuzzyPicker
+    files               FileDiscovery
+    leader              bool
+    leader_shown        bool
+    leader_started      Instant
+    leader_revealed     Instant
+    leader_prefix       string
+    picking_files       bool
+    splitting_file      bool
+    split_origin        usize
+    suppress_character  bool
+    search_decoded      [..]u8
+    clipboard           Clipboard
+    prompt              [..]u8
+    prompt_kind         u32
+    prompt_caret        usize
+    search_saved        View
+    last_search         [..]u8
+    highlights          bool
+    active_match        ?usize
+    message             [..]u8
+    message_scroll      usize
+    dirty               bool
+    changed_at          Instant
+    checkpoint_at       Instant
+    quit                bool
+    save_all_pending    bool
 }
 
 impl Editor {
     pub release :: fn (self: ^Self) {
+        self.jumps.release()
+        self.definition_origin.release()
         self.formatting.release()
         self.language.release()
         self.workspace.release()
@@ -178,6 +189,138 @@ impl Editor {
         self.active_match = nil
         self.message.clear()
     }
+    current_location :: fn (self: ^Self) -> JumpLocation {
+        location : JumpLocation
+        entry := self.workspace.active_document()
+        own(^location.path, bytes_text(entry.path))
+        (line, character) := cursor_coordinates(^entry.text, self.workspace.active_view().interaction.selection.active)
+        location.line = line
+        location.character = character
+        return location
+    }
+
+    cancel_definition :: fn (self: ^Self) {
+        self.definition_pending = no
+        self.language.cancel_definition()
+    }
+
+    goto_definition :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        self.cancel_definition()
+        entry := self.workspace.active_document()
+        on entry.file_mode() != FileMode.Nerd || entry.path.count == 0 => return "Go-to-definition needs a named Nerd buffer"!
+        self.definition_origin.release()
+        self.definition_origin = self.current_location()
+        self.language.definition(scratch, ^self.workspace, bytes_text(entry.path), self.definition_origin.line, self.definition_origin.character)?
+        self.definition_view = self.workspace.surface.view_id
+        self.definition_identity = entry.language_identity
+        self.definition_revision = entry.text.storage.revision()
+        self.definition_caret = self.workspace.active_view().interaction.selection.active
+        self.definition_anchor = self.workspace.active_view().interaction.selection.anchor
+        self.definition_pending = yes
+        self.tell("Finding definition…")
+    }
+
+    -- Preflight against unsaved open text, or a temporary document, before
+    -- mounting anything. Invalid/missing targets leave the current pane alone.
+    visit_location :: fn (self: ^Self, scratch: ^arena, location: ^JumpLocation, strict: bool) -> void\string {
+        path := bytes_text(location.path)
+        info := metadata(scratch, path)
+        found := no
+        for entry in self.workspace.documents {
+            same := bytes_text(entry.path) == path
+            on info => [target] {
+                previous := entry.stamp
+                on previous == nil && entry.path.count > 0 => previous = metadata(scratch, bytes_text(entry.path))
+                on previous => [known] {
+                    on target.dev == known.dev && target.ino == known.ino => same = yes
+                }
+            }
+            on same => {
+                _ := cursor_position(^entry.text, location.line, location.character, strict = strict)?
+                found = yes
+                break
+            }
+        }
+        on !found => {
+            on info {
+                value => {
+                    on (value.mode & S_IFMT) != S_IFREG => return "Navigation "
+                        +"target is not a regular file"!
+                }
+                else => return "Navigation target no longer exists"!
+            }
+            text := read_file(scratch, path)?
+            temporary : Document
+            defer temporary.release()
+            on temporary.load(text) {
+                _success => {
+                }
+                _error! => return "Navigation target is not valid UTF-8"!
+            }
+            _ := cursor_position(^temporary, location.line, location.character, strict = strict)?
+        }
+        self.workspace.open_file(scratch, path)?
+        doc := ^self.workspace.active_document().text
+        position := cursor_position(doc, location.line, location.character, strict = no)?
+        view := ^self.workspace.active_view().interaction
+        view.state = Interaction.Normal
+        view.place(doc, position, extend = no)
+        self.changed()
+    }
+
+    pub poll_navigation :: fn (self: ^Self, scratch: ^arena) {
+        on !self.definition_pending => return
+        entry := self.workspace.active_document()
+        view := ^self.workspace.active_view().interaction
+        on self.workspace.surface.view_id != self.definition_view || entry.language_identity != self.definition_identity || entry.text.storage.revision() != self.definition_revision || bytes_text(entry.path) != bytes_text(self.definition_origin.path) || view.selection.active != self.definition_caret || view.selection.anchor != self.definition_anchor || view.state != Interaction.Normal || self.prompt_kind != 0 || self.picker.active || self.leader || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.language.failed || !self.language.current(^self.workspace) => {
+            self.cancel_definition()
+            self.tell("Definition request cancelled: buffer, position or "
+                +"language state changed")
+            return
+        }
+        on !self.language.definition_done => return
+        on self.language.definition_error.count > 0 => {
+            self.tell(bytes_text(self.language.definition_error))
+            self.cancel_definition()
+            return
+        }
+        target := JumpLocation {
+            line: self.language.definition_line character: self.language.definition_character ...
+        }
+        defer target.release()
+        own(^target.path, bytes_text(self.language.definition_path))
+        on self.visit_location(scratch, ^target, strict = yes) {
+            _success => {
+                actual := self.current_location()
+                defer actual.release()
+                on !self.definition_origin.same(^actual) => self.jumps.record(^self.definition_origin, ^actual)
+            }
+            error! => self.tell(error)
+        }
+        self.cancel_definition()
+    }
+
+    jump_history :: fn (self: ^Self, scratch: ^arena, backwards: bool) -> void\string {
+        self.cancel_definition()
+        on self.jumps.entries.count == 0 || (backwards && self.jumps.index == 0) ||(!backwards && self.jumps.index + 1 >= self.jumps.entries.count) => return "No further cursor position"!
+        destination := on backwards {
+            yes => self.jumps.index - 1 else => self.jumps.index + 1
+        }
+        origin := self.current_location()
+        defer origin.release()
+        self.visit_location(scratch, ^self.jumps.entries[destination], strict = no)?
+        -- Forward returns to the position actually left, including local moves.
+        on origin.path.count > 0 => {
+            self.jumps.entries[self.jumps.index].release()
+            replacement := JumpLocation {
+                line: origin.line character: origin.character ...
+            }
+            own(^replacement.path, bytes_text(origin.path))
+            self.jumps.entries[self.jumps.index] = replacement
+        }
+        self.jumps.index = destination
+    }
+
     pub collect_completion :: fn (self: ^Self) -> bool\string {
         raw := bytes_text(self.prompt)
         start := command_start(raw)
@@ -1466,6 +1609,15 @@ impl Editor {
             return
         }
         on command {
+            GotoDefinition => {
+                self.goto_definition(scratch)? return
+            }
+            JumpBack => {
+                self.jump_history(scratch, backwards = yes)? return
+            }
+            JumpForward => {
+                self.jump_history(scratch, backwards = no)? return
+            }
             NewBuffer => {
                 on self.prompt_kind != 0 => self.prompt_cancel()
                 self.workspace.add_empty()
@@ -1995,6 +2147,7 @@ impl Editor {
         }
         -- Diagnostics must observe releases; ordinary UI/command handlers must not.
         on key.action == TermKeyAction.Release => return
+        on self.definition_pending && key.scan_code == TermScanCode.Escape => self.cancel_definition()
         on self.overwrite.active => {
             on key.scan_code == TermScanCode.Escape => {
                 self.suppress_character = key.character != nil
@@ -2006,6 +2159,24 @@ impl Editor {
             }
             on (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) != 0 => self.suppress_character = key.character != nil
             return
+        }
+        on key.modifiers == TERM_MOD_ALT && self.prompt_kind == 0 && !self.picker.active && !self.confirmation.active && !self.leader => {
+            command : ?Command = on key.scan_code {
+                ArrowLeft => Command.JumpBack
+                ArrowRight => Command.JumpForward
+                else => nil
+            }
+            on command => [value] {
+                self.suppress_character = key.character != nil
+                self.workspace.active_view().keyboard.goto_pending = no
+                self.workspace.active_view().keyboard.count = 0
+                on self.execute(scratch, value) {
+                    _success => {
+                    }
+                    error! => self.tell(error)
+                }
+                return
+            }
         }
         cancel := key.scan_code == TermScanCode.G && (key.modifiers & TERM_MOD_CONTROL) != 0
         on key.character => [rune] {
@@ -2185,7 +2356,7 @@ impl Editor {
             }
         }
         text_view := self.workspace.active_view()
-        on rune == ' '.as(u32) && self.prompt_kind == 0 && text_view.interaction.state == Interaction.Normal => {
+        on rune == ' '.as(u32) && !text_view.keyboard.goto_pending && self.prompt_kind == 0 && text_view.interaction.state == Interaction.Normal => {
             on self.recording.active => {
                 text_view.keyboard.count = 0
                 self.tell("Space commands unavailable while recording; use ] "
@@ -4645,4 +4816,73 @@ test "automatic indentation adjusts other views and undo restores their position
         }
     }
     assert editor.workspace.views[1].interaction.selection.active == 7
+}
+
+test {
+
+    exercise_navigation_views :: fn () -> void\string {
+        editor : Editor
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        own(^editor.workspace.folder, "/tmp")
+        editor.workspace.lock_fd = -1
+        editor.workspace.add_empty()
+        own(^editor.workspace.active_document().path,
+            scratch.pr($"/tmp/me-jump-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}-source.n"))
+        editor.execute(^scratch, Command.EnterInsert('i'.as(u32)))?
+        editor.execute(^scratch, Command.InsertText("source"))?
+        editor.workspace.add_empty()
+        own(^editor.workspace.active_document().path,
+            scratch.pr($"/tmp/me-jump-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}-target.n"))
+        editor.execute(^scratch, Command.EnterInsert('i'.as(u32)))?
+        editor.execute(^scratch, Command.InsertText("unsaved target"))?
+        assert editor.workspace.focus_document(0)
+        editor.workspace.active_view().interaction.state = Interaction.Normal
+        editor.workspace.active_view().interaction.selection.collapse(2)
+        origin_view := editor.workspace.surface.view_id
+        editor.workspace.split_pane(SplitAxis.Rows)?
+        target := JumpLocation { line: 0 character: 8 ... }
+        defer target.release()
+        own(^target.path, bytes_text(editor.workspace.documents[1].path))
+        origin := editor.current_location()
+        defer origin.release()
+        target.line = 99
+        previous := editor.workspace.surface.view_id
+        on editor.visit_location(^scratch, ^target, strict = yes) {
+            _success => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+        assert editor.workspace.surface.view_id == previous
+        target.line = 0
+        editor.visit_location(^scratch, ^target, strict = yes)?
+        assert editor.workspace.documents.count == 2 && editor.workspace.active_view().document_id == 1
+        assert editor.workspace.active_document().text.text() == "unsaved "
+            +"target"
+
+        assert editor.workspace.active_view().interaction.selection.active == 8
+        assert editor.workspace.views[origin_view].document_id == 0 && editor.workspace.views[origin_view].interaction.selection.active == 2
+        editor.jumps.record(^origin, ^target)
+        editor.jump_history(^scratch, backwards = yes)?
+        assert editor.workspace.active_view().document_id == 0 && editor.workspace.active_view().interaction.selection.active == 2
+        assert editor.workspace.surface.view_id != origin_view
+        editor.jump_history(^scratch, backwards = no)?
+        assert editor.workspace.active_view().document_id == 1 && editor.workspace.active_view().interaction.selection.active == 8
+    }
+
+}
+
+test "navigation reuses unsaved buffers without changing another pane" {
+    on exercise_navigation_views() {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
 }

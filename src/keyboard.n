@@ -16,6 +16,7 @@ pub navigation_scan_code :: fn (key: TermKeyEvent) -> TermScanCode {
 
 pub Keyboard :: plex {
     count         usize
+    goto_pending  bool
     delete_count  usize
     suppress_text bool
 }
@@ -33,6 +34,14 @@ impl Keyboard {
 
     pub key :: fn (self: ^Self, key: TermKeyEvent) -> ?Command {
         on key.action == TermKeyAction.Release => return nil
+        on key.scan_code == TermScanCode.Escape &&
+            self.goto_pending => {
+            self.goto_pending = no
+            self.suppress_text = key.character != nil
+            return nil
+        }
+        on key.character == nil ||
+            (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) != 0 => self.goto_pending = no
         ctrl  := (key.modifiers & TERM_MOD_CONTROL) != 0
         shift := (key.modifiers & TERM_MOD_SHIFT) != 0
 
@@ -196,6 +205,21 @@ impl Keyboard {
         }
         on rune < 32 || rune == 127    => return nil
         on state == Interaction.Insert => return nil
+        on self.goto_pending => {
+            self.goto_pending = no
+            return on rune {
+                'd'.as(u32)  => Command.GotoDefinition
+                else         => Command.Error("Unknown go-to command")
+            }
+        }
+        on rune == 'g'.as(u32) => {
+            on self.count > 0 => {
+                self.count = 0
+                return Command.Error("Command does not accept a count")
+            }
+            self.goto_pending = yes
+            return nil
+        }
         on self.delete_count > 0 &&
             rune == 'd'.as(u32) => {
             count := self.delete_count
@@ -578,4 +602,46 @@ test "dd consumes an optional count while selected d deletes immediately" {
         }
     }
     assert keyboard.character('d'.as(u32), Interaction.Insert, selected = yes) == nil
+}
+
+test "go-to prefix waits, cancels, rejects counts and leaves Insert text alone" {
+    keyboard : Keyboard
+    assert keyboard.character('g'.as(u32), Interaction.Insert) == nil
+    assert !keyboard.goto_pending
+    assert keyboard.character('g'.as(u32), Interaction.Normal) == nil
+    assert keyboard.goto_pending
+    on keyboard.character('d'.as(u32), Interaction.Normal) {
+        command => on command {
+            GotoDefinition => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert !keyboard.goto_pending
+    assert keyboard.character('g'.as(u32), Interaction.Normal) == nil
+    assert keyboard.key({ scan_code: TermScanCode.Escape ... }) == nil
+    assert !keyboard.goto_pending
+    assert keyboard.character('2'.as(u32), Interaction.Normal) == nil
+    on keyboard.character('g'.as(u32), Interaction.Normal) {
+        command => on command {
+            Error(_) => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert !keyboard.goto_pending && keyboard.count == 0
 }

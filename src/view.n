@@ -59,6 +59,9 @@ pub Command :: enum {
     RecordStop
     Replay
     Prompt(u32)
+    GotoDefinition
+    JumpBack
+    JumpForward
     SearchNext(bool)
     Error(string)
 }

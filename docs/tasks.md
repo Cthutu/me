@@ -585,8 +585,8 @@ Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
   across every open Nerd buffer, including dependency edits. Crash/timeout and
   malformed-message handling preserve editing; teardown is bounded and reaped.
 - First-delivery defaults and limits are in design §35. Completion, hover,
-  navigation and provider/recognition configuration remain later
-  scope; T18 adds Nerd formatting on save. This does not select a Markdown provider.
+  additional navigation and provider/recognition configuration remain later
+  scope; T18 adds Nerd formatting on save and T20 adds go-to-definition/history. This does not select a Markdown provider.
 - Three independently reproduced Nerd bugs took priority: indexed compound
   assignments, array-field indices mistaken for box type arguments, and packed
   literals hiding source tests. Dedicated worktrees and complete compiler gates
@@ -647,3 +647,29 @@ Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
   No runtime/history-alignment fix was needed; the release binary is unchanged.
   Commit/push and installation follow; the panel records installed verification.
   See design §38 for scope and behaviour.
+
+### T20 — Go-to-definition and cursor navigation history — done
+
+- Normal `g` is the go-to prefix; implement `gd` using the installed Nerd LSP.
+- Alt+Left/Right move backwards/forwards through jump cursor positions.
+- Reuse buffers, retain other pane views and guard asynchronous responses.
+- Verify same/cross-file jumps, return positions, history branching, UTF-16,
+  failed targets and responses delayed across navigation/editing. See design §39.
+- Verified 208 native tests (96 ME + 112 imported), all 71 debug terminal groups,
+  and six final focused groups on both debug and release using the updated
+  installed Nerd. Type checking, idempotent formatting, Python compilation,
+  UTF-8 and diff checks passed. Required commit/push/install follow.
+- Nerd UTF-16/JSON surrogate fixes passed its complete gate (77 passed, zero
+  failures, two skips), were pushed and installed directly from `~/nerd` on
+  `remove-linux-libc` at `428d6826`. Local Nerd main is integrated; remote Nerd
+  main is unchanged. The completed worktree/local branch have been removed.
+
+### T21 — Navigation and selection follow-ups — queued after T20
+
+- Rename symbol; binding and review interaction remain open.
+- `*`: next instance of the word under the cursor.
+- `%`: matching brace.
+- `f<character>`: monochrome buffer with highlighted labels replacing visible
+  matches; one-key selection, or two-character labels when required. `fse`
+  jumps to the `s` labelled `e`. Presentation only; never alter buffer bytes.
+- Detailed agreed behaviour and unresolved policies are in design §40/questions.

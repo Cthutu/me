@@ -130,26 +130,33 @@ impl LspDocument {
 }
 
 pub NerdLsp :: plex {
-    process     i32
-    socket      i32
-    ready       bool
-    failed      bool
-    valid       bool
-    published   bool
-    barrier     u64
-    serial      u64
-    identities  u64
-    outgoing    [..]u8
-    incoming    [..]u8
-    documents   [..]LspDocument
-    pending     [..]DiagnosticGroup
-    groups      [..]DiagnosticGroup
-    reader      Json
-    error       [..]u8
-    started     Instant
-    synced      Instant
-    body_start  usize
-    body_length usize
+    definition_id        u64
+    definition_done      bool
+    definition_started   Instant
+    definition_path      [..]u8
+    definition_error     [..]u8
+    definition_line      usize
+    definition_character usize
+    process              i32
+    socket               i32
+    ready                bool
+    failed               bool
+    valid                bool
+    published            bool
+    barrier              u64
+    serial               u64
+    identities           u64
+    outgoing             [..]u8
+    incoming             [..]u8
+    documents            [..]LspDocument
+    pending              [..]DiagnosticGroup
+    groups               [..]DiagnosticGroup
+    reader               Json
+    error                [..]u8
+    started              Instant
+    synced               Instant
+    body_start           usize
+    body_length          usize
 }
 
 impl NerdLsp {
@@ -417,6 +424,7 @@ impl NerdLsp {
             }
             _ := sys_close(self.socket)
         }
+        self.cancel_definition()
         self.process = 0
         self.ready = no
         self.valid = no
@@ -439,6 +447,8 @@ impl NerdLsp {
         self.pending.free()
         self.groups.free()
         self.error.free()
+        self.definition_path.free()
+        self.definition_error.free()
         self.reader.release()
     }
 
@@ -452,6 +462,66 @@ impl NerdLsp {
         self.stop(graceful = no)
         self.failed = yes
         own(^self.error, error)
+    }
+
+    pub cancel_definition :: fn (self: ^Self) {
+        self.definition_id = 0
+        self.definition_done = no
+        self.definition_path.clear()
+        self.definition_error.clear()
+    }
+
+    pub definition :: fn (self      : ^Self,
+                          scratch   : ^arena,
+                          workspace : ^Workspace,
+                          path      : string,
+                          line      : usize,
+                          character : usize) -> void\string {
+        self.cancel_definition()
+        on self.failed => return "Nerd LSP unavailable; use :lsp-restart"!
+        on !self.current(workspace) => return "Nerd LSP is synchronising; try "
+            +"gd again"!
+        self.serial += 1
+        self.definition_id = self.serial
+        self.definition_started = now()
+        self.request(scratch, self.serial, "textDocument/definition", scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, file_uri(scratch, path))}\},\"position\":\{\"line\":{line},\"character\":{character}\}\}"))?
+    }
+
+    definition_result :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        reader := ^self.reader
+        on reader.field(0, "error") < reader.nodes.count => return "Nerd LSP "
+            +"definition request failed"!
+        result := reader.field(0, "result")
+        on result >= reader.nodes.count => return "Missing definition result"!
+        on reader.nodes[result].kind == JsonKind.Null => return "No definition "
+            +"found"!
+        on reader.nodes[result].kind == JsonKind.Array => {
+            on reader.nodes[result].after == result + 1 => return "No "
+                +"definition found"!
+            result += 1
+        }
+        on reader.nodes[result].kind != JsonKind.Object => return "Invalid "
+            +"definition result"!
+        linked := reader.field(result, "targetUri") < reader.nodes.count
+        uri    := reader.text(reader.field(result, on linked { yes => "targetUri" else => "uri" }))
+        path   := uri_path(scratch, uri)?
+        range  := reader.field(result, on linked { yes => "targetSelectionRange" else => "range" })
+        start  := reader.field(range, "start")
+
+        line := on reader.integer(reader.field(start, "line")) {
+            value  => value
+            else   => return "Invalid definition line"!
+        }
+        character := on reader.integer(reader.field(start, "character")) {
+            value  => value
+            else   => return "Invalid definition character"!
+        }
+        on line > 2147483647 ||
+            character > 2147483647 => return "Definition position limit "
+            +"exceeded"!
+        own(^self.definition_path, path)
+        self.definition_line = line.as(usize)
+        self.definition_character = character.as(usize)
     }
 
     pub current :: fn (self: ^Self, workspace: ^Workspace) -> bool {
@@ -641,6 +711,17 @@ impl NerdLsp {
         }
         on reader.integer(id) {
             value => {
+                on value == self.definition_id &&
+                    self.definition_id != 0 => {
+                    self.definition_done = yes
+                    on self.definition_result(scratch) {
+                        _success => {
+                        }
+
+                        error! => own(^self.definition_error, error)
+                    }
+                    return
+                }
                 on value == 1 => {
                     on reader.field(0, "error") < reader.nodes.count => return "Nerd LSP initialisation failed"!
                     capabilities := reader.field(reader.field(0, "result"),
@@ -691,6 +772,12 @@ impl NerdLsp {
             return
         }
         on self.failed => return
+        on self.definition_id != 0 &&
+            !self.definition_done &&
+            elapsed(self.definition_started, now()) > from_ms(10000) => {
+            self.definition_done = yes
+            own(^self.definition_error, "Nerd LSP definition request timed out")
+        }
         on self.process == 0 => {
             on self.start(scratch, bytes_text(workspace.folder)) {
                 _success => {
@@ -1078,4 +1165,81 @@ test "Nerd diagnostics use synchronised snapshots and discard results after edit
         }
     }
     assert client.documents[0].identity != old_identity && client.barrier == 4
+}
+
+test "definition replies accept locations and links and ignore cancelled IDs" {
+    client : NerdLsp
+    defer client.release()
+    workspace : Workspace
+    defer workspace.release()
+    scratch : arena
+    defer scratch.done()
+    for result in [
+    "{\"uri\":\"file:///tmp/a%20b.n\",\"range\":{\"start\":{\"line\":2,\"character\":4}}}",
+    "[{\"uri\":\"file:///tmp/a%20b.n\",\"range\":{\"start\":{\"line\":2,\"character\":4}}}]",
+    "[{\"targetUri\":\"file:///tmp/a%20b.n\",\"targetSelectionRange\":{\"start\":{\"line"
+        +"\":2,\"character\":4\}\}\}]",
+] {
+        client.cancel_definition()
+        client.definition_id = 42
+        on client.reader.parse(scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":42,\"result\":{result^}\}")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        on client.message(^scratch, ^workspace) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        assert client.definition_done && client.definition_error.count == 0
+        assert bytes_text(client.definition_path) == "/tmp/a b.n"
+        assert client.definition_line == 2 && client.definition_character == 4
+    }
+    for result in [
+    "null",
+    "[]",
+    "42",
+    "{}",
+    "[{\"uri\":\"https://bad\",\"range\":{}}"
+        +"]",
+    "{\"uri\":\"file:///tmp/a.n\",\"range\":{\"start\":{\"line\":-1,\"character\":0}}"
+        +"\}",
+] {
+        client.cancel_definition()
+        client.definition_id = 42
+        on client.reader.parse(scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":42,\"result\":{result^}\}")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        on client.message(^scratch, ^workspace) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        assert client.definition_done && client.definition_error.count > 0 && !client.failed
+        client.cancel_definition()
+        on client.message(^scratch, ^workspace) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        assert !client.definition_done && client.definition_path.count == 0
+    }
 }
