@@ -1276,3 +1276,66 @@ The source-only UTF-8 defect was repaired without changing the assertion's
 meaning. Required ME commit/push and release installation follow; the sole
 agreed-task panel records the final revision, installed motion/quit checks and
 binary identity. T21 remains the next agreed navigation work.
+
+
+## T21 — Rename, word/brace navigation and labelled find
+
+The user settled the pending interaction choices: F2/:rename with an affected-file
+preview and Apply/Cancel; case-sensitive whole-word search with wrapping; nested
+braces at the caret with Nerd/Markdown lexical exclusions; focused-pane home-row
+find labels in screen order, Escape cancellation and group-then-target selection.
+See design §43 for agreed behaviour and initial finite bounds.
+
+`motions.n` supplies pure word-range/instance and nested-brace algorithms. Word
+matching uses complete Unicode letter/digit/underscore runs, skipping differently
+cased/partial occurrences. Brace exclusions come from existing optional cached
+lexer spans, including multiline Nerd strings/comments and Markdown code/fences.
+No regex-based highlighter or new per-buffer metadata store is introduced. Named
+successful discrete jumps reuse Alt+Left/Right history. Word/brace motions are
+recordable; interactive find and rename remain unavailable while recording.
+
+`labelled_find.n` records only visible complete grapheme starts and transient view
+identity/revision/viewport state. One-cell home-row labels are binary-searched by
+logical position during rendering. More than 26 matches use a group letter then
+a target letter in the same cells, avoiding adjacent/right-edge label collisions.
+A 676-match capacity refuses overflow without silently omitting matches. The
+focused pane becomes monochrome while selecting; complete wide/combining/ZWJ
+glyphs are masked and restored without rewriting text. Help-stage changes retain
+the candidate viewport; actual resize, source or pane changes cancel the overlay.
+
+The installed Nerd LSP receives asynchronous UTF-16 rename requests. Responses
+are copied out of the reusable JSON reader and checked against source view,
+selection and every synchronised Nerd dependency. `rename.n` stages WorkspaceEdit
+changes or versioned documentChanges, preserves unsaved open text, and snapshots
+closed regular UTF-8 targets when preparing a preview. Resource operations,
+annotations, aliases, overlapping or malformed ranges, invalid versions and
+BOM/grapheme splits are refused. All target identity/metadata/content and buffer
+revisions are checked before application, including closed-file races. Limits
+are documented in design §43; no backing files are written by rename itself.
+
+Applying mounts closed targets without changing pane focus, reports each edit to
+all affected views and groups descending edits into one undo unit per buffer.
+Ordinary saves retain formatting/conflict checks. Continuation retains these
+ordinary undo records. F2 and :rename prompt for a new identifier; direct
+:rename name is also supported. The preview lists old/new text and locations;
+Y applies, N/Escape/Ctrl+G cancels, and Alt+PageUp/Down scrolls.
+
+Native coverage includes word counts/wrapping/case/Unicode, nested/malformed and
+excluded braces, exact one-/two-key labels, clipped graphemes, rendered monochrome
+and wide-glyph masking, resize cancellation, versioned/malformed/stale rename
+plans, all-buffer preflight and grouped undo/redo without saving. Initial terminal
+fixtures needed the caret inside a word (not at W's exclusive whitespace boundary)
+and the final lowercase label alphabet. Both corrections preserve the agreed
+runtime semantics. The existing command-completion inventory now includes rename.
+Final verification passed with installed Nerd `1f3e4478` from published main:
+224 native tests (112 ME + 112 imported), all 78 debug terminal groups and 15
+focused release groups. The focused release groups cover the five new scenarios,
+word motions, Ctrl+Q, pane controls, macro recording/failure, both definition
+scenarios and three recovery scenarios. Real rename checks cover a Unicode
+call site and an imported closed-file definition, with pane retention, explicit
+saving and undo/redo. Transport checks cover multi-file preview/cancel, enhanced
+Y/release, delayed stale replies, document versions and unopened-target races.
+Type checking, whole-source idempotent formatting, Python compilation, UTF-8 and
+diff checks passed. No Nerd changes were required. Required ME commit/push and
+release installation follow; the sole agreed-task panel records the final
+revision, installed feature checks and binary identity.

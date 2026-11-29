@@ -3,6 +3,7 @@ use characters
 use document
 use editor
 use key_diagnostics
+use labelled_find
 use leader_menu
 use modes
 use native
@@ -196,6 +197,8 @@ impl Terminal {
         self.editor.poll_format(^self.scratch)
         self.editor.language.poll(^self.scratch, ^self.editor.workspace)
         self.editor.poll_navigation(^self.scratch)
+        self.editor.poll_rename(^self.scratch)
+        self.editor.poll_find()
         self.editor.poll_file_picker()
         current := now()
         self.editor.poll_leader(current)
@@ -699,6 +702,8 @@ impl Terminal {
             yes   => editor.search_query()
             else  => bytes_text(editor.last_search)
         }
+        on active => editor.poll_find()
+        finding := active && editor.find.active && !editor.find.waiting
         for row in [0.as(usize) .. rows] {
             line := view.top + row
             on line >= doc.lines.count => again
@@ -764,12 +769,17 @@ impl Terminal {
 
                 on cells == 0 => cells = 1
                 paper := base_paper
-                ink := on highlighted {
-                    yes   => syntax_ink(entry.syntax_style(line, position - doc.line_start(line)))
-                    else  => INK
+                ink := on finding {
+                    yes => MUTED
+
+                    else => on highlighted {
+                        yes   => syntax_ink(entry.syntax_style(line, position - doc.line_start(line)))
+                        else  => INK
+                    }
                 }
 
-                on active &&
+                on !finding &&
+                    active &&
                     editor.highlights &&
                     query.count > 0 => {
                     for match_position < next &&
@@ -779,9 +789,11 @@ impl Terminal {
                     }
                     on position < match_end => paper = MATCH
                 }
-                on position < view.selection.end() &&
+                on !finding &&
+                    position < view.selection.end() &&
                     next > view.selection.start() => paper = SELECT
-                on active &&
+                on !finding &&
+                    active &&
                     editor.prompt_kind == 0 &&
                     view.selection.active >= position &&
                     view.selection.active < next => {
@@ -790,18 +802,34 @@ impl Terminal {
                 }
                 on column >= horizontal &&
                     column - horizontal + cells <= view.columns => {
-                    self.character(gutter + column - horizontal,
-                                   row,
-                                   doc.text()[position..next],
-                                   cells,
-                                   ink,
-                                   paper)
+                    label : ?u32 = on finding { yes
+                                       => editor.find.label_at(position) else
+                                       => nil }
+                    on label {
+                        rune => {
+                            for cell in [0.as(usize) .. cells] {
+                                self.set(gutter + column - horizontal + cell,
+                                         row,
+                                         ' '.as(u32),
+                                         MENU_KEY,
+                                         SELECT)
+                            }
+                            self.set(gutter + column - horizontal,
+                                     row,
+                                     rune,
+                                     MENU_KEY,
+                                     SELECT)
+                        }
+
+                        else => self.character(gutter + column - horizontal, row, doc.text()[position..next], cells, ink, paper)
+                    }
                 }
                 column   += cells
                 position = next
                 on column >= horizontal + view.columns => break
             }
-            on active &&
+            on !finding &&
+                active &&
                 editor.prompt_kind == 0 &&
                 view.selection.active == end &&
                 column >= horizontal &&
@@ -912,6 +940,11 @@ impl Terminal {
         self.scratch.reset()
         on width == 0 || height == 0 => return
         resized := width != self.width || height != self.height
+        on resized &&
+            self.editor.find.active => {
+            self.editor.find.cancel()
+            self.editor.tell("Find cancelled: terminal resized")
+        }
         self.width = width
         self.height = height
         self.canvas_width = width
@@ -960,6 +993,10 @@ impl Terminal {
                 else => 1
             }
         }
+        -- Keep the candidate viewport stable while help text changes stages.
+        on editor.find.active &&
+            editor.workspace.panes.nodes.count > 0 &&
+            editor.workspace.panes.nodes[0].rect.height < height => message_height = height - editor.workspace.panes.nodes[0].rect.height
         maximum_message_height := on editor.diagnostics.active {
             yes   => height - 1
             else  => height / 2
@@ -1642,4 +1679,57 @@ test {
         return on entry.syntax { cache => cache.revision else => 0.as(u64) }
     }
 
+}
+
+test "find labels mask complete glyphs, dim source and cancel on resize without edits" {
+    terminal : Terminal
+    terminal.signal_fd = -1
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    own(^entry.path, "/find.n")
+    source :=
+        """
+        s :: "s👩‍💻"
+        """
+    on entry.text.load(source) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 10)
+    gap := entry.text.storage.gap_start
+    on terminal.editor.execute(^terminal.scratch, Command.BeginFind) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    terminal.editor.character(^terminal.scratch, 's'.as(u32))
+    terminal.paint(80, 10)
+    assert terminal.editor.find.active
+    assert terminal.cells[3].rune == 'a'.as(u32) && terminal.cells[3].ink == MENU_KEY
+    assert terminal.cells[5].ink == MUTED
+    assert terminal.glyphs.count == 1 && terminal.glyphs[0].ink == MUTED
+    terminal.editor.character(^terminal.scratch, 27)
+    on terminal.editor.execute(^terminal.scratch, Command.BeginFind) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.editor.character(^terminal.scratch, 0x1f469)
+    terminal.paint(80, 10)
+    assert terminal.editor.find.active && terminal.glyphs.count == 0
+    terminal.paint(80, 11)
+    assert !terminal.editor.find.active
+    assert entry.text.text() == source && entry.text.applied == 0 && entry.text.storage.gap_start == gap
 }

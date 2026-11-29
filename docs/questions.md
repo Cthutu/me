@@ -569,9 +569,11 @@ edits. This delivers navigation within T16; completion/hover/configuration remai
 
 Afterwards: rename symbol, `*` for the next word instance, `%` for the matching
 brace, and the labelled `f<character>` find described in design §40 are agreed
-queued work. Rename binding/review, word search boundaries/case/wrapping, brace
-scope/lexical exclusions, and find alphabet/ordering/cancellation/pane scope and
-two-character display still need decisions. Do not infer Vim semantics for `f`.
+work. The user has settled those interaction choices: F2/:rename with preview;
+whole case-sensitive wrapping word search; delimiters at the caret with lexical
+exclusions; and focused-pane home-row labels in screen order with Escape and
+group-then-target selection. Detailed behaviour and initial bounds are in
+design §43. Do not infer Vim semantics for `f`.
 
 ## Word command adjustments before T21 — agreed
 
@@ -579,4 +581,4 @@ T22 delivered lowercase `w/e/b` movement. T23 supersedes its uppercase selection
 policy: `W` selects the whole containing word initially and extends through later
 words on repeats/counts; `E/B` have no Normal binding. Ctrl+Q invokes `:q`'s
 safe snapshot-based quit, including cancellation of draft recordings. Initial
-edge policies are in design §42. Rename, `*`, `%` and labelled `f` remain queued.
+edge policies are in design §42. Rename, `*`, `%` and labelled `f` are delivered by T21 (design §43).

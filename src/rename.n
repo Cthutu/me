@@ -1,0 +1,722 @@
+use buffer
+use document
+use json
+use modes
+use native
+use navigation
+use nerd_lsp
+use os.linux
+use positions
+use std.text
+use view
+use workspace
+
+pub RenameEdit :: plex {
+    range       TextRange
+    line        usize
+    character   usize
+    replacement [..]u8
+}
+
+pub RenameFile :: plex {
+    path        [..]u8
+    before      [..]u8
+    disk        [..]u8
+    edits       [..]RenameEdit
+    document_id ?usize
+    revision    u64
+    stamp       ?Stat
+}
+
+impl RenameFile {
+
+    pub release :: fn (self: ^Self) {
+        self.path.free()
+        self.before.free()
+        self.disk.free()
+        for edit in self.edits {
+            edit.replacement.free()
+        }
+        self.edits.free()
+    }
+
+}
+
+append_text :: fn (bytes: ^[..]u8, text: string) {
+    start := bytes.count
+    bytes.resize_undefined_to(start + text.count)
+    bytes^[start..] = text.as([]u8)
+}
+
+position :: fn (reader: ^Json, node: usize, doc: ^Document) -> usize\string {
+    line := on reader.integer(reader.field(node, "line")) {
+        value  => value
+        else   => return "Invalid rename line"!
+    }
+    character := on reader.integer(reader.field(node, "character")) {
+        value  => value
+        else   => return "Invalid rename character"!
+    }
+    on line > 2147483647 ||
+        character > 2147483647 => return "Rename position limit exceeded"!
+    result := cursor_position(doc, line.as(usize), character.as(usize))?
+    (actual_line, actual_character) := cursor_coordinates(doc, result)
+    on actual_line != line.as(usize) ||
+        actual_character != character.as(usize) => return "Rename range splits "
+        +"a "
+        +"grapheme or the BOM"!
+    return result
+}
+
+pub valid_rename_name :: fn (name: string) -> bool {
+    on name.count == 0 || name.count > 256 => return no
+    for index, byte in name {
+        letter := byte^ >= 'a' && byte^ <= 'z' || byte^ >= 'A' && byte^ <= 'Z' || byte^ == '_'
+        on !letter && !(index > 0 && byte^ >= '0' && byte^ <= '9') => return no
+    }
+    return yes
+}
+
+pub RenamePlan :: plex {
+    ready bool
+    files [..]RenameFile
+    edits usize
+    bytes usize
+}
+
+impl RenamePlan {
+
+    pub release :: fn (self: ^Self) {
+        self.ready = no
+        for file in self.files {
+            file.release()
+        }
+        self.files.free()
+        self.edits = 0
+        self.bytes = 0
+    }
+
+    add_file :: fn (self       : ^Self,
+                    scratch    : ^arena,
+                    reader     : ^Json,
+                    edits_node : usize,
+                    path       : string,
+                    version    : ?u64,
+                    workspace  : ^Workspace,
+                    language   : ^NerdLsp) -> void\string {
+        on edits_node >= reader.nodes.count ||
+            reader.nodes[edits_node].kind != JsonKind.Array => return "Invalid "
+            +"rename edits"!
+        on self.files.count >= 128 => return "Rename file limit exceeded"!
+        info                     := metadata(scratch, path)
+        file        : RenameFile
+        transferred              := no
+
+        defer on !transferred => file.release()
+        own(^file.path, path)
+        file.stamp = info
+        on info => [stamp] {
+            on (stamp.mode & S_IFMT) != S_IFREG => return "Rename target is "
+                +"not a regular file"!
+            own(^file.disk, read_file(scratch, path)?)
+        }
+        for id, entry in workspace.documents {
+            same := bytes_text(entry.path) == path
+            on info => [target] {
+                on entry.stamp => [known] {
+                    on target.dev == known.dev &&
+                        target.ino == known.ino => same = yes
+                }
+            }
+            on same => {
+                file.document_id = id
+                file.revision = entry.text.storage.revision()
+                own(^file.before, entry.text.text())
+                break
+            }
+        }
+        on file.document_id == nil => {
+            on info == nil => return "Rename target no longer exists"!
+            own(^file.before, bytes_text(file.disk))
+        }
+        on version => [expected] {
+            actual := language.document_version(path)
+            on actual == nil ||
+                actual != expected => return "Rename document "
+                +"version changed"!
+        }
+        for previous in self.files {
+            on bytes_text(previous.path) == path ||
+                (file.document_id != nil && file.document_id == previous.document_id) => return "Duplicate rename target"!
+            on info => [target] {
+                on previous.stamp => [known] {
+                    on target.dev == known.dev &&
+                        target.ino == known.ino => return "Rename targets "
+                        +"alias the same file"!
+                }
+            }
+        }
+        self.bytes += file.before.count + file.disk.count
+        on self.bytes > 8388608 => return "Rename snapshot limit exceeded"!
+        doc : Document
+        defer doc.release()
+        on doc.load(bytes_text(file.before)) {
+            _ok => {
+            }
+
+            _error! => return "Rename target is not valid UTF-8"!
+        }
+        child := edits_node + 1
+        for child < reader.nodes[edits_node].after {
+            on reader.field(child, "annotationId") < reader.nodes.count => return "Annotated rename edits are unsupported"!
+            range     := reader.field(child, "range")
+            start     := position(reader, reader.field(range, "start"), ^doc)?
+            end       := position(reader, reader.field(range, "end"), ^doc)?
+            text_node := reader.field(child, "newText")
+
+            on start > end ||
+                text_node >= reader.nodes.count ||
+                reader.nodes[text_node].kind != JsonKind.String => return "Inva"
+                +"lid rename replacement"!
+            text := reader.text(text_node)
+            on text.count > 4096 => return "Rename replacement limit exceeded"!
+            on text == doc.text()[start..end] => {
+                child = reader.nodes[child].after
+                again
+            }
+            (line, character) := cursor_coordinates(^doc, start)
+            edit := RenameEdit { range: { start end } line character ... }
+            own(^edit.replacement, text)
+            file.edits.push(edit)
+            self.edits += 1
+            on self.edits > 8192 => return "Rename edit limit exceeded"!
+            child = reader.nodes[child].after
+        }
+        -- Descending original coordinates keep every later edit's offsets valid.
+        for index in [1.as(usize) .. file.edits.count] {
+            slot := index
+            for slot > 0 &&
+                file.edits[slot].range.start > file.edits[slot - 1].range.start {
+                temporary := file.edits[slot]
+                file.edits[slot] = file.edits[slot - 1]
+                file.edits[slot - 1] = temporary
+                slot -= 1
+            }
+        }
+        for index in [1.as(usize) .. file.edits.count] {
+            left  := file.edits[index].range
+            right := file.edits[index - 1].range
+
+            on left.end > right.start ||
+                left.start == right.start => return "O"
+                +"verlapping rename edits"!
+        }
+        for edit in file.edits {
+            on doc.edit(edit.range, bytes_text(edit.replacement)) {
+                _ok => {
+                }
+
+                _error! => return "Invalid rename edit"!
+            }
+        }
+        on file.edits.count == 0 => return
+        self.files.push(file)
+        transferred = yes
+    }
+
+    pub parse :: fn (self      : ^Self,
+                     scratch   : ^arena,
+                     source    : string,
+                     workspace : ^Workspace,
+                     language  : ^NerdLsp) -> void\string {
+        self.release()
+        reader : Json
+        defer reader.release()
+        reader.parse(source)?
+        error := reader.field(0, "error")
+        on error < reader.nodes.count => return scratch.pr($"Rename failed: {reader.text(reader.field(error, "message"))}")!
+        result := reader.field(0, "result")
+        on result >= reader.nodes.count ||
+            reader.nodes[result].kind != JsonKind.Object => return "No rename "
+            +"edits returned"!
+        changes   := reader.field(result, "changes")
+        documents := reader.field(result, "documentChanges")
+
+        on changes < reader.nodes.count &&
+            documents < reader.nodes.count => return "Ambiguous rename edit "
+            +"format"!
+        on changes < reader.nodes.count => {
+            on reader.nodes[changes].kind != JsonKind.Object => return "Invalid"
+                +" rename changes"!
+            child := changes + 1
+            for child < reader.nodes[changes].after {
+                path := uri_path(scratch, reader.nodes[child].key)?
+                self.add_file(scratch, ^reader, child, path, nil, workspace, language)?
+                child = reader.nodes[child].after
+            }
+        }
+        on documents < reader.nodes.count => {
+            on reader.nodes[documents].kind != JsonKind.Array => return "Invali"
+                +"d rename document changes"!
+            child := documents + 1
+            for child < reader.nodes[documents].after {
+                on reader.field(child, "kind") < reader.nodes.count => return "Rename file operations are unsupported"!
+                document := reader.field(child, "textDocument")
+                path := uri_path(scratch, reader.text(reader.field(document, "u"
+                    +"ri")))?
+                version_node        := reader.field(document, "version")
+                version      : ?u64
+
+                on version_node < reader.nodes.count &&
+                    reader.nodes[version_node].kind != JsonKind.Null => {
+                    version = reader.integer(version_node)
+                    on version == nil => return "Invalid rename document "
+                        +"version"!
+                }
+                self.add_file(scratch, ^reader, reader.field(child, "edits"), path, version, workspace, language)?
+                child = reader.nodes[child].after
+            }
+        }
+        on self.edits == 0 => return "No rename edits returned"!
+        self.ready = yes
+    }
+
+    pub validate :: fn (self      : ^Self,
+                        scratch   : ^arena,
+                        workspace : ^Workspace) -> void\string {
+        on !self.ready => return "Rename plan is incomplete"!
+        for file in self.files {
+            path    := bytes_text(file.path)
+            current := metadata(scratch, path)
+
+            on file.stamp {
+                expected => {
+                    on current {
+                        actual => {
+                            on !same_file_state(expected, actual) => return "Re"
+                                +"name target changed on disk"!
+                        }
+
+                        else => return "Rename target disappeared"!
+                    }
+                    on read_file(scratch, path)? != bytes_text(file.disk) => return "Rename target contents changed on disk"!
+                }
+
+                else => on current != nil => return "Rename target appeared on "
+                    +"disk"!
+            }
+            on file.document_id {
+                id => {
+                    on id >= workspace.documents.count ||
+                        workspace.documents[id].text.storage.revision() != file.revision ||
+                        workspace.documents[id].text.text() != bytes_text(file.before) => return "Rename buffer changed"!
+                }
+
+                else => {
+                    for entry in workspace.documents {
+                        on bytes_text(entry.path) == path => return "Rename "
+                            +"target was opened after preview"!
+                    }
+                }
+            }
+        }
+    }
+
+    pub preview :: fn (self    : ^Self,
+                       scratch : ^arena,
+                       name    : string,
+                       output  : ^[..]u8) {
+        output.clear()
+        append_text(output,
+                    scratch.pr($"Rename to {name}: {self.edits} edits in {self.files.count} files\n"))
+        for file in self.files {
+            append_text(output, scratch.pr($"{bytes_text(file.path)}\n"))
+            for edit in file.edits {
+                old := bytes_text(file.before)[edit.range.start..edit.range.end]
+                append_text(output,
+                            scratch.pr($"  {edit.line + 1}:{edit.character + 1} {json_quote(scratch, old)} → {json_quote(scratch, bytes_text(edit.replacement))}\n"))
+            }
+        }
+        append_text(output, "Y apply · N/Escape cancel · Alt+PageUp/Down "
+            +"scroll")
+    }
+
+    pub apply :: fn (self      : ^Self,
+                     scratch   : ^arena,
+                     workspace : ^Workspace) -> void\string {
+        self.validate(scratch, workspace)?
+        -- Every byte range/replacement has already executed successfully on a
+        -- private document. Mount closed targets without changing pane focus.
+        for file in self.files {
+            on file.document_id == nil => {
+                entry : DocumentEntry
+                own(^entry.path, bytes_text(file.path))
+                own(^entry.disk, bytes_text(file.disk))
+                entry.stamp = file.stamp
+                entry.disk_exists = file.stamp != nil
+                on entry.text.load(bytes_text(file.before)) {
+                    _ok => {
+                    }
+
+                    _error! => {
+                        entry.release()
+                        return "Invalid staged rename document"!
+                    }
+                }
+                file.document_id = workspace.documents.count
+                workspace.documents.push(entry)
+                text_view := TextView {
+                    document_id: workspace.documents.count - 1
+                    ...
+                }
+                text_view.interaction.selection.collapse(workspace.documents[text_view.document_id].text.line_start(0))
+                text_view.interaction.reveal = yes
+                workspace.views.push(text_view)
+            }
+        }
+        workspace.record_access()
+        for file in self.files {
+            on file.document_id => [id] {
+                doc     := ^workspace.documents[id].text
+                base    := doc.applied
+                view_id := workspace.surface.view_id
+
+                on workspace.views[view_id].document_id != id => {
+                    for index, text_view in workspace.views {
+                        on text_view.document_id == id => {
+                            view_id = index
+                            break
+                        }
+                    }
+                }
+                before := workspace.views[view_id].interaction.selection.active
+                for edit in file.edits {
+                    change := on doc.edit(edit.range, bytes_text(edit.replacement)) {
+                        value => value
+
+                        _error! => return "Validated rename edit could not be "
+                            +"applied"!
+                    }
+                    for text_view in workspace.views {
+                        on text_view.document_id == id => {
+                            text_view.interaction.selection.adjust(change)
+                            text_view.interaction.repair(doc)
+                        }
+                    }
+                }
+                doc.group_history(base,
+                                  bytes_text(file.before),
+                                  before,
+                                  workspace.views[view_id].interaction.selection.active)
+            }
+        }
+    }
+
+}
+
+pub RenameRevision :: plex {
+    id       usize
+    identity u64
+    revision u64
+}
+
+pub RenameSession :: plex {
+    pending         bool
+    previewing      bool
+    view_id         usize
+    document_id     usize
+    selection_start usize
+    selection_end   usize
+    name            [..]u8
+    dependencies    [..]RenameRevision
+    plan            RenamePlan
+}
+
+impl RenameSession {
+
+    pub cancel :: fn (self: ^Self) {
+        self.pending = no
+        self.previewing = no
+        self.plan.release()
+        self.dependencies.clear()
+        self.name.clear()
+    }
+
+    pub release :: fn (self: ^Self) {
+        self.cancel()
+        self.dependencies.free()
+        self.name.free()
+    }
+
+    pub capture :: fn (self: ^Self, workspace: ^Workspace, name: string) {
+        self.cancel()
+        own(^self.name, name)
+        self.view_id = workspace.surface.view_id
+        self.document_id = workspace.active_view().document_id
+        self.selection_start = workspace.active_view().interaction.selection.anchor
+        self.selection_end = workspace.active_view().interaction.selection.active
+        for id, entry in workspace.documents {
+            on entry.file_mode() == FileMode.Nerd &&
+                entry.path.count > 0 => self.dependencies.push(RenameRevision { id identity: entry.language_identity revision: entry.text.storage.revision() })
+        }
+        self.pending = yes
+    }
+
+    pub current :: fn (self: ^Self, workspace: ^Workspace) -> bool {
+        on workspace.surface.view_id != self.view_id ||
+            workspace.active_view().document_id != self.document_id ||
+            workspace.active_view().interaction.selection.anchor != self.selection_start ||
+            workspace.active_view().interaction.selection.active != self.selection_end => return no
+        count : usize = 0
+        for id, entry in workspace.documents {
+            on entry.file_mode() != FileMode.Nerd ||
+                entry.path.count == 0 => again
+            on count >= self.dependencies.count => return no
+            known := self.dependencies[count]
+            on known.id != id ||
+                known.identity != entry.language_identity ||
+                known.revision != entry.text.storage.revision() => return no
+            count += 1
+        }
+        return count == self.dependencies.count
+    }
+
+}
+
+test {
+
+    rename_reply :: fn (scratch: ^arena, path: string, edits: string) -> string {
+        uri := json_quote(scratch, file_uri(scratch, path))
+        return scratch.pr($"\{\"result\":\{\"changes\":\{{uri}:{edits}\}\}\}")
+    }
+
+    rename_fixture :: fn (workspace: ^Workspace, text: string) {
+        workspace.lock_fd = -1
+        workspace.add_empty()
+        own(^workspace.active_document().path, "/__me_rename_native__/one.n")
+        on workspace.active_document().text.load(text) {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+    }
+
+}
+
+test "rename stages descending edits and applies one reversible unit without saving" {
+    workspace : Workspace
+    defer workspace.release()
+    rename_fixture(^workspace, "value value")
+    language : NerdLsp
+    defer language.release()
+    scratch : arena
+    defer scratch.done()
+    plan : RenamePlan
+    defer plan.release()
+    edits :=
+        """
+        [{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":5}},"newText":"renamed"},
+        {"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":11}},"newText":"renamed"}]
+        """
+    reply := rename_reply(^scratch,
+                          bytes_text(workspace.active_document().path),
+                          edits)
+    on plan.parse(^scratch, reply, ^workspace, ^language) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert plan.ready && plan.edits == 2 && plan.files[0].edits[0].range.start == 6
+    assert workspace.active_document().text.text() == "value value"
+    on plan.apply(^scratch, ^workspace) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    doc := ^workspace.active_document().text
+    assert doc.text() == "renamed renamed" && doc.applied == 1
+    assert workspace.active_document().modified() && !workspace.active_document().disk_exists
+    _ := doc.undo_edit()
+    assert doc.text() == "value value"
+    _ := doc.redo_edit()
+    assert doc.text() == "renamed renamed"
+}
+
+test "rename rejects stale, overlapping, invalid UTF-16 and resource-operation plans" {
+    workspace : Workspace
+    defer workspace.release()
+    rename_fixture(^workspace, "😀 value")
+    language : NerdLsp
+    defer language.release()
+    scratch : arena
+    defer scratch.done()
+    plan : RenamePlan
+    defer plan.release()
+    path := bytes_text(workspace.active_document().path)
+    invalid :=
+        """
+        [{"range":{"start":{"line":0,"character":1},"end":{"line":0,"character":2}},"newText":"x"}]
+        """
+    on plan.parse(^scratch, rename_reply(^scratch, path, invalid), ^workspace, ^language) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    assert !plan.ready && workspace.active_document().text.text() == "😀 "
+        +"value"
+
+    valid :=
+        """
+        [{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":8}},"newText":"renamed"}]
+        """
+    on plan.parse(^scratch, rename_reply(^scratch, path, valid), ^workspace, ^language) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on workspace.active_document().text.edit({ start: 5 end: 5 }, "x") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on plan.apply(^scratch, ^workspace) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    assert workspace.active_document().text.text() == "😀 xvalue"
+    overlap :=
+        """
+        [{"range":{"start":{"line":0,"character":3},"end":{"line":0,"character":8}},"newText":"a"},
+        {"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":8}},"newText":"b"}]
+        """
+    on plan.parse(^scratch, rename_reply(^scratch, path, overlap), ^workspace, ^language) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    assert !plan.ready
+    on plan.apply(^scratch, ^workspace) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    on plan.parse(^scratch, "{\"result\":{\"documentChanges\":[{\"kind\":\"delete\",\"ur"
+    +"i\":\"file:///tmp/a.n\"\}]\}\}", ^workspace, ^language) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    assert !plan.ready && workspace.active_document().text.text() == "😀 "
+        +"xvalue"
+}
+
+test "versioned rename edits accept a null version and reject an unknown one" {
+    workspace : Workspace
+    defer workspace.release()
+    rename_fixture(^workspace, "value")
+    language : NerdLsp
+    defer language.release()
+    scratch : arena
+    defer scratch.done()
+    plan : RenamePlan
+    defer plan.release()
+    uri := json_quote(^scratch,
+                      file_uri(^scratch, bytes_text(workspace.active_document().path)))
+    for version in ["null", "99"] {
+        reply := scratch.pr($"\{\"result\":\{\"documentChanges\":[\{\"textDocument\":\{\"uri\":{uri},\"version\":{version^}\},\"edits\":[\{\"range\":\{\"start\":\{\"line\":0,\"character\":0\},\"end\":\{\"line\":0,\"character\":5\}\},\"newText\":\"renamed\"\}]\}]\}\}")
+        on plan.parse(^scratch, reply, ^workspace, ^language) {
+            _ok => {
+                assert version^ == "null" && plan.ready
+            }
+
+            _error! => {
+                assert version^ == "99" && !plan.ready
+            }
+        }
+    }
+    assert workspace.active_document().text.text() == "value"
+}
+
+test "rename validates every buffer before applying any edit" {
+    workspace : Workspace
+    defer workspace.release()
+    rename_fixture(^workspace, "value")
+    workspace.add_empty()
+    own(^workspace.active_document().path, "/__me_rename_native__/two.n")
+    on workspace.active_document().text.load("value") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    language : NerdLsp
+    defer language.release()
+    scratch : arena
+    defer scratch.done()
+    plan : RenamePlan
+    defer plan.release()
+    first  := json_quote(^scratch, file_uri(^scratch, bytes_text(workspace.documents[0].path)))
+    second := json_quote(^scratch, file_uri(^scratch, bytes_text(workspace.documents[1].path)))
+
+    edits := "[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":5}},\"newText\":\"renamed\"}]"
+    reply := scratch.pr($"\{\"result\":\{\"changes\":\{{first}:{edits},{second}:{edits}\}\}\}")
+    on plan.parse(^scratch, reply, ^workspace, ^language) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on workspace.documents[1].text.edit({ start: 0 end: 0 }, "x") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on plan.apply(^scratch, ^workspace) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    assert workspace.documents[0].text.text() == "value" && workspace.documents[0].text.applied == 0
+    assert workspace.documents[1].text.text() == "xvalue"
+}

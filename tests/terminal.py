@@ -2624,6 +2624,11 @@ while True:
             time.sleep(0.65)
         configuration = json.loads((root / "definition.json").read_text())
         send({"jsonrpc": "2.0", "id": message["id"], **configuration})
+    elif method == "textDocument/rename":
+        if mode == "rename-slow":
+            time.sleep(0.65)
+        configuration = json.loads((root / "rename.json").read_text())
+        send({"jsonrpc": "2.0", "id": message["id"], **configuration})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": message["id"], "result": None})
     elif method == "exit":
@@ -3115,6 +3120,219 @@ def nerd_format_async(binary, folder):
         session.quit()
 
 
+def word_instances(binary, folder):
+    path = folder / "words.txt"
+    original = b"cat cats bob_cat Cat cat\ncat\n"
+    path.write_bytes(original)
+    with Session(binary, folder, "-r", path.name) as session:
+        for command, position in [("*", b"1:22"), ("*", b"2:1"), ("*", b"1:1"), ("2*", b"2:1")]:
+            session.send(command)
+            assert position in screen(session), (command, screen(session))
+        session.send(b"\x1b[1;3D")
+        assert b"1:1" in screen(session)
+        session.send(b"\x1b[H\x1b[1;2C*x\x13")
+        assert path.read_bytes() == b"cat cats bob_cat Cat at\ncat\n", "word jump retained selection or matched part of a word"
+        session.send(b"\x1a\x13")
+        assert path.read_bytes() == original
+        session.send(b"\x1b[H[*].")
+        assert b"2:1" in screen(session), "word jump was not a semantic macro command"
+        session.quit()
+
+
+def brace_navigation(binary, folder):
+    plain = folder / "braces.txt"
+    plain.write_bytes(b"({[]})")
+    with Session(binary, folder, "-r", plain.name) as session:
+        for command, position in [("%", b"1:6"), ("%", b"1:1"), ("l%", b"1:5"), ("%", b"1:2")]:
+            session.send(command)
+            assert position in screen(session), (command, screen(session))
+        session.quit()
+    nerd = folder / "braces.n"
+    nerd.write_bytes(b'main :: fn () {\n    text := "}"\n    -- }\n}\n')
+    with Session(binary, folder, "-r", nerd.name) as session:
+        session.send("14l%")
+        assert b"4:1" in screen(session), screen(session)
+        session.send("%")
+        assert b"1:15" in screen(session), screen(session)
+        session.quit()
+    markdown = folder / "braces.md"
+    markdown.write_bytes(b"{ `}`\n```\n}\n```\n}\n")
+    with Session(binary, folder, "-r", markdown.name) as session:
+        session.send("%")
+        assert b"5:1" in screen(session), screen(session)
+        session.send("%")
+        assert b"1:1" in screen(session)
+        session.quit()
+
+
+def labelled_find(binary, folder):
+    path = folder / "find.txt"
+    original = b"one s two s three s\n"
+    path.write_bytes(original)
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send("fs")
+        assert b"choose a highlighted label" in screen(session), screen(session)
+        assert b"one a two s three d" in screen(session), screen(session)
+        session.send("d")
+        assert b"1:19" in screen(session), screen(session)
+        assert path.read_bytes() == original
+        session.send(b"\x1b[Hfs\x1b", 0.2)
+        assert b"Find cancelled" in screen(session) and b"1:1" in screen(session)
+        session.send("[f")
+        assert b"unavailable while recording" in screen(session)
+        session.send(b"\x07")
+        session.quit()
+    dense = folder / "dense.txt"
+    dense.write_bytes(b"s" * 70 + b"\n")
+    with Session(binary, folder, "-r", dense.name) as session:
+        session.send("fs")
+        assert b"choose a group" in screen(session), screen(session)
+        session.send("de")
+        assert b"1:64" in screen(session), screen(session)
+        assert dense.read_bytes() == b"s" * 70 + b"\n"
+        session.send(b"\x1b[Hfs")
+        dense.write_bytes(b"changed\n")
+        await_screen(session, b"Find cancelled", seconds=3)
+        session.quit()
+
+
+def rename_transport(binary, folder):
+    import json
+    def edit(start, end, text="renamed"):
+        return {"range": {"start": {"line": 0, "character": start}, "end": {"line": 0, "character": end}}, "newText": text}
+    path, other = folder / "source.n", folder / "other.n"
+    source = b"target target\n"
+    path.write_bytes(source)
+    other.write_bytes(b"target\n")
+    configuration = {"result": {"changes": {path.as_uri(): [edit(0, 6), edit(7, 13)], other.as_uri(): [edit(0, 6)]}}}
+    (folder / "rename.json").write_text(json.dumps(configuration))
+    environment = fake_nerd(folder)
+    with Session(binary, folder, "-r", path.name, environment=environment) as session:
+        await_screen(session, b"E:0")
+        session.send(b"\x1bOQ")
+        assert b":rename " in screen(session), screen(session)
+        session.send("renamed\r")
+        await_screen(session, b"Rename to renamed")
+        session.send("n")
+        assert path.read_bytes() == source and other.read_bytes() == b"target\n"
+        session.command("rename renamed")
+        await_screen(session, b"Rename to renamed")
+        session.send(b"\x1b[121;1;121u\x1b[121;1:3u")
+        await_screen(session, b"Renamed 3 occurrences")
+        assert b"1/2" in screen(session), "rename changed pane focus"
+        assert path.read_bytes() == source and other.read_bytes() == b"target\n", "rename saved backing files"
+        session.send(b"\x13")
+        assert path.read_bytes() == b"renamed renamed\n"
+        session.send(b"\x1a\x13")
+        assert path.read_bytes() == source, "rename was not one undo unit"
+        session.command("buffer 2")
+        session.send(b"\x13")
+        assert other.read_bytes() == b"renamed\n"
+        session.send(b"\x1a\x13")
+        assert other.read_bytes() == b"target\n"
+        session.quit()
+    assert_lsp_gone(folder)
+    for mode in ["race", "rename-slow"]:
+        case = folder / mode
+        case.mkdir()
+        path, other = case / "source.n", case / "other.n"
+        path.write_bytes(source)
+        other.write_bytes(b"target\n")
+        (case / "rename.json").write_text(json.dumps({"result": {"changes": {path.as_uri(): [edit(0, 6)], other.as_uri(): [edit(0, 6)]}}}))
+        environment = fake_nerd(case, mode)
+        with Session(binary, case, "-r", path.name, environment=environment) as session:
+            await_screen(session, b"E:0")
+            session.command("rename renamed")
+            if mode == "race":
+                await_screen(session, b"Rename to renamed")
+                other.write_bytes(b"external\n")
+                session.send("y")
+                assert b"Rename target changed on disk" in screen(session), screen(session)
+                assert b"1/1" in screen(session)
+            else:
+                session.send("l")
+                await_screen(session, b"Rename cancelled")
+                session.drain(0.8)
+                assert b"Rename to renamed" not in screen(session), screen(session)
+            assert path.read_bytes() == source
+            session.quit()
+    for version in [1, 99]:
+        case = folder / f"version-{version}"
+        case.mkdir()
+        path = case / "source.n"
+        path.write_bytes(source)
+        configuration = {"result": {"documentChanges": [{"textDocument": {"uri": path.as_uri(), "version": version}, "edits": [edit(0, 6)]}]}}
+        (case / "rename.json").write_text(json.dumps(configuration))
+        environment = fake_nerd(case)
+        with Session(binary, case, "-r", path.name, environment=environment) as session:
+            await_screen(session, b"E:0")
+            session.command("rename renamed")
+            if version == 1:
+                await_screen(session, b"Rename to renamed")
+                session.send("y")
+                await_screen(session, b"Renamed 1 occurrences")
+                assert path.read_bytes() == source
+            else:
+                await_screen(session, b"Rename document version changed")
+                assert b"1/1" in screen(session) and path.read_bytes() == source
+            session.quit()
+
+
+def rename_real(binary, folder):
+    path = folder / "real.n"
+    path.write_text('take :: fn (_text: string, _value: i32) {}\nvalue :: 7\nmain :: fn () { take("😀", value) }\n')
+    subprocess.run(["nerd", "format", str(path)], check=True)
+    original = path.read_bytes()
+    line = next(index for index, text in enumerate(original.decode().splitlines()) if "value ::" in text)
+    expected = re.sub(rb"\bvalue\b", b"renamed", original)
+    with Session(binary, folder, "-r", path.name) as session:
+        await_screen(session, b"E:0", seconds=10)
+        session.command(str(line + 1))
+        session.command("rename renamed")
+        await_screen(session, b"Rename to renamed", seconds=10)
+        assert path.read_bytes() == original
+        session.send("y")
+        await_screen(session, b"Renamed 2 occurrences")
+        session.send(b"\x13", 0.6)
+        assert path.read_bytes() == expected, path.read_bytes()
+        session.send(b"\x1a\x13", 0.6)
+        assert path.read_bytes() == original
+        session.send(b"\x12\x13", 0.6)
+        assert path.read_bytes() == expected
+        session.quit()
+    cross = folder / "cross"
+    cross.mkdir()
+    path, helper = cross / "main.n", cross / "helper.n"
+    path.write_text("use helper\nmain :: fn () { _ := destination() }\n")
+    helper.write_text("pub destination :: fn () -> i32 { return 7 }\n")
+    for file in [path, helper]:
+        subprocess.run(["nerd", "format", str(file)], check=True)
+    original, original_helper = path.read_bytes(), helper.read_bytes()
+    lines = original.decode().splitlines()
+    line = next(index for index, text in enumerate(lines) if "destination()" in text)
+    prefix = lines[line].index("destination")
+    with Session(binary, cross, "-r", path.name) as session:
+        await_screen(session, b"E:0", seconds=10)
+        session.command(str(line + 1))
+        # :line starts at the first non-whitespace; use Home for byte-exact count.
+        session.send(b"\x1b[H")
+        session.send(f"{prefix}l")
+        session.command("rename renamed")
+        await_screen(session, b"Rename to renamed", seconds=10)
+        session.send("y")
+        await_screen(session, b"Renamed 2 occurrences")
+        assert b"1/2" in screen(session)
+        assert path.read_bytes() == original and helper.read_bytes() == original_helper
+        session.send(b"\x13", 0.6)
+        assert b"renamed()" in path.read_bytes()
+        session.command("buffer 2")
+        session.send(b"\x13", 0.6)
+        assert b"pub renamed" in helper.read_bytes()
+        session.send(b"\x1a\x13", 0.6)
+        assert helper.read_bytes() == original_helper
+        session.quit()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", required=True, type=Path)
@@ -3129,7 +3347,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [word_instances, brace_navigation, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

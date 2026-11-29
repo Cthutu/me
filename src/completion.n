@@ -29,6 +29,7 @@ COMMAND_NAMES :: [
     "lsp-restart",
     "q",
     "q!",
+    "rename",
     "w",
     "w!",
     "wq",

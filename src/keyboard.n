@@ -45,6 +45,18 @@ impl Keyboard {
         ctrl  := (key.modifiers & TERM_MOD_CONTROL) != 0
         shift := (key.modifiers & TERM_MOD_SHIFT) != 0
 
+        on key.scan_code == TermScanCode.F2 &&
+            !ctrl &&
+            !shift &&
+            (key.modifiers & TERM_MOD_ALT) == 0 => {
+            self.suppress_text = key.character != nil
+            on self.count > 0 => {
+                self.count = 0
+                return Command.Error("Command does not accept a count")
+            }
+            return Command.RenameSymbol
+        }
+
         on self.count > 0 &&
             ((ctrl && (key.scan_code == TermScanCode.S || key.scan_code == TermScanCode.Z || key.scan_code == TermScanCode.R || key.scan_code == TermScanCode.D || key.scan_code == TermScanCode.W || key.scan_code == TermScanCode.N)) || key.scan_code == TermScanCode.Tab || key.scan_code == TermScanCode.Enter || key.scan_code == TermScanCode.Backspace || key.scan_code == TermScanCode.Delete) => {
             self.count = 0
@@ -268,9 +280,13 @@ impl Keyboard {
         }
         on count > 1 &&
             rune != 'q'.as(u32) &&
+            rune != '*'.as(u32) &&
             rune != 'W'.as(u32) => return Command.Error("Command does not "
             +"accept a count")
         return on rune {
+            '*'.as(u32)                                                                   => Command.NextWordInstance(count)
+            '%'.as(u32)                                                                   => Command.MatchBrace
+            'f'.as(u32)                                                                   => Command.BeginFind
             'i'.as(u32), 'a'.as(u32), 'A'.as(u32), 'I'.as(u32), 'o'.as(u32), 'O'.as(u32)  => Command.EnterInsert(rune)
             'W'.as(u32)                                                                   => Command.SelectWord(count)
             'q'.as(u32)                                                                   => Command.SelectLine(count)
@@ -753,4 +769,70 @@ test "Ctrl Q maps to quit and ignores release reports" {
             assert no
         }
     }
+}
+
+test "navigation follow-ups map Normal keys and leave Insert characters literal" {
+    keyboard : Keyboard
+    for rune in ['*'.as(u32), '%'.as(u32), 'f'.as(u32)] {
+        assert keyboard.character(rune^, Interaction.Insert) == nil
+    }
+    _ := keyboard.character('3'.as(u32), Interaction.Normal)
+    on keyboard.character('*'.as(u32), Interaction.Normal) {
+        command => on command {
+            NextWordInstance(count) => {
+                assert count == 3
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on keyboard.character('%'.as(u32), Interaction.Normal) {
+        command => on command {
+            MatchBrace => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on keyboard.character('f'.as(u32), Interaction.Normal) {
+        command => on command {
+            BeginFind => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on keyboard.key({ scan_code: TermScanCode.F2 ... }) {
+        command => on command {
+            RenameSymbol => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.key({ scan_code: TermScanCode.F2 action: TermKeyAction.Release ... }) == nil
 }

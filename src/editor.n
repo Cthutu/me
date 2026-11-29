@@ -7,8 +7,10 @@ use formatter
 use indentation
 use key_diagnostics
 use keyboard
+use labelled_find
 use leader_menu
 use modes
+use motions
 use native
 use navigation
 use nerd_lsp
@@ -17,6 +19,7 @@ use os.linux
 use panes
 use picker
 use positions
+use rename
 use repeat
 use replacement
 use search
@@ -103,6 +106,8 @@ impl PendingSave {
 }
 
 pub Editor :: plex {
+    renaming            RenameSession
+    find                LabelledFind
     jumps               JumpHistory
     definition_origin   JumpLocation
     definition_pending  bool
@@ -151,6 +156,8 @@ pub Editor :: plex {
 
 impl Editor {
     pub release :: fn (self: ^Self) {
+        self.renaming.release()
+        self.find.release()
         self.jumps.release()
         self.definition_origin.release()
         self.formatting.release()
@@ -197,6 +204,163 @@ impl Editor {
         location.line = line
         location.character = character
         return location
+    }
+
+    jump_here :: fn (self: ^Self, position: usize) {
+        self.cancel_definition()
+        origin := self.current_location()
+        defer origin.release()
+        doc := ^self.workspace.active_document().text
+        self.workspace.active_view().interaction.place(doc, position, extend = no)
+        target := self.current_location()
+        defer target.release()
+        on origin.path.count > 0 && !origin.same(^target) => self.jumps.record(^origin, ^target)
+        self.changed()
+    }
+
+    match_brace :: fn (self: ^Self) -> void\string {
+        entry := self.workspace.active_document()
+        _ := entry.update_syntax()
+        excluded: [..]TextRange
+        defer excluded.free()
+        on entry.nerd_syntax => [cache] {
+            for line, row in cache.lines {
+                for span in row.spans {
+                    on span.style == SyntaxStyle.String || span.style == SyntaxStyle.Comment => excluded.push(TextRange {
+                        start: entry.text.line_start(line) + span.start end: entry.text.line_start(line) + span.end
+                    })
+                }
+            }
+        }
+        on entry.syntax => [cache] {
+            for line, row in cache.lines {
+                for span in row.spans {
+                    on span.style == SyntaxStyle.Code => excluded.push(TextRange {
+                        start: entry.text.line_start(line) + span.start end: entry.text.line_start(line) + span.end
+                    })
+                }
+            }
+        }
+        on matching_brace(^entry.text, self.workspace.active_view().interaction.selection.active, excluded[..]) {
+            position => self.jump_here(position)
+            else => return "No matching brace at the cursor"!
+        }
+    }
+
+    pub poll_find :: fn (self: ^Self) {
+        on self.find.active && !self.find.current(^self.workspace.active_document().text, self.workspace.active_view().interaction, self.workspace.surface.view_id, self.workspace.active_view().document_id) => {
+            self.find.cancel()
+            self.tell("Find cancelled: buffer or pane changed")
+        }
+    }
+
+    cancel_rename :: fn (self: ^Self) {
+        self.renaming.cancel()
+        self.language.cancel_rename()
+    }
+
+    rename_prompt :: fn (self: ^Self) -> void\string {
+        on self.workspace.active_document().file_mode() != FileMode.Nerd || self.workspace.active_document().path.count == 0 => return "Rename needs a named Nerd buffer"!
+        on self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != 0 => return "Rename needs Normal mode with no prompt"!
+        self.cancel_rename()
+        self.cancel_definition()
+        self.prompt_open(':'.as(u32))
+        own(^self.prompt, "rename ")
+        self.prompt_caret = self.prompt.count
+        self.tell("Enter the new symbol name")
+    }
+
+    start_rename :: fn (self: ^Self, scratch: ^arena, name: string) -> void\string {
+        on !valid_rename_name(name) => return "Expected a Nerd identifier "
+            +"after :rename"!
+        on self.workspace.active_document().file_mode() != FileMode.Nerd || self.workspace.active_document().path.count == 0 => return "Rename needs a named Nerd buffer"!
+        on self.formatting.active => return "Wait for the current save before "
+            +"renaming"!
+        self.cancel_rename()
+        self.cancel_definition()
+        self.find.cancel()
+        entry := self.workspace.active_document()
+        (line, character) := cursor_coordinates(^entry.text, self.workspace.active_view().interaction.selection.active)
+        self.language.rename(scratch, ^self.workspace, bytes_text(entry.path), line, character, name)?
+        self.renaming.capture(^self.workspace, name)
+        self.tell("Finding symbol references for rename…")
+    }
+
+    pub poll_rename :: fn (self: ^Self, scratch: ^arena) {
+        on !self.renaming.pending && !self.renaming.previewing => return
+        on !self.renaming.current(^self.workspace) || self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != 0 || self.picker.active || self.leader || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.find.active || self.formatting.active || self.definition_pending || self.language.failed || !self.language.current(^self.workspace) => {
+            self.cancel_rename()
+            self.tell("Rename cancelled: buffer, position or language state "
+                +"changed")
+            return
+        }
+        on !self.renaming.pending || !self.language.rename_done => return
+        on self.language.rename_error.count > 0 => {
+            error := scratch.pr(bytes_text(self.language.rename_error))
+            self.cancel_rename() self.tell(error) return
+        }
+        on self.renaming.plan.parse(scratch, bytes_text(self.language.rename_reply), ^self.workspace, ^self.language) {
+            _success => {
+                self.renaming.pending = no
+                self.renaming.previewing = yes
+                self.renaming.plan.preview(scratch, bytes_text(self.renaming.name), ^self.message)
+                self.message_scroll = 0
+                self.language.cancel_rename()
+            }
+            error! => {
+                self.cancel_rename() self.tell(error)
+            }
+        }
+    }
+
+    rename_character :: fn (self: ^Self, scratch: ^arena, rune: u32) -> void\string {
+        on rune == 27 || rune == 7 || rune == 'n'.as(u32) || rune == 'N'.as(u32) => {
+            self.cancel_rename() self.tell("Rename cancelled") return
+        }
+        on rune != 'y'.as(u32) && rune != 'Y'.as(u32) => return
+        on !self.renaming.current(^self.workspace) => {
+            self.cancel_rename() return "Rename cancelled: a buffer changed"!
+        }
+        count := self.renaming.plan.edits
+        files := self.renaming.plan.files.count
+        on self.renaming.plan.apply(scratch, ^self.workspace) {
+            _success => {
+            }
+            error! => {
+                self.cancel_rename() return error!
+            }
+        }
+        self.cancel_rename()
+        self.changed()
+        self.tell(scratch.pr($"Renamed {count} occurrences in {files} buffers; changes are unsaved"))
+    }
+
+    find_character :: fn (self: ^Self, rune: u32) -> void\string {
+        self.poll_find()
+        on !self.find.active => return
+        on rune == 27 || rune == 7 => {
+            self.find.cancel()
+            self.tell("Find cancelled")
+            return
+        }
+        on self.find.waiting => {
+            on self.find.collect(^self.workspace.active_document().text, rune) {
+                _success => self.tell(on self.find.targets.count > FIND_ALPHABET.count {
+                    yes => "Find: choose a group, then a target; Escape cancels" else => "Find: choose a highlighted label; Escape cancels"
+                })
+                error! => {
+                    self.find.cancel() return error!
+                }
+            }
+            return
+        }
+        on self.find.choose(rune)? {
+            position => {
+                self.find.cancel() self.jump_here(position)
+            }
+            else => self.tell("Find: choose a target in this group; Escape "
+                +"cancels")
+        }
     }
 
     cancel_definition :: fn (self: ^Self) {
@@ -1135,6 +1299,12 @@ impl Editor {
         }
         verb := command[.. split]
         filename := command[split ..].trim()
+        on verb == "rename" => {
+            on filename.count == 0 {
+                yes => self.rename_prompt()? else => self.start_rename(scratch, filename)?
+            }
+            return
+        }
         on path_command(raw) => [parsed] {
             filename = raw[parsed.argument_start ..]
         }
@@ -1474,6 +1644,8 @@ impl Editor {
     pub execute :: fn (self: ^Self, scratch: ^arena, command: Command) -> void\string {
         on command {
             Quit => {
+                self.cancel_rename()
+                self.find.cancel()
                 self.workspace.active_view().keyboard.goto_pending = no
                 on self.prompt_kind != 0 => self.prompt_cancel()
                 self.quit_safely(scratch)?
@@ -1619,6 +1791,26 @@ impl Editor {
             return
         }
         on command {
+            RenameSymbol => {
+                self.rename_prompt()? return
+            }
+            NextWordInstance(count) => {
+                on next_word_instance(^self.workspace.active_document().text, self.workspace.active_view().interaction.selection.active, count) {
+                    position => self.jump_here(position)
+                    else => return "No other instance of the word under the "
+                        +"cursor"!
+                }
+                return
+            }
+            MatchBrace => {
+                self.match_brace()? return
+            }
+            BeginFind => {
+                self.cancel_definition()
+                self.find.begin(^self.workspace.active_document().text, self.workspace.active_view().interaction, self.workspace.surface.view_id, self.workspace.active_view().document_id)
+                self.tell("Find character… Escape cancels")
+                return
+            }
             GotoDefinition => {
                 self.goto_definition(scratch)? return
             }
@@ -2166,6 +2358,38 @@ impl Editor {
         }
         -- Diagnostics must observe releases; ordinary UI/command handlers must not.
         on key.action == TermKeyAction.Release => return
+        on self.renaming.previewing => {
+            on key.modifiers == TERM_MOD_ALT => {
+                on key.scan_code {
+                    PageUp => {
+                        on self.message_scroll > 0 => self.message_scroll -= 1
+                    }
+                    PageDown => self.message_scroll += 1 else => {
+                    }
+                }
+                self.suppress_character = key.character != nil
+                return
+            }
+            on key.scan_code == TermScanCode.Escape || (key.scan_code == TermScanCode.G && (key.modifiers & TERM_MOD_CONTROL) != 0) => {
+                self.suppress_character = key.character != nil
+                self.cancel_rename() self.tell("Rename cancelled") return
+            }
+            on (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) != 0 => self.suppress_character = key.character != nil
+            return
+        }
+        on self.renaming.pending && key.scan_code == TermScanCode.Escape => {
+            self.suppress_character = key.character != nil
+            self.cancel_rename() self.tell("Rename cancelled") return
+        }
+        on self.find.active => {
+            printable := key.character != nil && (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) == 0 && key.scan_code != TermScanCode.Escape
+            on !printable => {
+                self.find.cancel()
+                self.suppress_character = key.character != nil
+                self.tell("Find cancelled")
+            }
+            return
+        }
         on self.definition_pending && key.scan_code == TermScanCode.Escape => self.cancel_definition()
         on self.overwrite.active => {
             on key.scan_code == TermScanCode.Escape => {
@@ -2322,6 +2546,22 @@ impl Editor {
         }
         on rune == 17 => {
             on self.execute(scratch, Command.Quit) {
+                _success => {
+                }
+                error! => self.tell(error)
+            }
+            return
+        }
+        on self.renaming.previewing => {
+            on self.rename_character(scratch, rune) {
+                _success => {
+                }
+                error! => self.tell(error)
+            }
+            return
+        }
+        on self.find.active => {
+            on self.find_character(rune) {
                 _success => {
                 }
                 error! => self.tell(error)
@@ -2639,7 +2879,7 @@ test {
         own(^editor.workspace.folder, "/no-such-completion-folder")
         editor.prompt_open(':'.as(u32))
         editor.execute(^scratch, Command.Tab)?
-        assert editor.completion.active && editor.completion.items.count == 15
+        assert editor.completion.active && editor.completion.items.count == 16
         assert bytes_text(editor.prompt) == ""
         editor.prompt_insert("e")
         assert bytes_text(editor.prompt) == "e"

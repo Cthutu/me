@@ -108,6 +108,10 @@ these letters remain literal text in Insert and prompts.
 | `o` / `O` | New line below / above with intelligent indentation |
 | `w` / `e` / `b` | Move to next word start / current or next word end / previous word start |
 | `W` | Select the whole current word; repeat to extend through the next word |
+| `*` | Next case-sensitive whole-word instance, wrapping at EOF; counts supported |
+| `%` | Matching nested `()`, `[]` or `{}` under the cursor, with mode-aware exclusions |
+| `f` then a character | Label visible matches in the focused pane, then type a label to jump |
+| F2 | Prompt for a Nerd symbol rename, with edit preview before applying |
 | `q` | Select a line; repeats extend |
 | `y` / `x` / `v` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` | Delete selection and enter Insert; no selection just enters Insert |
@@ -188,7 +192,7 @@ Legacy Ctrl+H/Ctrl+Backspace remappings cannot be distinguished from ordinary
 Backspace without configuration or enhanced keyboard reporting.
 
 Positive Normal counts prefix arrows, `h`/`j`/`k`/`l`, word/paragraph/page
-movement, `w`/`e`/`b`, `W` and `q`. For example, `3j` moves down three lines and `3q` selects
+movement, `w`/`e`/`b`, `W`, `*` and `q`. For example, `3j` moves down three lines and `3q` selects
 three lines; `qqq` also selects three lines.
 Word ends are caret boundaries after the final whole grapheme. Lowercase word
 motions collapse selection at their destination. `W` initially selects the entire
@@ -197,6 +201,28 @@ next word. Repeated `W` extends through another word, including intervening
 separators; `3W` selects three runs. Words include letters/digits/underscores,
 with punctuation forming separate runs. `E` and `B` have no Normal-mode binding.
 All six letters remain literal text in Insert and prompts.
+
+`*` uses the whole Unicode letter/digit/underscore word at the active caret,
+ignores partial and differently cased words, and wraps. `%` requires a brace
+under the caret and skips Nerd strings/comments and Markdown code spans/fences.
+Plain Text matches braces literally. Successful `*`, `%` and labelled-find jumps
+also participate in Alt+Left/Right history for named buffers.
+
+For labelled find, type `f` and the desired character. Visible matches in the
+focused pane become highlighted home-row labels; the remaining source turns
+monochrome. Type a label to jump, or Escape/Ctrl+G to cancel. More than 26 matches
+use a group letter and then a target letter in the same cells. Labels follow
+`asdfghjklqwertyuiopzxcvbnm` in screen order, with capacity for 676 matches;
+more matches report an error rather than an incomplete list. View changes,
+resizing or edits cancel stale labels. No source text or undo history changes.
+
+F2 or `:rename` asks for the new Nerd identifier; `:rename new_name` requests it
+directly. The installed LSP returns an edit preview listing affected files and
+replacements. Y applies; N/Escape/Ctrl+G cancels; Alt+PageUp/Down scrolls. Changes
+remain unsaved in buffers, with one undo unit per affected buffer and other panes
+retained. Every target is revalidated before application. Pending replies are
+cancelled after source/caret/dependency changes. Find and rename are unavailable
+during macro recording; `*` and `%` are recordable semantic commands.
 
 Ctrl+Q works from editing, prompts and popups, including during recording. It
 uses the same checkpoint/failure safeguards as `:q`, without saving backing files;
@@ -410,6 +436,7 @@ capability reporting, not detection of every terminal-specific protocol.
 | `:e path` | Open/create a file-backed buffer, or focus its existing buffer without discarding other work |
 | `:w` | Save active document; unchanged existing files are not written |
 | `:ww` | Force a write, but do not bypass external conflicts |
+| `:rename [name]` | Preview a Nerd symbol rename; prompt for the new name if omitted |
 | `:w!` | Force writing including conflict overwrite |
 | `:w filename` | Write and reassociate; confirm an existing different target with Y/N |
 | `:wq` | Save all modified documents and quit only on success |
@@ -599,7 +626,8 @@ four-space indentation fallback. Named Nerd buffers start the installed
 `nerd lsp` from PATH. Live diagnostics show gutter markers and E/W status counts;
 `:diagnostics` shows details, and `:lsp-restart` retries a failed provider. Editing
 invalidates stale results immediately. The terminal stays responsive while the
-provider runs or fails. Completion, hover and navigation are subsequent work.
+provider runs or fails. Definition navigation and rename are delivered;
+completion, hover and further provider configuration remain future work.
 
 Nerd-mode saves run the installed `nerd format` from PATH on a private temporary
 copy before atomic replacement. This includes Ctrl+S, `:w`, `:ww`, `:w!` and

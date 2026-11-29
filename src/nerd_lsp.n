@@ -57,7 +57,7 @@ unhex :: fn (byte: u8) -> ?u8 {
     return nil
 }
 
-uri_path :: fn (scratch: ^arena, uri: string) -> string\string {
+pub uri_path :: fn (scratch: ^arena, uri: string) -> string\string {
     on uri.count < 8 ||
         uri[..8] != "file:///" => return "Unsupported diagnostic URI"!
     bytes         := scratch.alloc_bytes(uri.count - 7)
@@ -130,6 +130,11 @@ impl LspDocument {
 }
 
 pub NerdLsp :: plex {
+    rename_id            u64
+    rename_done          bool
+    rename_started       Instant
+    rename_reply         [..]u8
+    rename_error         [..]u8
     definition_id        u64
     definition_done      bool
     definition_started   Instant
@@ -390,6 +395,7 @@ impl NerdLsp {
     }
 
     pub stop :: fn (self: ^Self, graceful: bool = yes) {
+        self.cancel_rename()
         on self.process > 0 => {
             reaped := no
             on graceful &&
@@ -449,6 +455,8 @@ impl NerdLsp {
         self.error.free()
         self.definition_path.free()
         self.definition_error.free()
+        self.rename_reply.free()
+        self.rename_error.free()
         self.reader.release()
     }
 
@@ -469,6 +477,37 @@ impl NerdLsp {
         self.definition_done = no
         self.definition_path.clear()
         self.definition_error.clear()
+    }
+
+    pub cancel_rename :: fn (self: ^Self) {
+        self.rename_id = 0
+        self.rename_done = no
+        self.rename_reply.clear()
+        self.rename_error.clear()
+    }
+
+    pub document_version :: fn (self: ^Self, path: string) -> ?u64 {
+        for document in self.documents {
+            on bytes_text(document.path) == path => return document.version
+        }
+        return nil
+    }
+
+    pub rename :: fn (self      : ^Self,
+                      scratch   : ^arena,
+                      workspace : ^Workspace,
+                      path      : string,
+                      line      : usize,
+                      character : usize,
+                      name      : string) -> void\string {
+        self.cancel_rename()
+        on self.failed => return "Nerd LSP unavailable; use :lsp-restart"!
+        on !self.current(workspace) => return "Nerd LSP is synchronising; try "
+            +"rename again"!
+        self.serial += 1
+        self.rename_id = self.serial
+        self.rename_started = now()
+        self.request(scratch, self.serial, "textDocument/rename", scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, file_uri(scratch, path))}\},\"position\":\{\"line\":{line},\"character\":{character}\},\"newName\":{json_quote(scratch, name)}\}"))?
     }
 
     pub definition :: fn (self      : ^Self,
@@ -711,6 +750,12 @@ impl NerdLsp {
         }
         on reader.integer(id) {
             value => {
+                on value == self.rename_id &&
+                    self.rename_id != 0 => {
+                    self.rename_done = yes
+                    own(^self.rename_reply, reader.source)
+                    return
+                }
                 on value == self.definition_id &&
                     self.definition_id != 0 => {
                     self.definition_done = yes
@@ -772,6 +817,12 @@ impl NerdLsp {
             return
         }
         on self.failed => return
+        on self.rename_id != 0 &&
+            !self.rename_done &&
+            elapsed(self.rename_started, now()) > from_ms(10000) => {
+            self.rename_done = yes
+            own(^self.rename_error, "Nerd LSP rename request timed out")
+        }
         on self.definition_id != 0 &&
             !self.definition_done &&
             elapsed(self.definition_started, now()) > from_ms(10000) => {

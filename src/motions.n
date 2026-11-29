@@ -1,0 +1,178 @@
+use buffer
+use characters
+use document
+
+pub word_range :: fn (doc: ^Document, position: usize) -> ?TextRange {
+    text    := doc.text()
+    minimum := doc.line_start(0)
+
+    on position < minimum ||
+        position >= text.count ||
+        character_kind(text, position) != 1 => return nil
+    start := position
+    for start > minimum {
+        prior := previous_character(text, start)
+        on prior < minimum || character_kind(text, prior) != 1 => break
+        start = prior
+    }
+    end := next_character(text, position)
+    for end < text.count && character_kind(text, end) == 1 {
+        end = next_character(text, end)
+    }
+    return TextRange { start end }
+}
+
+pub next_word_instance :: fn (doc    : ^Document,
+                              origin : usize,
+                              count  : usize,
+                              wrap   : bool = yes) -> ?usize {
+    range               := on word_range(doc, origin) { value => value else => return nil }
+    text                := doc.text()
+    query               := text[range.start..range.end]
+    matches : [..]usize
+
+    defer matches.free()
+    position := doc.line_start(0)
+    for position < text.count {
+        on word_range(doc, position) {
+            word => {
+                on text[word.start..word.end] == query => matches.push(word.start)
+                position = word.end
+            }
+
+            else => position = next_character(text, position)
+        }
+    }
+    on matches.count < 2 => return nil
+    for index, match in matches {
+        on match^ == range.start => {
+            amount := on count > 0 {
+                yes   => count
+                else  => 1.as(usize)
+            }
+            on !wrap && amount >= matches.count - index => return nil
+            return matches[(index + amount % matches.count) % matches.count]
+        }
+    }
+    return nil
+}
+
+-- Exclusions are sorted, non-overlapping byte ranges supplied by the mode.
+pub excluded_position :: fn (ranges: []TextRange, position: usize) -> bool {
+    lower : usize = 0
+    upper         := ranges.count
+
+    for lower < upper {
+        middle := lower + (upper - lower) / 2
+        on ranges[middle].end <= position {
+            yes   => lower = middle + 1
+            else  => upper = middle
+        }
+    }
+    return lower < ranges.count && ranges[lower].start <= position
+}
+
+brace_partner :: fn (byte: u8) -> u8 {
+    return on byte {
+        '('   => ')'.as(u8)
+        '['   => ']'.as(u8)
+        '{'   => '}'.as(u8)
+        ')'   => '('.as(u8)
+        ']'   => '['.as(u8)
+        '}'   => '{'.as(u8)
+        else  => 0.as(u8)
+    }
+}
+
+pub matching_brace :: fn (doc      : ^Document,
+                          origin   : usize,
+                          excluded : []TextRange) -> ?usize {
+    text    := doc.text()
+    minimum := doc.line_start(0)
+
+    on origin < minimum ||
+        origin >= text.count ||
+        excluded_position(excluded, origin) => return nil
+    first := text[origin]
+    on brace_partner(first) == 0 => return nil
+    backwards          := first == ')' || first == ']' || first == '}'
+    stack     : [..]u8
+
+    defer stack.free()
+    stack.push(brace_partner(first))
+    position := origin
+    for {
+        on backwards {
+            yes => {
+                on position <= minimum => return nil
+                position = previous_character(text, position)
+            }
+
+            else => {
+                position = next_character(text, position)
+                on position >= text.count => return nil
+            }
+        }
+        on excluded_position(excluded, position) => again
+        byte := text[position]
+        on brace_partner(byte) == 0 => again
+        opens := byte == '(' || byte == '[' || byte == '{'
+        on opens != backwards {
+            yes => stack.push(brace_partner(byte))
+
+            else => {
+                on byte != stack[stack.count - 1] => return nil
+                _ := stack.pop()
+                on stack.count == 0 => return position
+            }
+        }
+    }
+    return nil
+}
+
+test "word instances use entire case-sensitive Unicode words and counted wrapping" {
+    doc : Document
+    defer doc.release()
+    on doc.load("cat cats bob_cat Cat cat\r\ncat 字 字") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert next_word_instance(^doc, 1, 1) == 21.as(usize)
+    assert next_word_instance(^doc, 21, 2) == 0.as(usize)
+    assert next_word_instance(^doc, 26, 1, wrap = no) == nil
+    assert next_word_instance(^doc, 3, 1) == nil
+    assert next_word_instance(^doc, 30, 1) == 34.as(usize)
+    assert doc.applied == 0
+}
+
+test "brace matching respects nesting, lexical exclusions and malformed text" {
+    doc : Document
+    defer doc.release()
+    on doc.load("{[x(\"}\")]}") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    excluded := [TextRange { start: 4 end: 7 }]
+    assert matching_brace(^doc, 0, excluded[..]) == 9.as(usize)
+    assert matching_brace(^doc, 9, excluded[..]) == 0.as(usize)
+    assert matching_brace(^doc, 5, excluded[..]) == nil
+    assert matching_brace(^doc, 2, excluded[..]) == nil
+    on doc.load("([)]") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    empty : [0]TextRange
+    assert matching_brace(^doc, 0, empty[..]) == nil
+}

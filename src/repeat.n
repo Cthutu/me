@@ -40,6 +40,8 @@ pub recordable :: fn (command: Command) -> bool {
         Duplicate,
         SelectWord(_),
         SelectLine(_),
+        NextWordInstance(_),
+        MatchBrace,
         Copy,
         Cut,
         Paste,

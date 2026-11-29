@@ -664,15 +664,26 @@ Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
   `remove-linux-libc` at `428d6826`. Local Nerd main is integrated; remote Nerd
   main is unchanged. The completed worktree/local branch have been removed.
 
-### T21 — Navigation and selection follow-ups — queued after T23
+### T21 — Navigation and selection follow-ups — done
 
-- Rename symbol; binding and review interaction remain open.
+- F2/:rename with an affected-file/edit preview and Apply/Cancel choice.
 - `*`: next instance of the word under the cursor.
 - `%`: matching brace.
 - `f<character>`: monochrome buffer with highlighted labels replacing visible
   matches; one-key selection, or two-character labels when required. `fse`
   jumps to the `s` labelled `e`. Presentation only; never alter buffer bytes.
-- Detailed agreed behaviour and unresolved policies are in design §40/questions.
+- The user settled interaction policies; detailed behaviour and initial bounds
+  are in design §43/questions.
+- Verified: 224 native tests (112 ME + 112 imported), all 78 debug terminal
+  groups and 15 focused release groups passed. Real Nerd tests cover Unicode
+  and imported cross-file rename, preview/cancel, saves and undo/redo; transport
+  fixtures cover delayed/stale replies, document versions and disk races.
+  Native checks cover all-buffer preflight, malformed/overlapping ranges,
+  clipping, monochrome/wide-glyph masking and resize cancellation.
+- Type checking, idempotent formatting, Python compilation, UTF-8 and diff
+  checks passed with installed Nerd `1f3e4478` from published main. Required
+  commit/push/install follow; final revision and installed checks are recorded
+  on the sole panel. No Nerd changes were needed for T21.
 
 ### T22 — Word movement and Shift selection — done
 

@@ -1,0 +1,255 @@
+use buffer
+use characters
+use document
+use std.text
+use view
+
+-- Fixed-width two-stage labels never overwrite adjacent source cells. The
+-- alphabet is ordered from the home row, followed by the remaining lowercase
+-- letters.
+pub FIND_ALPHABET :: "asdfghjklqwertyuiopzxcvbnm"
+
+pub LabelledFind :: plex {
+    active      bool
+    waiting     bool
+    targets     [..]usize
+    group       ?usize
+    snapshot    View
+    view_id     usize
+    document_id usize
+    revision    u64
+}
+
+impl LabelledFind {
+
+    pub release :: fn (self: ^Self) {
+        self.targets.free()
+    }
+
+    pub cancel :: fn (self: ^Self) {
+        self.active = no
+        self.waiting = no
+        self.group = nil
+        self.targets.clear()
+    }
+
+    pub begin :: fn (self        : ^Self,
+                     doc         : ^Document,
+                     view        : View,
+                     view_id     : usize,
+                     document_id : usize) {
+        self.cancel()
+        self.active = yes
+        self.waiting = yes
+        self.snapshot = view
+        self.view_id = view_id
+        self.document_id = document_id
+        self.revision = doc.storage.revision()
+    }
+
+    pub current :: fn (self        : ^Self,
+                       doc         : ^Document,
+                       view        : View,
+                       view_id     : usize,
+                       document_id : usize) -> bool {
+        previous := self.snapshot
+        return self.active && self.view_id == view_id && self.document_id == document_id && self.revision == doc.storage.revision() && view.state == Interaction.Normal && previous.selection.anchor == view.selection.anchor && previous.selection.active == view.selection.active && previous.top == view.top && previous.horizontal == view.horizontal && previous.rows == view.rows && previous.columns == view.columns
+    }
+
+    pub collect :: fn (self: ^Self, doc: ^Document, target: u32) -> void\string {
+        self.targets.clear()
+        self.group = nil
+        view       := self.snapshot
+        caret_line := doc.line_at(view.selection.active)
+        last       := view.top + view.rows
+
+        on last > doc.lines.count => last = doc.lines.count
+        for line in [view.top .. last] {
+            position           := doc.line_start(line)
+            end                := doc.line_end(line)
+            horizontal         := on line == caret_line { yes => view.horizontal else => 0.as(usize) }
+            column     : usize = 0
+
+            for position < end {
+                next  := next_character(doc.text(), position)
+                width := character_width(doc.text(), position, column)
+
+                (rune, _size) := utf8_decode(doc.text()[position..].as([]u8))
+                on rune == target &&
+                    column >= horizontal &&
+                    column - horizontal + width <= view.columns => self.targets.push(position)
+                column   += width
+                position = next
+                on column >= horizontal + view.columns => break
+            }
+        }
+        on self.targets.count == 0 => return "No visible character matches"!
+        on self.targets.count > FIND_ALPHABET.count * FIND_ALPHABET.count => return "Too many visible matches for two-key labels; narrow the pane"!
+        self.waiting = no
+    }
+
+    pub label_at :: fn (self: ^Self, position: usize) -> ?u32 {
+        on !self.active || self.waiting => return nil
+        lower : usize = 0
+        upper         := self.targets.count
+
+        for lower < upper {
+            middle := lower + (upper - lower) / 2
+            on self.targets[middle] < position {
+                yes   => lower = middle + 1
+                else  => upper = middle
+            }
+        }
+        on lower >= self.targets.count ||
+            self.targets[lower] != position => return nil
+        index := lower
+        on self.targets.count > FIND_ALPHABET.count => {
+            on self.group {
+                selected => {
+                    on index / FIND_ALPHABET.count != selected => return nil
+                    index %= FIND_ALPHABET.count
+                }
+
+                else => index /= FIND_ALPHABET.count
+            }
+        }
+        return FIND_ALPHABET[index].as(u32)
+    }
+
+    pub choose :: fn (self: ^Self, rune: u32) -> ?usize\string {
+        index : usize = 0
+        for index < FIND_ALPHABET.count &&
+            FIND_ALPHABET[index].as(u32) != rune {
+            index += 1
+        }
+        on index == FIND_ALPHABET.count => return "Unknown find label; Escape "
+            +"cancels"!
+        on self.targets.count > FIND_ALPHABET.count &&
+            self.group == nil => {
+            on index * FIND_ALPHABET.count >= self.targets.count => return "Unk"
+                +"nown find group; Escape cancels"!
+            self.group = index
+            return nil
+        }
+        on self.group => [selected] index += selected * FIND_ALPHABET.count
+        on index >= self.targets.count => return "Unknown find label; Escape "
+            +"cancels"!
+        return self.targets[index]
+    }
+
+}
+
+test "labelled find visits visible whole graphemes and chooses one- and two-key targets" {
+    doc : Document
+    defer doc.release()
+    on doc.load("s s s\n😀s") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    find : LabelledFind
+    defer find.release()
+    view := View { rows: 2 columns: 5 ... }
+    find.begin(^doc, view, 4, 3)
+    on find.collect(^doc, 's'.as(u32)) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert find.targets.count == 4 && find.label_at(2) == 's'.as(u32)
+    on find.choose('d'.as(u32)) {
+        position => {
+            assert position == 4.as(usize)
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    find.targets.clear()
+    for index in [0.as(usize) .. 70] {
+        find.targets.push(index)
+    }
+    assert find.label_at(63) == 'd'.as(u32)
+    on find.choose('d'.as(u32)) {
+        position => {
+            assert position == nil
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert find.label_at(63) == 'e'.as(u32)
+    on find.choose('e'.as(u32)) {
+        position => {
+            assert position == 63.as(usize)
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert find.current(^doc, view, 4, 3)
+    view.columns = 4
+    assert !find.current(^doc, view, 4, 3)
+    assert doc.applied == 0
+}
+
+test "find excludes clipped glyphs and matches only the start of a complete grapheme" {
+    doc : Document
+    defer doc.release()
+    on doc.load("😀s é s") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    find : LabelledFind
+    defer find.release()
+    view := View { rows: 1 columns: 4 horizontal: 1 ... }
+    find.begin(^doc, view, 0, 0)
+    on find.collect(^doc, 's'.as(u32)) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert find.targets.count == 1 && find.targets[0] == 4
+    on find.collect(^doc, 'e'.as(u32)) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert find.targets.count == 1 && find.targets[0] == 6
+    on find.collect(^doc, 0x1f600) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    on find.collect(^doc, 0x301) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    assert doc.applied == 0
+}

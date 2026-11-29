@@ -62,6 +62,10 @@ pub Command :: enum {
     Replay
     Prompt(u32)
     GotoDefinition
+    NextWordInstance(usize)
+    MatchBrace
+    BeginFind
+    RenameSymbol
     JumpBack
     JumpForward
     SearchNext(bool)

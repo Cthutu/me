@@ -1940,24 +1940,21 @@ optimisation, not agreed implementation work.
   ten seconds. Provider configuration and a multiple-definition chooser remain
   outside this first delivery.
 
-## 40. Navigation and selection follow-ups — agreed, queued (T21)
+## 40. Navigation and selection follow-ups — agreed (T21)
 
-After T20 and the T22/T23 word-command adjustments, add:
+After T20 and the T22/T23 word-command adjustments, deliver:
 
-- Rename symbol through the language service; its binding and edit review
-  interaction remain to be settled.
-- Normal `*` jumps to the next instance of the word under the cursor. Word
-  boundaries, wrapping and case policy remain to be settled.
-- Normal `%` jumps to the matching brace. Delimiter scope, lexical exclusions
-  and behaviour away from a brace remain to be settled.
-- Normal `f<character>` enters a labelled find over matching characters visible
-  on screen in the current buffer. Render highlighted selection letters over
-  the matches and render the remaining buffer text in monochrome. Press the
-  label to jump to that character; e.g. `fse` selects the `s` labelled `e`.
-  Use two-character labels when matches exceed the single-character alphabet.
-  This is a presentation overlay; it never changes document text or history.
-  The label alphabet, ordering, cancellation, pane scope when a buffer appears
-  in multiple panes and exact two-character presentation remain to be settled.
+- Rename symbol through the language service, using F2/:rename and an edit preview
+  with Apply/Cancel.
+- Normal `*` jumps to the next case-sensitive whole-word instance and wraps.
+- Normal `%` matches nested braces at the caret, excluding Nerd strings/comments
+  and Markdown code spans/fences.
+- Normal `f<character>` shows home-row labels over matching characters visible in
+  the focused pane, with the remaining source monochrome. Press a label to jump;
+  when more than 26 matches exist, choose a group letter then a target letter.
+  Escape cancels. This is a presentation overlay, never a buffer mutation.
+
+Detailed agreed interactions and initial implementation bounds are in §43.
 
 ## 41. Word movement and Shift selection — historical T22 delivery
 
@@ -2005,3 +2002,51 @@ remains delivered.
   never record the quit shortcut as a playback action. Pending prompt text is
   cancelled rather than executed.
 - Deliver this adjustment before the other T21 navigation/selection work.
+
+
+## 43. Navigation and selection interactions — agreed (T21)
+
+- Normal `*` finds the next case-sensitive whole word under the active caret,
+  using the existing Unicode letter/digit/underscore class. Skip partial words,
+  punctuation and the current occurrence; wrap at EOF. Counts advance through
+  occurrences. With no further occurrence, report an error and preserve position.
+- Normal `%` requires a delimiter under the caret and matches nested `()`, `[]`
+  and `{}` in either direction. Ignore Nerd string/comment spans (including
+  multiline lexical state) and Markdown code spans/fences using the existing
+  optional incremental syntax metadata. Plain Text matches literal delimiters.
+  Mismatched nesting or an unmatched delimiter leaves the view unchanged.
+- Successful discrete word/brace/find jumps clear selection, preserve Normal and
+  add named-buffer positions to the existing Alt+Left/Right jump history. They
+  never modify text or add undo entries. Word/brace commands support semantic
+  macro recording; interactive find and rename are refused during recording.
+- Normal `f` waits for a character, then replaces matching visible graphemes with
+  highlighted labels, in screen order in the focused pane only. All surrounding
+  source text becomes monochrome; document bytes remain untouched. Escape (or
+  Ctrl+G) cancels. Pane, buffer, revision, caret or terminal-geometry changes
+  invalidate the overlay rather than letting a stale label move the caret.
+- Find labels use `asdfghjklqwertyuiopzxcvbnm`. Up to 26 targets use one key. More
+  targets use a group letter, then a target letter; each stage occupies the same
+  single cell, so adjacent matches and right-edge/wide glyphs cannot overwrite
+  labels. Source graphemes are replaced as complete rendered units. Initial
+  finite capacity is 676 matches; more matches produce an error rather than a
+  truncated or ambiguous list. The pane can be narrowed to reduce matches.
+- F2 and `:rename` prompt for a new Nerd identifier; `:rename name` requests it
+  directly. Use the installed Nerd LSP asynchronously from a synchronised named
+  Nerd buffer. Show proposed edits and affected files, with Y to apply and
+  N/Escape/Ctrl+G to cancel; Alt+PageUp/Down scroll the preview. Do not save files.
+- Before application, validate all ranges, UTF-16/grapheme/BOM boundaries,
+  non-overlap, document versions and snapshots. Accept ordinary WorkspaceEdit
+  `changes` and versioned `documentChanges`; reject file operations, annotations,
+  aliased targets and malformed replies. Retain open unsaved content. Snapshot
+  closed regular UTF-8 targets when preparing the preview and recheck identity,
+  metadata and contents immediately before applying. Reject stale responses if
+  source position or any synchronised Nerd dependency changes.
+- Rename keeps pane focus/layout, mounts closed targets as buffers, adjusts every
+  affected view through position-explicit edit reports and groups changes into
+  one undo unit per buffer. Existing continuation persists those undo records.
+  Validation failure changes no text. Each buffer is saved separately under the
+  existing conflict/formatting policy; this is not a global undo operation.
+- Initial implementation bounds: 10-second requests, 128 affected files, 8,192
+  edits, 8 MiB of snapshots and 4 KiB per replacement. Provider JSON/transport
+  retain existing bounds. Over-limit or unsupported replies are refused before
+  applying edits. Further mode/provider configuration remains future work.
