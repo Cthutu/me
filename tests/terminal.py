@@ -3174,6 +3174,33 @@ def brace_navigation(binary, folder):
         session.quit()
 
 
+def labelled_find_modifiers(binary, folder):
+    path = folder / "uppercase.txt"
+    original = b"s S s S\n"
+    path.write_bytes(original)
+    with Session(binary, folder, "-r", path.name) as session:
+        for shift in (57441, 57447):
+            session.send(b"\x1b[Hf")
+            session.send(f"\x1b[{shift};2:1u\x1b[{shift};2:2u")
+            assert b"Find character" in screen(session), "pressing Shift cancelled pending find"
+            session.send(b"\x1b[115:83;2:1;83u\x1b[115:83;2:3u")
+            session.send(f"\x1b[{shift};1:3u")
+            assert b"choose a highlighted label" in screen(session), screen(session)
+            assert b"s a s s" in screen(session).splitlines()[0], "uppercase find included lowercase matches"
+            # Modifier presses also leave label selection intact.
+            session.send(f"\x1b[{shift};2:1u\x1b[{shift};1:3u")
+            assert b"choose a highlighted label" in screen(session)
+            session.send("s")
+            assert b"1:7" in screen(session), screen(session)
+        session.send(b"\x1b[Hf\x1b[57441;2:1u\x1b[57441;1:3u\x1b", 0.2)
+        assert b"Find cancelled" in screen(session), "Escape no longer cancels find"
+        session.send("f")
+        session.send(b"\x1b[D")
+        assert b"Find cancelled" in screen(session), "navigation no longer cancels find"
+        assert path.read_bytes() == original
+        session.quit()
+
+
 def labelled_find(binary, folder):
     path = folder / "find.txt"
     original = b"one s two s three s\n"
@@ -3490,7 +3517,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

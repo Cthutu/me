@@ -811,3 +811,18 @@ Uppercase selection policy superseded by T23; lowercase movement remains.
   Type checking, reviewed formatting, Python compilation, UTF-8 and diff checks
   passed. Required commit/push and release installation follow; final revision,
   installed rename checks and binary identity are recorded on the sole panel.
+
+
+### T29 — Keep labelled find active when Shift is pressed — done
+
+- Ignore standalone modifier-key events during character entry and label
+  selection; allow `fS` to find uppercase S in enhanced keyboard protocols.
+- Preserve case-sensitive matches, source/undo state and ordinary cancellation.
+- Reproduce against the prior installed binary; verify both Shift keys,
+  press/repeat/release reports, uppercase targets, labels and cancellation.
+- Verified: all 231 native tests (118 ME + 113 imported) and four focused
+  terminal groups in debug and release passed: modifier-aware labelled find,
+  existing labelled find, enhanced key actions and keyboard diagnostics.
+  Type checking, reviewed formatting, Python compilation, UTF-8 and diff
+  checks passed. Commit/push and release installation follow; final revision,
+  installed checks and binary identity are recorded on the sole panel.

@@ -2519,6 +2519,13 @@ impl Editor {
             self.cancel_rename() self.tell("Rename cancelled") return
         }
         on self.find.active => {
+            -- Enhanced terminals report modifier keys separately from text.
+            on key.scan_code {
+                LeftShift, RightShift, LeftControl, RightControl,
+                LeftAlt, RightAlt, LeftSuper, RightSuper => return
+                else => {
+                }
+            }
             printable := key.character != nil && (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) == 0 && key.scan_code != TermScanCode.Escape
             on !printable => {
                 self.find.cancel()
@@ -5375,4 +5382,61 @@ test "rename field preselects the symbol and retains invalid names without edits
 
     assert editor.workspace.active_document().text.applied == 0
     assert editor.workspace.active_view().interaction.selection.active == 2
+}
+
+test "labelled find ignores standalone modifiers and accepts uppercase targets" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("s S s S") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    view.rows = 3
+    view.columns = 80
+    editor.character(^scratch, 'f'.as(u32))
+    assert editor.find.active && editor.find.waiting
+    for scan in [
+    TermScanCode.LeftShift,
+    TermScanCode.RightShift,
+    TermScanCode.LeftControl,
+    TermScanCode.RightControl,
+    TermScanCode.LeftAlt,
+    TermScanCode.RightAlt,
+    TermScanCode.LeftSuper,
+    TermScanCode.RightSuper,
+] {
+        for action in [TermKeyAction.Press, TermKeyAction.Repeat, TermKeyAction.Release] {
+            editor.key(^scratch,
+                       TermKeyEvent { scan_code: scan^ action: action^ ... })
+            assert editor.find.active && editor.find.waiting
+        }
+    }
+    editor.key(^scratch,
+               TermKeyEvent { scan_code: S modifiers: TERM_MOD_SHIFT character: 'S'.as(u32) ... })
+    editor.character(^scratch, 'S'.as(u32))
+    assert editor.find.active && !editor.find.waiting
+    assert editor.find.targets.count == 2
+    assert editor.find.targets[0] == 2 && editor.find.targets[1] == 6
+    editor.key(^scratch,
+               TermKeyEvent { scan_code: RightShift modifiers: TERM_MOD_SHIFT ... })
+    assert editor.find.active && editor.find.targets.count == 2
+    editor.character(^scratch, 's'.as(u32))
+    assert !editor.find.active && view.selection.active == 6
+    editor.character(^scratch, 'f'.as(u32))
+    editor.key(^scratch, TermKeyEvent { scan_code: ArrowLeft ... })
+    assert !editor.find.active
+    editor.character(^scratch, 'f'.as(u32))
+    editor.key(^scratch, TermKeyEvent { scan_code: Escape ... })
+    assert !editor.find.active
+    assert doc.text() == "s S s S" && doc.applied == 0
 }

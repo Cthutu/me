@@ -2123,3 +2123,13 @@ remains delivered.
   changed source/caret/dependency/language state cannot leave stale highlights.
 - No bottom preview or second confirmation is reintroduced. Markdown policy
   remains undecided.
+
+
+## 48. Modifier events during labelled find — clarified (T29)
+
+- Standalone left/right Shift, Control, Alt and Super press/repeat/release
+  events do not cancel a pending character find or its label-selection stage.
+  Enhanced terminals report these separately from the character they modify.
+- `fS` targets uppercase S without including lowercase s. Keep the existing
+  cancellation behaviour for Escape/Ctrl+G, navigation, unsupported modified
+  commands, resize and stale views. No text or undo history changes.

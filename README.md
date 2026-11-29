@@ -208,8 +208,9 @@ under the caret and skips Nerd strings/comments and Markdown code spans/fences.
 Plain Text matches braces literally. Successful `*`, `%` and labelled-find jumps
 also participate in Alt+Left/Right history for named buffers.
 
-For labelled find, type `f` and the desired character. Visible matches in the
-focused pane become highlighted home-row labels; the remaining source turns
+For labelled find, type `f` and the desired character; `fS` finds uppercase S.
+Standalone Shift and other modifier events leave find active. Visible matches in
+the focused pane become highlighted home-row labels; the remaining source turns
 monochrome. Type a label to jump, or Escape/Ctrl+G to cancel. More than 26 matches
 use a group letter and then a target letter in the same cells. Labels follow
 `asdfghjklqwertyuiopzxcvbnm` in screen order, with capacity for 676 matches;

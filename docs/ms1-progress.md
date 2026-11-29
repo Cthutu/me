@@ -1531,3 +1531,31 @@ checks passed. The edge-placement renderer check now accepts variable feedback
 height while requiring the title above the source in the focused pane.
 Required commit/push and release installation follow; final revision, installed
 rename checks and binary identity are recorded on the sole agreed-task panel.
+
+
+## T29 — Standalone modifiers in labelled find
+
+The find key handler treated every event without an associated character as a
+cancelling command. Enhanced terminals report physical Shift separately before
+the uppercase text, so pressing Shift after f cancelled find. The handler now
+ignores standalone left/right Shift, Control, Alt and Super events while find
+is active, both before character collection and during label selection. Release
+filtering remains in its existing position. Printable modified text and actual
+cancelling commands retain their earlier behaviour. No Nerd changes were needed.
+
+The new PTY regression fails on the prior installed bc41367 binary at the first
+Shift press. It covers left/right Shift press/repeat/release reports, uppercase S
+excluding lowercase s, choosing a label after modifier events, Escape and arrow
+cancellation, and unchanged backing text. A native editor regression covers all
+eight standalone modifier scan codes, uppercase target ranges, label selection,
+cancellation and unchanged text/undo history. Existing labelled-find and enhanced
+key handling scenarios remain relevant neighbours.
+
+Verification passed: all 231 native tests (118 ME + 113 imported) and four
+focused terminal groups in debug and release: modifier-aware labelled find,
+existing labelled find, enhanced key actions and keyboard diagnostics. The
+uppercase event uses Kitty's associated-text field, matching the requested
+protocol flags. Type checking, reviewed source formatting, Python compilation,
+UTF-8 and diff checks passed. Required commit/push and release installation
+follow; final revision, installed checks and binary identity are recorded on
+the sole agreed-task panel.
