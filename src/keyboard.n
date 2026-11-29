@@ -246,20 +246,25 @@ impl Keyboard {
         on counted &&
             (rune == '['.as(u32) || rune == ']'.as(u32) || rune == '.'.as(u32)) => return Command.Error("Command does not accept a count")
         direction: ?Direction = on rune {
-            'h'.as(u32)  => Direction.Left
-            'j'.as(u32)  => Direction.Down
-            'k'.as(u32)  => Direction.Up
-            'l'.as(u32)  => Direction.Right
-            else         => nil
+            'h'.as(u32)               => Direction.Left
+            'j'.as(u32)               => Direction.Down
+            'k'.as(u32)               => Direction.Up
+            'l'.as(u32)               => Direction.Right
+            'w'.as(u32), 'W'.as(u32)  => Direction.WordForward
+            'e'.as(u32), 'E'.as(u32)  => Direction.WordEnd
+            'b'.as(u32), 'B'.as(u32)  => Direction.WordBack
+            else                      => nil
         }
-        on direction => [value] return Command.Move { direction: value count extend: no }
+        on direction => [value] return Command.Move {
+            direction: value
+            count
+            extend: rune == 'W'.as(u32) || rune == 'E'.as(u32) || rune == 'B'.as(u32)
+        }
         on count > 1 &&
-            rune != 'w'.as(u32) &&
             rune != 'q'.as(u32) => return Command.Error("Command does not "
             +"accept a count")
         return on rune {
             'i'.as(u32), 'a'.as(u32), 'A'.as(u32), 'I'.as(u32), 'o'.as(u32), 'O'.as(u32)  => Command.EnterInsert(rune)
-            'w'.as(u32)                                                                   => Command.SelectWord(count)
             'q'.as(u32)                                                                   => Command.SelectLine(count)
             '['.as(u32)                                                                   => Command.RecordStart
             ']'.as(u32)                                                                   => Command.RecordStop
@@ -357,8 +362,8 @@ test "keyboard counts emit commands rather than directly moving a view" {
     on keyboard.character('w'.as(u32), Interaction.Normal) {
         command => {
             on command {
-                SelectWord(count) => {
-                    assert count == 3
+                Move { direction, count, extend } => {
+                    assert direction == Direction.WordForward && count == 3 && !extend
                 }
 
                 else => {
@@ -644,4 +649,33 @@ test "go-to prefix waits, cancels, rejects counts and leaves Insert text alone" 
         }
     }
     assert !keyboard.goto_pending && keyboard.count == 0
+}
+
+test "lowercase word keys move and uppercase keys extend, with counts and literal Insert text" {
+    runes      : [6]u32       =
+                                ['w'.as(u32), 'W'.as(u32), 'e'.as(u32), 'E'.as(u32), 'b'.as(u32), 'B'.as(u32)]
+    directions : [6]Direction =
+                                [WordForward, WordForward, WordEnd, WordEnd, WordBack, WordBack]
+
+    for index, rune in runes {
+        keyboard : Keyboard
+        assert keyboard.character(rune^, Interaction.Insert) == nil
+        assert keyboard.character('3'.as(u32), Interaction.Normal) == nil
+        on keyboard.character(rune^, Interaction.Normal) {
+            command => on command {
+                Move { direction, count, extend } => {
+                    assert direction == directions[index] && count == 3 && extend == (index % 2 == 1)
+                }
+
+                else => {
+                    assert no
+                }
+            }
+
+            else => {
+                assert no
+            }
+        }
+        assert keyboard.count == 0
+    }
 }

@@ -664,7 +664,7 @@ Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
   `remove-linux-libc` at `428d6826`. Local Nerd main is integrated; remote Nerd
   main is unchanged. The completed worktree/local branch have been removed.
 
-### T21 — Navigation and selection follow-ups — queued after T20
+### T21 — Navigation and selection follow-ups — queued after T22
 
 - Rename symbol; binding and review interaction remain open.
 - `*`: next instance of the word under the cursor.
@@ -673,3 +673,18 @@ Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
   matches; one-key selection, or two-character labels when required. `fse`
   jumps to the `s` labelled `e`. Presentation only; never alter buffer bytes.
 - Detailed agreed behaviour and unresolved policies are in design §40/questions.
+
+### T22 — Word movement and Shift selection — done
+
+- Deliver before the T21 navigation work: lowercase `w/e/b` move; `W/E/B`
+  extend selection using the corresponding word-start/end/backwards motion.
+- Keep counts, anchor/reversal behaviour, Unicode/grapheme safety, Insert/prompt
+  literal input and macro support. Initial boundary policy is in design §41.
+- Replace terminal fixture uses of the former whole-word `w` binding with the
+  appropriate explicit Shift selection before deletion/copy.
+- Verified: 211 native tests (99 ME + 112 imported) and seven focused terminal
+  groups on both debug and release passed: word motions, normal deletion,
+  counted line deletion, macro failure/playback, Ctrl+HJKL and HJKL/line selection.
+  Type checking, idempotent formatting, Python compilation, UTF-8 and diff
+  checks passed. Required commit/push and installation follow; installed
+  verification and the final revision are recorded on the sole panel.

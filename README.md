@@ -106,7 +106,9 @@ these letters remain literal text in Insert and prompts.
 | `a` / `A` | Insert after character / at line end |
 | `I` | Insert at first non-whitespace |
 | `o` / `O` | New line below / above with intelligent indentation |
-| `w` / `q` | Select whole word / line; repeats extend |
+| `w` / `e` / `b` | Move to next word start / current or next word end / previous word start |
+| `W` / `E` / `B` | Extend selection with the corresponding word motion |
+| `q` | Select a line; repeats extend |
 | `y` / `x` / `v` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` | Delete selection and enter Insert; no selection just enters Insert |
 | `d` | Delete an existing selection immediately; otherwise begin pending `dd` |
@@ -185,8 +187,16 @@ Legacy Ctrl+H/Ctrl+Backspace remappings cannot be distinguished from ordinary
 Backspace without configuration or enhanced keyboard reporting.
 
 Positive Normal counts prefix arrows, `h`/`j`/`k`/`l`, word/paragraph/page
-movement and `w`/`q`. For example, `3j` moves down three lines and `3q` selects
+movement, `w`/`e`/`b`, `W`/`E`/`B` and `q`. For example, `3j` moves down three lines and `3q` selects
 three lines; `qqq` also selects three lines.
+Word ends are the boundary after the final grapheme, so `E` includes the last
+character. Shift word motions retain the selection anchor; lowercase word
+motions collapse selection at their destination. Neither rewinds to include text
+before the caret. Words include letters/digits/underscores; punctuation forms
+separate runs. Whitespace, including newlines, separates runs. `w`/`W` advance
+to the next run's start; `e`/`E` skip whitespace and reach a run's end; `b`/`B`
+return to the current run's start, or the previous run when already at a start.
+
 A count also prefixes `dd` for line deletion. Pending `d` waits for its second
 `d`; Escape cancels, and an invalid continuation cancels with an error.
 Unsupported combinations report an error and consume the count. `:120` jumps to

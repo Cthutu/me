@@ -1192,3 +1192,34 @@ complete debug run passed all 71 terminal groups; final focused coverage follows
 the BOM/preflight/UI guard refinements and compiler installation. Required ME
 commit/push and release installation follow; the sole task panel records final
 revision, installed navigation checks and binary identity.
+
+## T22 — Word movement and Shift selection
+
+Normal `w/e/b` now emit movement commands, with `W/E/B` extending selection.
+Counts apply to all six. Forward/backward starts share the existing word-run
+logic; the new word-end direction skips whitespace and stops after a complete
+word/punctuation run. That exclusive caret boundary lets `E` include the final
+character. Shift retains the original anchor, including reversal; lowercase
+moves from the active caret and clears selection. Linewise metadata is cleared.
+These commands remain literal in Insert/prompts and use ordinary semantic macro
+movement without adding undo records.
+
+Native tests cover counts, punctuation, CRLF/Unicode whitespace, multibyte words,
+combining/ZWJ graphemes, EOF/BOM clamping, fixed/reversed anchors and conversion
+from linewise selection. Keyboard tests cover all six bindings and literal Insert
+input. The new real-terminal scenario verifies exact positions and bytes after
+Shift selection/deletion, counted motions, partial words, Insert literals,
+recording/playback and grouped undo, and enhanced Shift+W with ignored release.
+Its first enhanced-key fixture omitted Kitty's associated text field; supplying
+that field fixes the fixture without changing input handling. Existing deletion
+and macro-failure fixtures now explicitly select with `E` rather than relying on
+the superseded `w`; the whole-word deletion case explicitly starts at Home.
+
+All 211 native tests (99 ME + 112 imported) and seven focused debug plus seven
+release terminal groups passed: word_motions, normal_delete, delete_lines,
+repeat_failure, repeat_recording, control_hjkl and hjkl_and_line_selection.
+Type checking, idempotent formatting, Python compilation, UTF-8 and diff checks
+passed. Required commit/push and release installation follow; installed
+motion/deletion verification and the final revision are recorded on
+the sole agreed-task panel. T21's rename/word-instance/brace/labelled-find work
+remains queued after this adjustment; see design §41 and tasks.

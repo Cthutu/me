@@ -890,7 +890,7 @@ navigation assigns `l` to right movement and moves line selection to `q`.
 | `v` | Paste, respecting characterwise versus linewise content |
 | `c` | Delete selection as one operation, then enter Insert |
 | `q` | Select a line, including its line ending when present |
-| `w` | Select the whole word containing the caret |
+| `w` | Historical whole-word selection; superseded by T22 (§41) |
 
 - Characterwise paste replaces an existing selection or inserts at the caret
   when none exists. One paste is one undo operation.
@@ -898,18 +898,16 @@ navigation assigns `l` to right movement and moves line selection to `q`.
   its text. `v` must interpret that distinction. Without a selection, linewise
   paste inserts below the current line. Exact behaviour with an existing
   selection still needs agreement.
-- `w` inside a word selects the whole word. Partial-word command forms can come
-  later. Whitespace/punctuation classification remains open.
+- Historical `w` whole-word selection is superseded by T22 (§41). Word motions
+  and Shift selection now begin at the active caret.
 - `q` includes an existing line ending, enabling whole-line cut without leaving
   an extra empty line. On a final unterminated line, never invent a file newline
   just to select it; exact cut/paste boundary handling remains open.
-- Repeated `w`/`q` extend the selection by another word/line: `qqq` selects three
+- Historical repeated `w` selection is superseded by T22. Repeated `q` extends
+  the selection by another line: `qqq` selects three
   lines. This does not imply a persistent unit cursor model.
-- `<num>w` selects that many words, from the beginning of the first word through
-  the end of the last, including intervening separators. The first word contains
-  the caret when the caret is inside a word. `<num>q` likewise selects that
-  many lines. Count handling on existing selections, whitespace starts, and
-  numeric prefixes for other commands remain open.
+- Counts now prefix word motions and Shift selection as settled in T22 (§41).
+  `<num>q` still selects that many lines, including line endings where present.
 - Word selection treats letters, digits, and underscores as a word, so
   `my_variable` is one word. Punctuation forms separate selectable runs;
   whitespace is skipped when extending to the next word, while remaining inside
@@ -1944,7 +1942,7 @@ optimisation, not agreed implementation work.
 
 ## 40. Navigation and selection follow-ups — agreed, queued (T21)
 
-After T20, add:
+After T20 and the T22 word-motion adjustment, add:
 
 - Rename symbol through the language service; its binding and edit review
   interaction remain to be settled.
@@ -1960,3 +1958,24 @@ After T20, add:
   This is a presentation overlay; it never changes document text or history.
   The label alphabet, ordering, cancellation, pane scope when a buffer appears
   in multiple panes and exact two-character presentation remain to be settled.
+
+## 41. Word movement and Shift selection — agreed (T22)
+
+- In Normal, `w` moves to the next word start, `e` to the current/next word end,
+  and `b` backwards to a word start. `W`, `E` and `B` extend selection using the
+  corresponding motion. This supersedes the former `w` whole-word selector.
+- Shift motions preserve the anchor, including repeated/count-prefixed motions
+  and reversed selection. Lowercase motions move from the active caret and
+  collapse selection at the destination. Neither rewinds a partial word merely
+  to include its beginning. All three motions clear linewise selection metadata.
+- Initial boundary policy: word ends are caret boundaries after the final whole
+  grapheme, so `E` includes the last character. `e` from whitespace skips to the
+  next run and reaches its end. `w` consumes the current run and following
+  whitespace; `b` returns to the current run's start, or the previous run's start
+  when already at a start. Adjacent punctuation forms its own run, as before.
+- Retain Unicode letters/digits/underscores, punctuation and whitespace classes;
+  preserve grapheme clusters, CRLF and the non-editable BOM. Clamp at file edges.
+- Counts apply to all six keys. They remain literal text in Insert and prompts.
+  Word movement creates no undo records and remains usable in macro recording
+  and playback. Ctrl+word movement, `q` line selection and pending `d` retain
+  their current behaviour. T21's other navigation work remains queued afterwards.

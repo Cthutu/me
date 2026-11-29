@@ -19,6 +19,7 @@ pub Direction :: enum {
     Last
     WordBack
     WordForward
+    WordEnd
     PageUp
     PageDown
     ParagraphBack
@@ -257,6 +258,21 @@ impl View {
                 }
             }
 
+            WordEnd => {
+                for _ in [0 .. amount] {
+                    for position < text.count &&
+                        word_kind(text, position) == 0 {
+                        position = next_character(text, position)
+                    }
+                    on position == text.count => break
+                    kind := word_kind(text, position)
+                    for position < text.count &&
+                        word_kind(text, position) == kind {
+                        position = next_character(text, position)
+                    }
+                }
+            }
+
             WordBack => {
                 for _ in [0 .. amount] {
                     position = word_start_before(text, position)
@@ -443,4 +459,82 @@ test "vertical movement retains preferred display column across short lines" {
             assert no, error.show()
         }
     }
+}
+
+test "word motions use run boundaries, counts and whole Unicode graphemes" {
+    doc : Document
+    defer doc.release()
+    on doc.load("one two,  three\r\né é 👩‍💻") {
+        _success => {
+        }
+
+        error! => {
+            assert no, error.show()
+        }
+    }
+    view : View
+    view.move(^doc, Direction.WordForward, 1, no)
+    assert view.selection.active == 4 && view.selection.empty()
+    view.move(^doc, Direction.WordForward, 2, no)
+    assert view.selection.active == 10
+    view.move(^doc, Direction.WordBack, 2, no)
+    assert view.selection.active == 4
+    view.place(^doc, 0, no)
+    view.move(^doc, Direction.WordEnd, 2, no)
+    assert view.selection.active == 7
+    view.move(^doc, Direction.WordEnd, 1, no)
+    assert view.selection.active == 8
+    view.move(^doc, Direction.WordEnd, 1, no)
+    assert view.selection.active == 15
+    view.move(^doc, Direction.WordEnd, 1, no)
+    assert view.selection.active == "one two,  three\r\né".count
+    view.move(^doc, Direction.WordEnd, 1, no)
+    assert view.selection.active == "one two,  three\r\né é".count
+    view.move(^doc, Direction.WordEnd, 9, no)
+    assert view.selection.active == doc.text().count
+    view.move(^doc, Direction.WordEnd, 1, yes)
+    assert view.selection.empty()
+    view.move(^doc, Direction.WordBack, 99, no)
+    assert view.selection.active == 0
+    assert doc.history.count == 0
+    on doc.load("﻿one two") {
+        _success => {
+        }
+
+        error! => {
+            assert no, error.show()
+        }
+    }
+    view.place(^doc, 3, no)
+    view.move(^doc, Direction.WordEnd, 1, yes)
+    assert view.selection.anchor == 3 && view.selection.active == 6
+    view.move(^doc, Direction.WordBack, 99, no)
+    assert view.selection.empty() && view.selection.active == 3
+}
+
+test "Shift word motions retain their anchor and lowercase motions clear selection" {
+    doc : Document
+    defer doc.release()
+    on doc.load("one two, three") {
+        _success => {
+        }
+
+        error! => {
+            assert no, error.show()
+        }
+    }
+    view : View
+    view.place(^doc, 4, no)
+    view.move(^doc, Direction.WordForward, 1, yes)
+    assert view.selection.anchor == 4 && view.selection.active == 7
+    view.move(^doc, Direction.WordEnd, 1, yes)
+    assert view.selection.anchor == 4 && view.selection.active == 8
+    view.move(^doc, Direction.WordBack, 3, yes)
+    assert view.selection.anchor == 4 && view.selection.active == 0
+    view.move(^doc, Direction.WordForward, 1, no)
+    assert view.selection.empty() && view.selection.active == 4
+    view.select_line(^doc, 1)
+    view.move(^doc, Direction.WordEnd, 1, yes)
+    assert !view.linewise
+    assert doc.history.count == 0
 }
