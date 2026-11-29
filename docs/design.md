@@ -2075,3 +2075,18 @@ remains delivered.
 - Rename retains pane focus and shared-view position adjustment. Changes remain
   unsaved and each buffer receives one undo unit. Report correctly pluralised
   occurrence/buffer counts on success. This augments §43's original preview UI.
+
+
+## 45. Rename entry at the source — agreed (T26)
+
+- F2/:rename's name field floats beside the current source caret instead of
+  occupying the bottom command line. Preserve the prefilled selection, name
+  editing, validation recovery and Enter/Escape actions described in §44.
+- Prefer the row below the source. If it does not fit, place it above; constrain
+  the popup to the focused pane and clamp at horizontal/vertical edges. Very
+  small panes retain as much of the input and hints as fits.
+- Keep the source viewport and pane geometry intact. Include feedback and
+  action hints within the popup, and mask covered complete-grapheme overlays.
+  Recompute placement on resize using the rendered caret/scroll coordinates.
+- Enter transitions to the existing bottom review overlay and confirmed
+  occurrence highlights. Escape dismisses the field without document edits.

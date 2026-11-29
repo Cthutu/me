@@ -758,3 +758,21 @@ Uppercase selection policy superseded by T23; lowercase movement remains.
   and diff checks passed. Rendered preview inspected. Required ME commit/push
   and release installation follow; final revision and installed checks are
   recorded on the sole panel. Details: design §44 and ms1-progress.
+
+
+### T26 — Rename entry beside the symbol — done
+
+- Float the existing selected-name field near the source caret, below when it
+  fits and above otherwise; clamp to the focused pane at its edges.
+- Keep pane geometry, source position, name editing and validation unchanged.
+  Show feedback and Enter/Escape hints inside the popup; mask covered glyphs.
+- Preserve the bottom review overlay and semantic highlights after Enter.
+- Verify split panes, horizontal scrolling, edge placement, tiny/resized
+  terminals, selected text, cancellation, validation and ordinary rename undo.
+- Verified: all 229 native tests (116 ME + 113 imported), 11 focused debug
+  terminal groups and the same 11 release groups passed. Coverage includes
+  rename UX/transport/real Nerd, command completion, buffers, leader menu,
+  presentation, grapheme resize and pane controls. Type checking, reviewed
+  formatting, Python compilation, UTF-8 and diff checks passed. Rendered popup
+  inspected. Required commit/push and release installation follow; final
+  revision and installed rename checks are recorded on the sole panel.

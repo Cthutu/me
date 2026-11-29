@@ -1432,3 +1432,33 @@ buffers, word motions, Ctrl+Q and enhanced-key actions. Type checking, reviewed
 source formatting, Python compilation, UTF-8 and diff checks passed. Required ME
 commit/push and release installation follow; final revision, installed rename
 checks and binary identity are recorded on the sole agreed-task panel.
+
+
+## T26 — Rename entry beside the symbol
+
+The rename field now floats beside the rendered source caret within the focused
+pane. It prefers the row below the source and moves above when needed, clamping
+at horizontal and vertical edges. Placement follows gutter width, horizontal
+scrolling, split geometry and resize. The ordinary source viewport and status
+line keep their geometry. The popup provides a title, selected initial name,
+validation feedback and Enter/Escape hints; tiny panes prioritise the input.
+Complete deferred grapheme glyphs beneath the opaque popup are removed from the
+paint queue. Enter retains the existing bottom review overlay and semantic
+highlights; cancellation leaves text, caret and undo history intact. The name
+field is excluded from search-query painting. No Nerd changes were required.
+
+A native renderer regression covers initial selection, below/above placement,
+split boundaries, a covered composite emoji, tiny dimensions, source caret,
+gap position and undo history. A new terminal scenario covers source placement,
+horizontal scrolling, both vertical placements, split panes, resize, retained
+input and cancellation. Existing rename UX, transport and real Nerd scenarios
+retain their validation/application/undo coverage. The rendered popup was
+inspected against a real source example.
+
+Verification passed: all 229 native tests (116 ME + 113 imported), 11 focused
+debug terminal groups and the same 11 release groups. Besides the four rename
+groups, these cover command completion, search/buffers, buffer picker preview,
+leader overlay, mode presentation, graphemes/resize and pane controls. Type
+checking, reviewed source formatting, Python compilation, UTF-8 and diff checks
+passed. Required commit/push and release installation follow; final revision,
+installed rename checks and binary identity are recorded on the sole panel.

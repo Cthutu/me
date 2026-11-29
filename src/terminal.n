@@ -59,6 +59,9 @@ pub Terminal :: plex {
     origin_x        usize
     origin_y        usize
     canvas_width    usize
+    rename_bounds   PaneRect
+    rename_x        usize
+    rename_y        usize
     signal_fd       i32
     signal_mask     u64
     signals_active  bool
@@ -526,6 +529,109 @@ impl Terminal {
         on footer => self.text(left, bottom, hint, MUTED, GUTTER_PAPER, inner)
     }
 
+    paint_rename_entry :: fn (self: ^Self) {
+        bounds := self.rename_bounds
+        on bounds.width == 0 || bounds.height == 0 => return
+        symbol  := self.editor.rename_symbol()
+        label   := on symbol.count > 0 { yes => symbol else => "symbol" }
+        title   := self.scratch.pr($"Rename {label}")
+        message := bytes_text(self.editor.message)
+
+        on message.starts_with("Enter preview") => message = "Type to replace the selected name"
+        width    := on bounds.width > 52 { yes => 52.as(usize) else => bounds.width }
+        padding  := on width >= 8 { yes => 2.as(usize) else => 0 }
+        inner    := width - padding * 2
+        messages := message_rows(display_text(^self.scratch, message), inner)
+
+        defer messages.free()
+        height := messages.count + 3
+        on height > 6 => height = 6
+        on height > bounds.height => height = bounds.height
+        left := self.rename_x
+        on left + width > bounds.x + bounds.width => left = bounds.x + bounds.width - width
+        on left < bounds.x => left = bounds.x
+        top := self.rename_y + 1
+        on top + height > bounds.y + bounds.height => {
+            top = on self.rename_y >= bounds.y + height {
+                yes   => self.rename_y - height
+                else  => bounds.y + bounds.height - height
+            }
+        }
+        -- The popup also masks deferred complete-grapheme overlays beneath it.
+        kept : usize = 0
+        for glyph in self.glyphs {
+            end := glyph.x + display_column(glyph.text, 0, glyph.text.count)
+            on glyph.y < top ||
+                glyph.y >= top + height ||
+                end <= left ||
+                glyph.x >= left + width => {
+                self.glyphs[kept] = glyph^
+                kept += 1
+            }
+        }
+        self.glyphs.resize_undefined_to(kept)
+        for y in [top .. top + height] {
+            for x in [left .. left + width] {
+                self.set(x, y, ' '.as(u32), INK, MENU_PAPER)
+            }
+        }
+        entry_y := top
+        on height >= 3 => {
+            for x in [left .. left + width] {
+                self.set(x, top, 0x2500, MENU_EDGE, MENU_PAPER)
+            }
+            self.text(left + padding, top, title, MENU_KEY, MENU_PAPER, inner)
+            entry_y += 1
+        }
+        marker       := on inner > 3 { yes => "> " else => "" }
+        marker_width := marker.count
+        field_x      := left + padding + marker_width
+        field_width  := inner - marker_width
+
+        self.text(left + padding, entry_y, marker, MENU_KEY, MENU_PAPER, inner)
+        for x in [field_x .. field_x + field_width] {
+            self.set(x, entry_y, ' '.as(u32), INK, MENU_CAP)
+        }
+        shown              := display_text(^self.scratch, bytes_text(self.editor.prompt), single_line = yes)
+        prefix             := display_text(^self.scratch, bytes_text(self.editor.prompt)[..self.editor.prompt_caret], single_line = yes)
+        column             := display_column(prefix, 0, prefix.count)
+        horizontal         := on column >= field_width { yes => column - field_width + 1 else => 0 }
+        offset     : usize = 0
+        skipped    : usize = 0
+
+        for offset < shown.count && skipped < horizontal {
+            skipped += character_width(shown, offset, skipped)
+            offset  = next_character(shown, offset)
+        }
+        self.text(field_x, entry_y, shown[offset..], INK, MENU_CAP, field_width)
+        on self.editor.prompt_selected => {
+            length := display_column(shown, 0, shown.count)
+            for x in [0.as(usize) .. field_width] {
+                on x + skipped < length => self.cells[entry_y * self.width + field_x + x].paper = SELECT
+            }
+        }
+        on column >= skipped &&
+            column - skipped < field_width => {
+            x := field_x + column - skipped
+            self.cells[entry_y * self.width + x].ink = PAPER
+            self.cells[entry_y * self.width + x].paper = NORMAL_CARET
+            for glyph in self.glyphs {
+                on glyph.x == x &&
+                    glyph.y == entry_y => {
+                    glyph.ink = PAPER
+                    glyph.paper = NORMAL_CARET
+                }
+            }
+        }
+        on height >= 4 => {
+            for row in [0.as(usize) .. height - 3] {
+                on row < messages.count => self.text(left + padding, top + 2 + row, messages[row], MUTED, MENU_PAPER, inner)
+            }
+        }
+        on height >= 2 => self.text(left + padding, top + height - 1, "Enter "
+            +"preview · Esc cancel", GUTTER_INK, MENU_PAPER, inner)
+    }
+
     paint_rename :: fn (self: ^Self) {
         on self.width == 0 || self.height == 0 => return
         full := self.height / 2 + 2
@@ -756,7 +862,25 @@ impl Terminal {
                 column >= view.horizontal + view.columns => view.horizontal = column - view.columns + 1
             view.reveal = no
         }
-        query := on editor.prompt_kind != 0 && editor.prompt_kind != ':'.as(u32) {
+        on active &&
+            editor.prompt_kind == 'R'.as(u32) => {
+            self.rename_bounds = PaneRect { x: rect.x y: rect.y width height: on height > 1 { yes => height - 1 else => height } }
+            column         := display_column(doc.text(), doc.line_start(caret_line), view.selection.active)
+            visible_column := on column >= view.horizontal { yes => column - view.horizontal else => 0 }
+
+            on visible_column >= view.columns => visible_column = on view.columns > 0 {
+                yes   => view.columns - 1
+                else  => 0
+            }
+            self.rename_x = rect.x + gutter + visible_column
+            row := on caret_line >= view.top {
+                yes   => caret_line - view.top
+                else  => 0
+            }
+            on row >= view.rows => row = view.rows - 1
+            self.rename_y = rect.y + row
+        }
+        query := on editor.prompt_kind != 0 && editor.prompt_kind != ':'.as(u32) && editor.prompt_kind != 'R'.as(u32) {
             yes   => editor.search_query()
             else  => bytes_text(editor.last_search)
         }
@@ -1021,6 +1145,9 @@ impl Terminal {
         }
         self.width = width
         self.height = height
+        self.rename_bounds = PaneRect { width height ... }
+        self.rename_x = 0
+        self.rename_y = 0
         self.canvas_width = width
         self.origin_x = 0
         self.origin_y = 0
@@ -1067,7 +1194,8 @@ impl Terminal {
                 else => 1
             }
         }
-        on editor.renaming.previewing => message_height = 1
+        on editor.renaming.previewing ||
+            editor.prompt_kind == 'R'.as(u32) => message_height = 1
         -- Keep the candidate viewport stable while help text changes stages.
         on editor.find.active &&
             editor.workspace.panes.nodes.count > 0 &&
@@ -1128,122 +1256,115 @@ impl Terminal {
                 }
             }
         }
-        bottom := height - message_height
-        on editor.prompt_kind != 0 {
-            yes => {
-                prompt_y         := height - 1
-                encoded  : [4]u8
-                size             := editor.prompt_kind.as(Rune).utf8_encode(encoded[..])
-                shown            := display_text(^self.scratch, bytes_text(editor.prompt), single_line = yes)
-                prefix           := display_text(^self.scratch, bytes_text(editor.prompt)[..editor.prompt_caret], single_line = yes)
+        on editor.prompt_kind != 'R'.as(u32) => {
+            bottom := height - message_height
+            on editor.prompt_kind != 0 {
+                yes => {
+                    prompt_y         := height - 1
+                    encoded  : [4]u8
+                    size             := editor.prompt_kind.as(Rune).utf8_encode(encoded[..])
+                    shown            := display_text(^self.scratch, bytes_text(editor.prompt), single_line = yes)
+                    prefix           := display_text(^self.scratch, bytes_text(editor.prompt)[..editor.prompt_caret], single_line = yes)
 
-                label := on editor.prompt_kind == 'R'.as(u32) {
-                    yes   => self.scratch.pr($"Rename {editor.rename_symbol()} to: ")
-                    else  => encoded[..size].as(string)
-                }
-                prompt        := self.scratch.pr($"{label}{shown}")
-                label_columns := display_column(label, 0, label.count)
-                column        := label_columns + display_column(prefix, 0, prefix.count)
+                    label         := encoded[..size].as(string)
+                    prompt        := self.scratch.pr($"{label}{shown}")
+                    label_columns := display_column(label, 0, label.count)
+                    column        := label_columns + display_column(prefix, 0, prefix.count)
 
-                horizontal := on column >= width {
-                    yes   => column - width + 1
-                    else  => 0
-                }
-                offset  : usize = 0
-                skipped : usize = 0
-
-                for offset < prompt.count &&
-                    skipped < horizontal {
-                    skipped += character_width(prompt, offset, skipped)
-                    offset  = next_character(prompt, offset)
-                }
-                self.text(0, prompt_y, prompt[offset..], INK, PAPER, width)
-                on editor.prompt_selected => {
-                    for x in [0.as(usize) .. width] {
-                        on x + skipped >= label_columns &&
-                            x + skipped < label_columns + shown.count => self.cells[prompt_y * width + x].paper = SELECT
+                    horizontal := on column >= width {
+                        yes   => column - width + 1
+                        else  => 0
                     }
-                }
-                on column >= skipped &&
-                    column - skipped < width => {
-                    cell := ^self.cells[prompt_y * width + column - skipped]
-                    cell.ink = PAPER
-                    cell.paper = caret_paper
-                    for glyph in self.glyphs {
-                        on glyph.x == column - skipped &&
-                            glyph.y == prompt_y => {
-                            glyph.ink = PAPER
-                            glyph.paper = caret_paper
+                    offset  : usize = 0
+                    skipped : usize = 0
+
+                    for offset < prompt.count &&
+                        skipped < horizontal {
+                        skipped += character_width(prompt, offset, skipped)
+                        offset  = next_character(prompt, offset)
+                    }
+                    self.text(0, prompt_y, prompt[offset..], INK, PAPER, width)
+                    on column >= skipped &&
+                        column - skipped < width => {
+                        cell := ^self.cells[prompt_y * width + column - skipped]
+                        cell.ink = PAPER
+                        cell.paper = caret_paper
+                        for glyph in self.glyphs {
+                            on glyph.x == column - skipped &&
+                                glyph.y == prompt_y => {
+                                glyph.ink = PAPER
+                                glyph.paper = caret_paper
+                            }
                         }
                     }
-                }
-                available := message_height - 1
-                on editor.completion.active {
-                    yes => {
-                        on editor.completion.items.count == 0 => {
-                            on message.count > 0 {
-                                yes => {
-                                    for row in [0.as(usize) .. available] {
-                                        on row < messages.count => self.text(0, bottom + row, messages[row], INK, PAPER, width)
+                    available := message_height - 1
+                    on editor.completion.active {
+                        yes => {
+                            on editor.completion.items.count == 0 => {
+                                on message.count > 0 {
+                                    yes => {
+                                        for row in [0.as(usize) .. available] {
+                                            on row < messages.count => self.text(0, bottom + row, messages[row], INK, PAPER, width)
+                                        }
                                     }
+
+                                    else => on available > 0 => self.text(0, bottom, on editor.completion.command_mode { yes => "No matching commands" else => "No "
+                                        +"matching files" }, MUTED, PAPER, width)
                                 }
+                            }
+                            first := on editor.completion.selected >= available {
+                                yes   => editor.completion.selected - available + 1
+                                else  => 0
+                            }
+                            for row in [0.as(usize) .. available] {
+                                index := first + row
+                                on index >= editor.completion.items.count => break
+                                selected := index == editor.completion.selected
+                                paper := on selected {
+                                    yes   => SELECT
+                                    else  => PAPER
+                                }
+                                for x in [0.as(usize) .. width] {
+                                    self.set(x,
+                                             bottom + row,
+                                             ' '.as(u32),
+                                             INK,
+                                             paper)
+                                }
+                                marker := on selected {
+                                    yes   => "› "
+                                    else  => "  "
+                                }
+                                label := display_text(^self.scratch,
+                                                      editor.completion.items[index],
+                                                      single_line = yes)
+                                self.text(0,
+                                          bottom + row,
+                                          self.scratch.pr($"{marker}{label}"),
+                                          INK,
+                                          paper,
+                                          width)
+                            }
+                        }
 
-                                else => on available > 0 => self.text(0, bottom, on editor.completion.command_mode { yes => "No matching commands" else => "No "
-                                    +"matching files" }, MUTED, PAPER, width)
+                        else => {
+                            for row in [0.as(usize) .. available] {
+                                on row < messages.count => self.text(0, bottom + row, messages[row], INK, PAPER, width)
                             }
-                        }
-                        first := on editor.completion.selected >= available {
-                            yes   => editor.completion.selected - available + 1
-                            else  => 0
-                        }
-                        for row in [0.as(usize) .. available] {
-                            index := first + row
-                            on index >= editor.completion.items.count => break
-                            selected := index == editor.completion.selected
-                            paper := on selected {
-                                yes   => SELECT
-                                else  => PAPER
-                            }
-                            for x in [0.as(usize) .. width] {
-                                self.set(x,
-                                         bottom + row,
-                                         ' '.as(u32),
-                                         INK,
-                                         paper)
-                            }
-                            marker := on selected {
-                                yes   => "› "
-                                else  => "  "
-                            }
-                            label := display_text(^self.scratch,
-                                                  editor.completion.items[index],
-                                                  single_line = yes)
-                            self.text(0,
-                                      bottom + row,
-                                      self.scratch.pr($"{marker}{label}"),
-                                      INK,
-                                      paper,
-                                      width)
-                        }
-                    }
-
-                    else => {
-                        for row in [0.as(usize) .. available] {
-                            on row < messages.count => self.text(0, bottom + row, messages[row], INK, PAPER, width)
                         }
                     }
                 }
-            }
 
-            else => {
-                scroll := editor.message_scroll
-                on scroll + message_height > message_lines => scroll = on message_lines > message_height {
-                    yes   => message_lines - message_height
-                    else  => 0
-                }
-                editor.message_scroll = scroll
-                for row in [0.as(usize) .. message_height] {
-                    on scroll + row < messages.count => self.text(0, bottom + row, messages[scroll + row], INK, PAPER, width)
+                else => {
+                    scroll := editor.message_scroll
+                    on scroll + message_height > message_lines => scroll = on message_lines > message_height {
+                        yes   => message_lines - message_height
+                        else  => 0
+                    }
+                    editor.message_scroll = scroll
+                    for row in [0.as(usize) .. message_height] {
+                        on scroll + row < messages.count => self.text(0, bottom + row, messages[scroll + row], INK, PAPER, width)
+                    }
                 }
             }
         }
@@ -1257,6 +1378,7 @@ impl Terminal {
             self.paint_picker(^editor.picker, preview)
         }
         on editor.leader && editor.leader_shown => self.paint_leader(now())
+        on editor.prompt_kind == 'R'.as(u32) => self.paint_rename_entry()
         on editor.renaming.previewing => self.paint_rename()
         -- Invalidate an old composite only when its text/colour/position changes.
         -- Otherwise std.term must leave its base cell clean for the overlay.
@@ -1885,4 +2007,88 @@ test "rename overlay highlights only semantic ranges in every pane without movin
     terminal.paint(80, 24)
     assert terminal.cells[17].paper != MATCH
     assert entry.text.text() == source && entry.text.applied == 0
+}
+
+test "rename entry follows the caret without changing pane geometry and fits near edges" {
+    terminal : Terminal
+    terminal.signal_fd = -1
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    own(^entry.path, "/rename.n")
+    on entry.text.load("""
+    greet greet
+    👩‍💻line
+    line
+    line
+    line
+    line
+    line
+    line
+    line
+    line
+    greet
+    """) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 24)
+    assert terminal.glyphs.count > 0
+    pane_height := terminal.editor.workspace.panes.nodes[0].rect.height
+    gap         := entry.text.storage.gap_start
+
+    on terminal.editor.execute(^terminal.scratch, Command.RenameSymbol) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 24)
+    assert terminal.editor.workspace.panes.nodes[0].rect.height == pane_height
+    assert terminal.glyphs.count == 0
+    assert terminal.rename_x == 4 && terminal.rename_y == 0
+    assert terminal.cells[80 + 6].rune == 'R'.as(u32)
+    assert terminal.cells[2 * 80 + 8].paper == SELECT
+    assert terminal.cells[23 * 80 + 8].paper != SELECT
+    terminal.editor.prompt_cancel()
+    on terminal.editor.workspace.split_pane(SplitAxis.Columns) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 14)
+    view := ^terminal.editor.workspace.active_view().interaction
+    view.selection.collapse(entry.text.line_start(10))
+    view.reveal = yes
+    on terminal.editor.execute(^terminal.scratch, Command.RenameSymbol) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 14)
+    assert terminal.rename_bounds.x > 0
+    -- At the bottom the input floats above its source, within the right pane.
+    assert terminal.cells[(terminal.rename_y - 4) * 80 + terminal.rename_bounds.x + 2].rune == 'R'.as(u32)
+    assert terminal.cells[terminal.rename_y * 80 + terminal.rename_x].rune == 'g'.as(u32)
+    caret := view.selection.active
+    for width in [1.as(usize), 7, 20, 80] {
+        for height in [1.as(usize), 2, 3, 5] {
+            terminal.paint(width^, height^)
+        }
+    }
+    assert view.selection.active == caret
+    assert entry.text.applied == 0 && entry.text.storage.gap_start == gap
 }

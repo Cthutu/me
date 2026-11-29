@@ -216,8 +216,10 @@ use a group letter and then a target letter in the same cells. Labels follow
 more matches report an error rather than an incomplete list. View changes,
 resizing or edits cancel stale labels. No source text or undo history changes.
 
-F2 or `:rename` opens a prefilled, selected Nerd identifier; typing replaces it
-and Enter requests a preview. Invalid names remain editable. `:rename new_name`
+F2 or `:rename` opens a small popup beside the source caret, with the Nerd
+identifier prefilled and selected; typing replaces it and Enter requests a
+preview. The popup moves above the caret near the bottom and stays within the
+focused pane. Invalid names remain editable. `:rename new_name`
 requests it directly. The installed LSP returns a bottom overlay with counts,
 affected files and before/after context. Exact semantic occurrences are
 highlighted across all visible affected panes. Enter/Y applies; N/Escape/Ctrl+G

@@ -591,3 +591,10 @@ a dedicated preview overlay and clear Apply/Cancel actions, and additionally
 requested highlights for all occurrences. Design §44 records the implementation:
 server-confirmed ranges are highlighted across visible panes when the plan is
 ready; spelling-only lookalikes are excluded. Enter applies, with Y/N retained.
+
+
+## Rename entry location (T26) — settled
+
+The user accepted a floating name field near the symbol where rename starts,
+with edge-aware positioning and the existing bottom overlay for reviewing the
+confirmed plan. Design §45 records the placement and resize behaviour.
