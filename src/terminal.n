@@ -685,6 +685,46 @@ impl Terminal {
             +"Esc/N Cancel · ↑↓/PgUp/PgDn scroll", GUTTER_INK, MENU_PAPER, inner)
     }
 
+    paint_lsp_issues :: fn (self: ^Self, current: Instant) {
+        on self.width == 0 || self.height == 0 => return
+        full := self.height / 2
+        on full < 4 => full = self.height
+        visible         := leader_slide_rows(full, elapsed(self.editor.lsp_issues_revealed, current).to_ms())
+        top             := self.height - visible
+        kept    : usize = 0
+
+        for glyph in self.glyphs {
+            on glyph.y < top => {
+                self.glyphs[kept] = glyph^
+                kept += 1
+            }
+        }
+        self.glyphs.resize_undefined_to(kept)
+        for y in [top .. self.height] {
+            for x in [0.as(usize) .. self.width] {
+                self.set(x, y, ' '.as(u32), INK, MENU_PAPER)
+            }
+        }
+        padding := on self.width >= 8 { yes => 2.as(usize) else => 0 }
+        inner   := self.width - padding * 2
+        rows    := message_rows(display_text(^self.scratch, self.editor.language.report(^self.scratch, ^self.editor.workspace)), inner)
+
+        defer rows.free()
+        page    := on full > 2 { yes => full - 2 else => 1.as(usize) }
+        maximum := on rows.count > page { yes => rows.count - page else => 0 }
+
+        self.editor.lsp_issues_maximum = maximum
+        self.editor.lsp_issues_page = page
+        on self.editor.lsp_issues_scroll > maximum => self.editor.lsp_issues_scroll = maximum
+        on full > 1 => self.text(padding, top, "LSP issues", MENU_KEY, MENU_PAPER, inner)
+        content_top := top + (on full > 1 { yes => 1.as(usize) else => 0 })
+        for row in [0.as(usize) .. page] {
+            index := self.editor.lsp_issues_scroll + row
+            on index < rows.count => self.text(padding, content_top + row, rows[index], INK, MENU_PAPER, inner)
+        }
+        on full > 2 => self.text(padding, top + full - 1, self.scratch.pr($"Esc close · ↑↓/PgUp/PgDn scroll · {self.editor.lsp_issues_scroll + 1}/{maximum + 1}"), MUTED, MENU_PAPER, inner)
+    }
+
     paint_leader :: fn (self: ^Self, current: Instant) {
         prefix          := self.editor.leader_prefix
         choices : usize = 0
@@ -1395,6 +1435,7 @@ impl Terminal {
         on editor.leader && editor.leader_shown => self.paint_leader(now())
         on editor.prompt_kind == 'R'.as(u32) => self.paint_rename_entry()
         on editor.renaming.previewing => self.paint_rename()
+        on editor.lsp_issues => self.paint_lsp_issues(now())
         -- Invalidate an old composite only when its text/colour/position changes.
         -- Otherwise std.term must leave its base cell clean for the overlay.
         for previous in self.previous_glyphs {
@@ -1684,9 +1725,9 @@ test "leader overlay is opaque and clipped without changing view geometry or mes
     assert view.rows == rows && view.top == top && view.selection.active == caret
     assert bytes_text(terminal.editor.message) == "Existing message"
     for glyph in terminal.glyphs {
-        assert glyph.y < 15
+        assert glyph.y < 14
     }
-    assert terminal.cells[16 * 80 + 2].rune == 'S'.as(u32)
+    assert terminal.cells[15 * 80 + 2].rune == 'S'.as(u32)
     terminal.editor.cancel_leader()
     terminal.paint(80, 24)
     assert view.rows == rows && bytes_text(terminal.editor.message) == "Existin"
@@ -2149,4 +2190,38 @@ test "LSP lifecycle stays visible in compact and wide status lines" {
             assert found
         }
     }
+}
+
+test "LSP issues overlay wraps failures and preserves pane geometry across resizes" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    terminal.editor.tell("Keep this message")
+    terminal.paint(40, 16)
+    view           := ^terminal.editor.workspace.active_view().interaction
+    original_rows  := view.rows
+    original_caret := view.selection.active
+
+    terminal.editor.language.failed = yes
+    own(^terminal.editor.language.error,
+        "Long LSP failure with a Unicode filename café 文 and details that should wrap across several rows\nSecond line\nThird line\nFourth line\nFifth line\nSixth line\nSeventh line")
+    terminal.editor.open_lsp_issues()
+    terminal.editor.lsp_issues_revealed = 0
+    terminal.paint(40, 16)
+    assert view.rows == original_rows && view.selection.active == original_caret
+    assert bytes_text(terminal.editor.message) == "Keep this message"
+    assert terminal.editor.lsp_issues_maximum > 0
+    assert terminal.cells[8 * 40 + 2].rune == 'L'.as(u32)
+    terminal.editor.lsp_issues_scroll = terminal.editor.lsp_issues_maximum
+    terminal.paint(80, 30)
+    assert terminal.editor.lsp_issues_scroll <= terminal.editor.lsp_issues_maximum
+    for size in [1.as(usize), 2, 4, 8, 24] {
+        terminal.paint(size^, size^)
+        assert terminal.cells.count == size^ * size^
+        for glyph in terminal.glyphs {
+            assert glyph.x < size^ && glyph.y < size^
+        }
+    }
+    terminal.paint(0, 0)
 }

@@ -183,11 +183,22 @@ def run(binary):
             expected.write_bytes(b'-- F12\n' + expected.read_bytes())
             subprocess.run(['nerd', 'format', str(expected)], check=True, capture_output=True)
             await_bytes(source, expected.read_bytes(), session)
+            panel_start = len(session.output)
+            session.send(' d', 0.4)
+            assert b'LSP issues' in session.output[panel_start:], bytes(session.output[-3000:])
+            session.send('iTHIS MUST NOT EDIT')
+            session.send(b'\x1b[6~\x1b[5~\x1b[B\x1b[A\x1b[F\x1b[H')
+            session.send(b'\x1b', 0.2)
+            session.command('diagnostics')
+            session.send(b'\x1b', 0.2)
+            session.send(b'\x13', 0.3)
+            await_bytes(source, expected.read_bytes(), session)
             session.quit()
+            assert source.read_bytes() == expected.read_bytes()
         result = subprocess.run([str(binary), '--internal-discover', str(folder)], capture_output=True, timeout=10)
         assert result.returncode == 0, result.stderr
         assert path.name.encode() in result.stdout and b'D\0' in result.stdout, result.stdout
-    print('Windows ConPTY: Unicode open/save, CRLF preservation, continuation, discovery, formatter, LSP status and F12 definition passed')
+    print('Windows ConPTY: Unicode open/save, CRLF preservation, continuation, discovery, formatter, LSP status, F12 definition and issues panel passed')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

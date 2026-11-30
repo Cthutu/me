@@ -927,3 +927,16 @@ installation follow; final revision and binary identity are recorded on the pane
 - All 221 native tests pass, including lifecycle rendering at 24/40/80 columns
   and F12 handling. Release ConPTY passes a real F12 jump plus LSP status,
   Unicode/CRLF saves, continuation, discovery and formatting.
+
+
+### T38 — Sliding LSP issues panel — done
+
+- Matt requested a scrolling issues panel sliding up like the Space menu.
+- Manual access through Space d or `:diagnostics`; live server state/failure
+  details and current diagnostics wrap inside an opaque bottom overlay.
+- Up/Down, PageUp/PageDown, Home/End scroll; Escape closes. Input is consumed,
+  existing pane geometry/message/caret retained, and tiny terminals stay bounded.
+- All 223 native tests and release Windows ConPTY passed. The terminal check
+  exercises opening, scrolling, blocked typing, closing/reopening and unchanged
+  saved contents after process exit. Reviewed formatting and diff checks passed.
+- No Nerd changes required. The PanelCraft space remains unavailable.

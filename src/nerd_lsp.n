@@ -1015,7 +1015,9 @@ impl NerdLsp {
                 entry.path.count > 0 => named = yes
         }
         on !named => return "Nerd LSP: no named Nerd buffers open"
-        on !self.current(workspace) => return "Nerd LSP: diagnostics pending"
+        on !self.ready => return "Nerd LSP: starting; diagnostics pending"
+        on !self.current(workspace) => return "Nerd LSP: synchronising; "
+            +"diagnostics pending"
         output : [..]u8
         defer output.free()
         append(^output, """

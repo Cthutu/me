@@ -12,17 +12,17 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed implementation rounds since adopting this policy: **3** (T30/T31, T33/T34, T35).
-- Latest full native run: T29, 231 tests passed at `b23ec90`.
-- Latest full terminal run: T25, all 79 then-existing scenarios passed at
-  `868efdb`. Later scenarios have focused coverage, not a full-suite claim.
-- This round: four focused native C-highlighting tests and one release terminal
-  scenario passed, covering tokenisation, continuation groups, incremental edits/
-  history, mode lifecycle, presentation, panes, save-as and brace matching.
-  The metadata test was rerun after adding explicit split-token edit coverage.
-  No full suite or duplicate build matrix was run.
-- Nerd's separate required compiler gate passed for ce8cf2af (79 passed, zero
-  failures, two platform skips); this does not count as a full ME test run.
+- Completed rounds since the latest full native run: **0** (T38).
+- Latest full native run: T38, **223 tests passed** on Windows. This broader run
+  covers the new modal input handling and overlay geometry.
+- Latest Windows terminal run: release ConPTY passed Unicode/CRLF saves,
+  continuation, discovery, formatting, real LSP/F12 navigation and the LSP panel.
+  The panel scenario verifies file integrity after process exit.
+- The previous full Linux terminal run was T25 (79 scenarios at `868efdb`);
+  later changes have focused or Windows coverage, not a new Linux-suite claim.
+- T38 initially failed an old Space-menu title-row expectation after adding its
+  new entry. The corrected geometry expectation and full rerun passed.
+- Formatter and diff review passed. No compiler changes were needed for T38.
 
 ## Windows port validation — 30 November 2026
 

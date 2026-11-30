@@ -4,6 +4,7 @@
 pub LeaderOperation :: enum {
     Group
     FilePicker
+    LspIssues
     SplitHorizontal
     SplitVertical
     SplitAutomatic
@@ -22,6 +23,7 @@ pub LeaderEntry :: plex {
 }
 
 pub LEADER_ENTRIES :: [
+    LeaderEntry { sequence : "d"  label : "LSP issues"          operation : LspIssues },
     LeaderEntry { sequence : " "  label : "Open file"           operation : FilePicker },
     LeaderEntry { sequence : "w"  label : "Windows"             operation : Group },
     LeaderEntry { sequence : "wh" label : "Side by side"        operation : SplitHorizontal },
