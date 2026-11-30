@@ -1,0 +1,393 @@
+on "windows" {
+
+    use os.windows
+    use std.text
+
+    pub S_IFMT  :: 0xf000
+    pub S_IFREG :: 0x8000
+    pub ENOENT  :: 2
+
+    pub last_error :: fn () -> i32 {
+        error := GetLastError()
+        return on error == 3 { yes => 2 else => error.as(i32) }
+    }
+
+    pub Stat :: plex {
+        dev         u64
+        ino         u64
+        size        i64
+        modify_sec  i64
+        modify_nsec i64
+        change_sec  i64
+        change_nsec i64
+        mode        u32
+        uid         u32
+        gid         u32
+    }
+    FileIdentity :: plex #c {
+        attributes u32
+        created    FILETIME
+        accessed   FILETIME
+        written    FILETIME
+        volume     u32
+        size_high  u32
+        size_low   u32
+        links      u32
+        index_high u32
+        index_low  u32
+    }
+    pub FindData :: plex #c {
+        attributes u32
+        created    FILETIME
+        accessed   FILETIME
+        written    FILETIME
+        size_high  u32
+        size_low   u32
+        reserved0  u32
+        reserved1  u32
+        name       [260]u16
+        alternate  [14]u16
+    }
+    pub ffi "kernel32" {
+        GetCurrentProcessId        () -> u32
+        GetCurrentDirectoryW       (size: u32, buffer: ^u16) -> u32
+        GetEnvironmentVariableW    (name: ^u16, buffer: ^u16, size: u32) -> u32
+        CreateDirectoryW           (path: ^u16, security: ^void) -> i32
+        RemoveDirectoryW           (path: ^u16) -> i32
+        GetFileInformationByHandle (file: HANDLE, info: ^FileIdentity) -> i32
+        GetFinalPathNameByHandleW  (file  : HANDLE,
+                                    path  : ^u16,
+                                    size  : u32,
+                                    flags : u32) -> u32
+        ReplaceFileW               (target      : ^u16,
+                                    replacement : ^u16,
+                                    backup      : ^u16,
+                                    flags       : u32,
+                                    exclude     : ^void,
+                                    reserved    : ^void) -> i32
+        MoveFileExW                (source      : ^u16,
+                                    destination : ^u16,
+                                    flags       : u32) -> i32
+        FindFirstFileW             (path: ^u16, data: ^FindData) -> HANDLE
+        FindNextFileW              (handle: HANDLE, data: ^FindData) -> i32
+        FindClose                  (handle: HANDLE) -> i32
+    }
+
+    pub wide :: fn (scratch: ^arena, text: string) -> ^u16 {
+        count := MultiByteToWideChar(65001, 8, text.data, text.count.as(i32), nil, 0)
+        bytes := scratch.alloc_array[u16](count.as(usize) + 1)
+
+        on count > 0 => {
+            _ := MultiByteToWideChar(65001,
+                                     8,
+                                     text.data,
+                                     text.count.as(i32),
+                                     bytes.data,
+                                     count)
+        }
+        bytes[count.as(usize)] = 0
+        return bytes.data
+    }
+
+    pub narrow :: fn (scratch: ^arena, text: ^u16, count: usize) -> string {
+        size  := WideCharToMultiByte(65001, 0, text, count.as(i32), nil, 0, nil, nil)
+        bytes := scratch.alloc_bytes(size.as(usize))
+
+        on size > 0 => {
+            _ := WideCharToMultiByte(65001,
+                                     0,
+                                     text,
+                                     count.as(i32),
+                                     bytes.data,
+                                     size,
+                                     nil,
+                                     nil)
+        }
+        return bytes.as(string)
+    }
+
+    pub normal_path :: fn (scratch: ^arena, path: string) -> string {
+        bytes := scratch.alloc_bytes(path.count)
+        for index, byte in path {
+            bytes[index] = on byte^ == '\\' {
+                yes   => '/'.as(u8)
+                else  => byte^
+            }
+        }
+        return bytes.as(string)
+    }
+
+    pub cwd :: fn (scratch: ^arena) -> string\string {
+        buffer := scratch.alloc_array[u16](32768)
+        count  := GetCurrentDirectoryW(32768, buffer.data)
+
+        on count == 0 ||
+            count >= 32768 => return "Cannot resolve startup folder"!
+        return normal_path(scratch,
+                           narrow(scratch, buffer.data, count.as(usize)))
+    }
+
+    pub environment :: fn (scratch: ^arena, name: string) -> string {
+        buffer := scratch.alloc_array[u16](32768)
+        count  := GetEnvironmentVariableW(wide(scratch, name), buffer.data, 32768)
+
+        on count == 0 &&
+            name == "HOME" => return environment(scratch, "USERPROFILE")
+        on count == 0 || count >= 32768 => return ""
+        return narrow(scratch, buffer.data, count.as(usize))
+    }
+
+    pub metadata :: fn (scratch: ^arena, path: string) -> ?Stat {
+        handle := CreateFileW(wide(scratch, path),
+                              0,
+                              7,
+                              nil,
+                              OPEN_EXISTING,
+                              0x02000000,
+                              nil)
+        on handle.as(usize) == INVALID_HANDLE_VALUE => return nil
+        defer _ := CloseHandle(handle)
+        info : FileIdentity
+        on GetFileInformationByHandle(handle, ^info) == 0 => return nil
+        return Stat {
+            dev        : info.volume.as(u64)
+            ino        : (info.index_high.as(u64) << 32) | info.index_low.as(u64)
+            size       : ((info.size_high.as(u64) << 32) | info.size_low.as(u64)).as(i64)
+            modify_sec : ((info.written.dwHighDateTime.as(u64) << 32) | info.written.dwLowDateTime.as(u64)).as(i64)
+            change_sec : ((info.created.dwHighDateTime.as(u64) << 32) | info.created.dwLowDateTime.as(u64)).as(i64)
+            mode       : on (info.attributes & 16) != 0 {
+                yes   => 0x4000.as(u32)
+                else  => 0x8000.as(u32)
+            }
+            uid        : info.attributes
+            ...
+        }
+    }
+
+    pub make_directory :: fn (scratch: ^arena, path: string) -> bool {
+        on CreateDirectoryW(wide(scratch, path), nil) != 0 => return yes
+        on metadata(scratch, path) => [info] return (info.mode & 0xf000) == 0x4000
+        return no
+    }
+
+    pub installed_nerd :: fn (scratch: ^arena) -> string\string {
+        path          := environment(scratch, "PATH")
+        start : usize = 0
+
+        for start <= path.count {
+            end := start
+            for end < path.count && path[end] != ';' {
+                end += 1
+            }
+            directory := on end == start {
+                yes   => "."
+                else  => path[start..end]
+            }
+            on directory.count >= 2 &&
+                directory[0] == '"' &&
+                directory[directory.count - 1] == '"' => directory = directory[1..directory.count - 1]
+            candidate := scratch.pr($"{directory}/nerd.exe")
+            on metadata(scratch, candidate) => [info] {
+                on (info.mode & 0xf000) == 0x8000 => return candidate
+            }
+            start = end + 1
+        }
+        return "Cannot find installed nerd.exe on PATH"!
+    }
+
+    pub atomic_write :: fn (scratch        : ^arena,
+                            path           : string,
+                            text           : string,
+                            allow_existing : bool,
+                            expected_text  : ?string = nil,
+                            expected_state : ?Stat = nil) -> void\string {
+        original := metadata(scratch, path)
+        target   := path
+
+        on original {
+            info => {
+                on !allow_existing => return "Target already exists; use :w!"!
+                on (info.mode & 0xf000) != 0x8000 => return "Target is not a "
+                    +"regular file"!
+                on expected_state => [approved] {
+                    on approved != info => return "Save target changed since "
+                        +"confirmation; retry after reviewing"!
+                }
+                source := CreateFileW(wide(scratch, path),
+                                      GENERIC_READ,
+                                      7,
+                                      nil,
+                                      OPEN_EXISTING,
+                                      0,
+                                      nil)
+                on source.as(usize) == INVALID_HANDLE_VALUE => return "Cannot "
+                    +"open save target"!
+                defer _ := CloseHandle(source)
+                buffer := scratch.alloc_array[u16](32768)
+                count  := GetFinalPathNameByHandleW(source, buffer.data, 32768, 0)
+
+                on count == 0 ||
+                    count >= 32768 => return "Cannot resolve save target"!
+                target = narrow(scratch, buffer.data, count.as(usize))
+            }
+
+            else => {
+                on expected_state != nil => return "Save target disappeared "
+                    +"since confirmation"!
+                on GetFileAttributesW(wide(scratch, path)) != 0xffffffff => return "Cannot save through an inaccessible target or dangling link"!
+                on GetLastError() != 2 &&
+                    GetLastError() != 3 => return "Cannot inspect save target"!
+            }
+        }
+        temporary          := ""
+        handle    : HANDLE = nil
+
+        for attempt in [0 .. 64] {
+            temporary = scratch.pr($"{target}.me-{GetCurrentProcessId()}-{attempt}.tmp")
+            handle    = CreateFileW(wide(scratch, temporary), GENERIC_WRITE, 0, nil, 1, FILE_ATTRIBUTE_NORMAL, nil)
+            on handle.as(usize) != INVALID_HANDLE_VALUE => break
+            on GetLastError() != 80 &&
+                GetLastError() != 183 => return "Cannot create save temporary"!
+        }
+        on handle.as(usize) == INVALID_HANDLE_VALUE => return "Cannot create a "
+            +"unique save temporary"!
+        defer {
+            on handle != nil => {
+                _ := CloseHandle(handle)
+            }
+        }
+        defer _ := DeleteFileW(wide(scratch, temporary))
+        offset : usize = 0
+        for offset < text.count {
+            written : u32
+
+            amount := (text.count - offset).as(u32)
+            on WriteFile(handle, (text.data + offset).as(^void), amount, ^written, nil) == 0 ||
+                written == 0 => return "Cannot write save temporary"!
+            offset += written.as(usize)
+        }
+        on FlushFileBuffers(handle) == 0 => return "Cannot flush save temporary"!
+        _ := CloseHandle(handle)
+
+        handle = nil
+        on metadata(scratch, path) != original ||
+            metadata(scratch, target) != original => return "Save target "
+            +"changed during write; retry after reviewing"!
+        on expected_text => [expected] {
+            use std.files
+            on read_text(path, output_arena = scratch) {
+                current => on current != expected => return "Save target "
+                    +"changed during write; retry after reviewing"!
+
+                _error! => return "Cannot re-read save target"!
+            }
+        }
+        on original != nil {
+            yes => {
+                on ReplaceFileW(wide(scratch, target), wide(scratch, temporary), nil, 0, nil, nil) == 0 => return "Cannot atomically replace save target"!
+            }
+
+            else => {
+                on MoveFileExW(wide(scratch, temporary), wide(scratch, target), 8) == 0 => return "Cannot publish new save target; it may already exist"!
+            }
+        }
+    }
+
+}
+
+on "windows" {
+
+    test "Windows saves preserve Unicode and bytes, reject stale confirmation and refuse overwrite" {
+        scratch : arena
+        defer scratch.done()
+        root := scratch.pr($"{environment(^scratch, "TEMP")}/me-save-test-{GetCurrentProcessId()}")
+        assert CreateDirectoryW(wide(^scratch, root), nil) != 0
+        defer _ := RemoveDirectoryW(wide(^scratch, root))
+        path := scratch.pr($"{root}/café 文.txt")
+        defer _ := DeleteFileW(wide(^scratch, path))
+        on atomic_write(^scratch, path, "first\r\n\0tail", no) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        original := metadata(^scratch, path)
+        assert original != nil
+        on atomic_write(^scratch, path, "wrong", no) {
+            _ok => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+        on atomic_write(^scratch, path, "second", yes, expected_text = "first\r\n\0tail", expected_state = original) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        on atomic_write(^scratch, path, "stale", yes, expected_text = nil, expected_state = original) {
+            _ok => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+        use std.files
+        on read_text(path, output_arena = ^scratch) {
+            value => {
+                assert value == "second"
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        on atomic_write(^scratch, root, "not a file", yes) {
+            _ok => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+    }
+
+    test "Windows path conversion preserves UTF-8 and normalises separators" {
+        scratch : arena
+        defer scratch.done()
+        text    := "café 文"
+        encoded := wide(^scratch, text)
+
+        assert narrow(^scratch, encoded, 6) == text
+        assert normal_path(^scratch, "C:\\users\\name\\file.n") == "C:/users/na"
+            +"me/file.n"
+
+        assert environment(^scratch, "HOME").count > 0
+        on cwd(^scratch) {
+            path => {
+                assert path.count > 2 && path[1] == ':'
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        on installed_nerd(^scratch) {
+            path => {
+                assert path.count > 8
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+    }
+
+}

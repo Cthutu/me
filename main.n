@@ -1,4 +1,16 @@
-use os.linux
+on "linux" {
+
+    use os.linux
+
+}
+
+on "windows" {
+
+    use os.windows
+    use src.windows_file_picker
+
+}
+
 use src.editor
 use src.native
 use src.terminal
@@ -7,6 +19,11 @@ use std.term
 use std.time
 
 main :: fn (args: []string) -> i32 {
+    on "windows" {
+        on args.count == 3 &&
+            args[1] == "--internal-discover" => return discovery_worker(args[2])
+    }
+
     reset           := no
     plain_files     := no
     continued_files := no
@@ -47,14 +64,25 @@ main :: fn (args: []string) -> i32 {
         return 2
     }
     reset = reset || plain_files
-    attributes : Termios
-    on sys_ioctl(STDIN_FILENO, TCGETS.as(u64), ^attributes) != 0 ||
-        sys_ioctl(STDOUT_FILENO, TCGETS.as(u64), ^attributes) != 0 => {
-        eprn("ME requires an interactive Linux terminal. Use --help for usage.")
-        return 2
+    on "linux" {
+        attributes : Termios
+        on sys_ioctl(STDIN_FILENO, TCGETS.as(u64), ^attributes) != 0 ||
+            sys_ioctl(STDOUT_FILENO, TCGETS.as(u64), ^attributes) != 0 => {
+            eprn("ME requires an interactive Linux terminal. Use --help for usage.")
+            return 2
+        }
     }
+
+    on "windows" {
+        mode : u32
+        on GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), ^mode) == 0 ||
+            GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), ^mode) == 0 => {
+            eprn("ME requires an interactive Windows console")
+            return 2
+        }
+    }
+
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     on terminal.editor.workspace.initialise(^terminal.scratch, reset) {

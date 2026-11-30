@@ -899,3 +899,16 @@ installation follow; final revision and binary identity are recorded on the pane
   checking, reviewed formatting, Python compilation and diff checks passed.
   No full-suite run this round (T32 cadence round three). Commit/push and
   installation evidence are recorded on the sole agreed-task panel.
+
+### T36 — Windows port — in progress
+
+- Matt requested native Windows support on `windows-support` on 30 November.
+- Separate Linux/Windows IO, locking, discovery and child-process code with
+  `on "linux"` / `on "windows"`; retain shared editing logic and `std.term`.
+- Windows uses UTF-16 system APIs, atomic replacements, nonblocking child pipes
+  and job ownership; add native IO checks and a ConPTY integration suite.
+- Prerequisite compiler fixes are isolated in Nerd's
+  `fix/for-body-declaration` worktree. Compiler integration/install requires
+  coordination with the agent using `~/nerd`; no changes to that checkout.
+- Validation and installation are still in progress. The configured PanelCraft
+  space returned “Space not found”; this document remains the task record.

@@ -134,3 +134,13 @@ or descriptor policy; this local worker is not a generic provider API. Shared PA
 and is also used by the LSP transport. Native/PTY checks exercise real formatting,
 failure isolation, overwrite timing, target races, missing executables and reaping.
 These are candidates for evaluation, not automatic standard-library changes.
+
+## Windows IO and asynchronous processes — local evaluation
+
+`windows_native.n` supplies Unicode path conversion, file identity, exclusive
+creation and flushed atomic replacement. `windows_directory.n` provides bounded
+native enumeration. `windows_process.n` owns nonblocking stdin/stdout pipes and
+job-controlled child lifetimes without a shell or external libraries. Discovery,
+formatter and LSP share that transport. These fill gaps needed by the Windows
+port; no automatic standard-library changes are proposed. Native tests and
+ConPTY integration are being used to evaluate the implementations.

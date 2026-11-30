@@ -1,0 +1,107 @@
+on "windows" {
+
+    use native
+    use os.windows
+    use std.text
+    use std.time
+    use windows_process
+
+    pub NerdFormatter :: plex {
+        process i32
+        started Instant
+        directory [..]u8
+        path [..]u8
+        child Child
+    }
+    {
+        pub cancel :: fn (self: ^Self) {
+            self.child.close()
+            self.process = 0
+            scratch : arena
+            defer scratch.done()
+            on self.path.count > 0 => {
+                _ := DeleteFileW(wide(^scratch, bytes_text(self.path)))
+            }
+            on self.directory.count > 0 => {
+                _ := RemoveDirectoryW(wide(^scratch, bytes_text(self.directory)))
+            }
+            self.path.clear()
+            self.directory.clear()
+        }
+
+        pub release :: fn (self: ^Self) {
+            self.cancel()
+            self.path.free()
+            self.directory.free()
+        }
+
+        pub start :: fn (self : ^Self,
+        scratch : ^arena,
+        text : string) -> void\string {
+            self.cancel()
+            executable := installed_nerd(scratch)?
+            root := environment(scratch, "TEMP")
+
+            on root.count == 0 => return "TEMP is unset; cannot format"!
+            created := no
+            for attempt in [0 .. 64] {
+                folder := scratch.pr($"{root}/me-format-{GetCurrentProcessId()}-{attempt}")
+                on CreateDirectoryW(wide(scratch, folder), nil) != 0 => {
+                    own(^self.directory, folder)
+                    created = yes
+                    break
+                }
+                on GetLastError() != 183 => return "Cannot create formatting "
+                    +"temporary"!
+            }
+            on !created => return "Cannot create a unique formatting temporary"!
+            defer on self.process == 0 => self.cancel()
+            own(^self.path,
+            scratch.pr($"{bytes_text(self.directory)}/source.n"))
+            atomic_write(scratch, bytes_text(self.path), text, no)?
+            self.child.start(scratch, executable, ["format", bytes_text(self.path)])?
+            self.process = 1
+            self.started = now()
+        }
+
+        pub poll :: fn (self: ^Self, scratch: ^arena) -> ?string\string {
+            on self.process == 0 => return nil
+            buffer : [8192]u8
+            -- Drain output so the formatter cannot block on its own diagnostics.
+            on self.child.read(buffer[..]) {
+                _count => {
+                }
+
+                _error! => {
+                }
+            }
+            on self.child.poll()? {
+                code => {
+                    defer self.cancel()
+                    on code != 0 => return "Nerd format failed; file not saved"!
+                    info := on metadata(scratch, bytes_text(self.path)) {
+                        value => value
+                        else => return "Nerd formatter removed its output"!
+                    }
+                    on info.size > 67108864 ||(info.mode & 0xf000) != 0x8000 => return "Invalid Nerd "
+                        +"formatter output"!
+                    text := read_file(scratch, bytes_text(self.path))?
+                    on text.utf8_validate() {
+                        _valid => return text
+                        _error! => return "Nerd formatter produced invalid "
+                            +"UTF-8"!
+                    }
+                }
+
+                else => {
+                    on elapsed(self.started, now()) >= from_ms(30000) => {
+                        self.cancel()
+                        return "Nerd format timed out; file not saved"!
+                    }
+                    return nil
+                }
+            }
+        }
+    }
+
+}

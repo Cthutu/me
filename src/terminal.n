@@ -8,11 +8,11 @@ use leader_menu
 use modes
 use native
 use nerd_lsp
-use os.linux
 use panes
 use picker
 use positions
 use rename
+use std.signal
 use std.term
 use std.text
 use std.time
@@ -62,8 +62,7 @@ pub Terminal :: plex {
     rename_bounds   PaneRect
     rename_x        usize
     rename_y        usize
-    signal_fd       i32
-    signal_mask     u64
+    watcher         ShutdownWatcher
     signals_active  bool
 }
 
@@ -146,28 +145,20 @@ impl Terminal {
         self.previous_glyphs.free()
         self.glyph_arena.done()
         self.previous_arena.done()
-        on self.signal_fd >= 0 => {
-            _ := sys_close(self.signal_fd)
-        }
         on self.signals_active => {
-            _ := syscall(SYS_RT_SIGPROCMASK,
-                         2,
-                         (^self.signal_mask).as(usize).as(u64),
-                         0,
-                         8,
-                         0,
-                         0)
+            _ := self.watcher.close()
         }
     }
 
     pub signals_start :: fn (self: ^Self) -> void\string {
-        self.signal_fd = -1
-        mask : u64 = (1 << 14) | 3
-        on syscall(SYS_RT_SIGPROCMASK, 0, (^mask).as(usize).as(u64), (^self.signal_mask).as(usize).as(u64), 8, 0, 0).as(i64) < 0 => return "Cannot arrange safe termination signals"!
-        self.signals_active = yes
-        fd := syscall(SYS_SIGNALFD4, (-1).as(u64), (^mask).as(usize).as(u64), 8, (0x800 | 0x80000), 0, 0).as(i32)
-        on fd < 0 => return "Cannot open termination signal descriptor"!
-        self.signal_fd = fd
+        on watch_shutdown() {
+            watcher => {
+                self.watcher = watcher
+                self.signals_active = yes
+            }
+
+            _error! => return "Cannot arrange safe termination notifications"!
+        }
     }
 
     pub simulate :: fn (self: ^Self) {
@@ -188,14 +179,19 @@ impl Terminal {
             }
             on output.count > 0 => term_print(bytes_text(output))
         }
-        signal : [128]u8
-        on self.signal_fd >= 0 &&
-            sys_read(self.signal_fd, ^signal, 128) == 128 => {
-            on self.editor.quit_safely(^self.scratch) {
-                _success => {
+        on self.signals_active => {
+            on self.watcher.requested() {
+                requested => on requested => {
+                    on self.editor.quit_safely(^self.scratch) {
+                        _success => {
+                        }
+
+                        error! => self.editor.tell(error)
+                    }
                 }
 
-                error! => self.editor.tell(error)
+                _error! => self.editor.tell("Cannot read termination "
+                    +"notification")
             }
         }
         self.editor.poll_format(^self.scratch)
@@ -1470,7 +1466,6 @@ pub presentation_hook :: fn (presentation: TermPresent) {
 
 test "buffer preview follows selection without touching views or history" {
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()
@@ -1525,7 +1520,6 @@ test "buffer preview follows selection without touching views or history" {
 
 test "buffer popup is opaque, selected and safe across Unicode and tiny resizes" {
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()
@@ -1568,7 +1562,6 @@ test "buffer popup is opaque, selected and safe across Unicode and tiny resizes"
 
 test "mode presentation uses contrasting green/red cursors and UTF-8 status badges, including narrow layouts" {
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()
@@ -1645,7 +1638,6 @@ test "mode presentation uses contrasting green/red cursors and UTF-8 status badg
 
 test "leader overlay is opaque and clipped without changing view geometry or messages" {
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()
@@ -1699,7 +1691,6 @@ test "leader overlay is opaque and clipped without changing view geometry or mes
 
 test "pane rendering offsets Unicode glyphs, shows only the active caret and survives tiny resizes" {
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()
@@ -1781,7 +1772,6 @@ test "pane rendering offsets Unicode glyphs, shows only the active caret and sur
 
 test "Markdown panes share revision analysis while retaining caret and narrow status presentation" {
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()
@@ -1898,7 +1888,6 @@ test {
 
 test "find labels mask complete glyphs, dim source and cancel on resize without edits" {
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()
@@ -1951,7 +1940,6 @@ test "find labels mask complete glyphs, dim source and cancel on resize without 
 
 test "rename overlay highlights only semantic ranges in every pane without moving views" {
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()
@@ -2028,7 +2016,6 @@ test "rename overlay highlights only semantic ranges in every pane without movin
 
 test "rename entry follows the caret without changing pane geometry and fits near edges" {
     terminal : Terminal
-    terminal.signal_fd = -1
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()

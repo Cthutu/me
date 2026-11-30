@@ -6,7 +6,13 @@ use modes
 use native
 use navigation
 use nerd_lsp
-use os.linux
+
+on "linux" {
+
+    use os.linux
+
+}
+
 use positions
 use std.text
 use view

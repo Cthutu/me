@@ -1,5 +1,18 @@
 use native
-use os.linux
+
+on "linux" {
+
+    use os.linux
+
+}
+
+on "windows" {
+
+    use windows_directory
+
+}
+
+use std.files
 use std.text
 
 -- Linux ABI flags and linux_dirent64 layout absent from the high-level API.
@@ -60,6 +73,9 @@ path_root :: fn (path: string) -> usize {
     root : usize = 0
     for index, byte in path {
         on byte^ == '/' => root = index + 1
+        on "windows" {
+            on byte^ == '\\' => root = index + 1
+        }
     }
     return root
 }
@@ -211,88 +227,136 @@ impl PromptCompletion {
         base := on folder.count > 0 { yes => folder else => "." }
 
         expanded := expand_home_path(^self.storage, prefix)?
-        directory := on expanded.count > 0 && expanded[0] == '/' {
+        directory := on is_absolute(expanded) {
             yes   => expanded
             else  => self.storage.pr($"{base}/{expanded}")
         }
-        zero := self.storage.pr($"{directory}\0")
-        fd   := sys_open(zero.data.as(^i8), O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)
+        on "linux" {
+            zero := self.storage.pr($"{directory}\0")
+            fd   := sys_open(zero.data.as(^i8), O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)
 
-        on fd < 0 => return "Cannot read completion directory"!
-        defer {
-            _ := sys_close(fd)
+            on fd < 0 => return "Cannot read completion directory"!
+            defer {
+                _ := sys_close(fd)
+            }
+            -- A bare home component completes like a directory name: add the
+            -- slash first, even if its directory contains only hidden files.
+            on path == "~" => {
+                self.items.push("~/")
+                completed = yes
+                return
+            }
+            buffer  : [32768]u8
+            visited : usize     = 0
+
+            for {
+                count := syscall(SYS_GETDENTS64,
+                                 fd.as(u64),
+                                 buffer[..].data.as(usize).as(u64),
+                                 buffer.count.as(u64),
+                                 0,
+                                 0,
+                                 0)
+                on count < 0 => {
+                    on last_error() == EINTR => again
+                    return "Cannot enumerate completion directory"!
+                }
+                on count == 0 => break
+                offset : usize = 0
+                for offset < count.as(usize) {
+                    on count.as(usize) - offset < 20 => return "Invalid "
+                        +"directory "
+                        +"entry"!
+                    -- d_reclen is a little-endian u16 at 16, d_type at 18,
+                    -- followed by a NUL-terminated byte name at 19 (Linux x86-64).
+                    length := buffer[offset + 16].as(usize) | (buffer[offset + 17].as(usize) << 8)
+                    on length < 20 ||
+                        length > count.as(usize) - offset => return "Invalid "
+                        +"directory entry"!
+                    end := offset + 19
+                    for end < offset + length && buffer[end] != 0 {
+                        end += 1
+                    }
+                    on end == offset + length => return "Invalid directory name"!
+                    name := buffer[offset + 19..end].as(string)
+                    kind := buffer[offset + 18]
+
+                    offset  += length
+                    visited += 1
+                    on visited > 65536 => return "Directory too large for "
+                        +"synchronous completion; type the path directly"!
+                    on name.count == 0 || name == "." || name == ".." => again
+                    is_directory := kind == DT_DIRECTORY
+                    on kind != DT_DIRECTORY &&
+                        kind != DT_REGULAR => {
+                        on kind != DT_UNKNOWN && kind != DT_SYMLINK => again
+                        on metadata(^self.storage, self.storage.pr($"{directory}/{name}")) {
+                            info => {
+                                mode := info.mode & 0xf000
+                                on mode != 0x4000 && mode != 0x8000 => again
+                                is_directory = mode == 0x4000
+                            }
+
+                            else => again
+                        }
+                    }
+                    suffix := on is_directory {
+                        yes   => "/"
+                        else  => ""
+                    }
+                    literal := on prefix.count == 0 && name == "~" {
+                        yes   => "./"
+                        else  => ""
+                    }
+                    self.all_files.push(self.storage.pr($"{literal}{prefix}{name}{suffix}"))
+                }
+            }
         }
+
         -- A bare home component completes like a directory name: add the
         -- slash first, even if its directory contains only hidden files.
-        on path == "~" => {
-            self.items.push("~/")
-            completed = yes
-            return
-        }
-        buffer  : [32768]u8
-        visited : usize     = 0
 
-        for {
-            count := syscall(SYS_GETDENTS64,
-                             fd.as(u64),
-                             buffer[..].data.as(usize).as(u64),
-                             buffer.count.as(u64),
-                             0,
-                             0,
-                             0)
-            on count < 0 => {
-                on last_error() == EINTR => again
-                return "Cannot enumerate completion directory"!
+        -- d_reclen is a little-endian u16 at 16, d_type at 18,
+        -- followed by a NUL-terminated byte name at 19 (Linux x86-64).
+
+        -- A bare home component completes like a directory name: add the
+        -- slash first, even if its directory contains only hidden files.
+
+        -- d_reclen is a little-endian u16 at 16, d_type at 18,
+        -- followed by a NUL-terminated byte name at 19 (Linux x86-64).
+
+        on "windows" {
+            scan : DirectoryScan
+            defer scan.close()
+            scan.open(^self.storage, directory)?
+            on path == "~" => {
+                self.items.push("~/")
+                completed = yes
+                return
             }
-            on count == 0 => break
-            offset : usize = 0
-            for offset < count.as(usize) {
-                on count.as(usize) - offset < 20 => return "Invalid directory "
-                    +"entry"!
-                -- d_reclen is a little-endian u16 at 16, d_type at 18,
-                -- followed by a NUL-terminated byte name at 19 (Linux x86-64).
-                length := buffer[offset + 16].as(usize) | (buffer[offset + 17].as(usize) << 8)
-                on length < 20 ||
-                    length > count.as(usize) - offset => return "Invalid "
-                    +"directory entry"!
-                end := offset + 19
-                for end < offset + length && buffer[end] != 0 {
-                    end += 1
+            visited : usize = 0
+            for {
+                next := scan.next(^self.storage)?
+                on next == nil => break
+                name := on next {
+                    entry  => entry
+                    else   => ""
                 }
-                on end == offset + length => return "Invalid directory name"!
-                name := buffer[offset + 19..end].as(string)
-                kind := buffer[offset + 18]
 
-                offset  += length
                 visited += 1
                 on visited > 65536 => return "Directory too large for "
                     +"synchronous completion; type the path directly"!
-                on name.count == 0 || name == "." || name == ".." => again
-                is_directory := kind == DT_DIRECTORY
-                on kind != DT_DIRECTORY &&
-                    kind != DT_REGULAR => {
-                    on kind != DT_UNKNOWN && kind != DT_SYMLINK => again
-                    on metadata(^self.storage, self.storage.pr($"{directory}/{name}")) {
-                        info => {
-                            mode := info.mode & 0xf000
-                            on mode != 0x4000 && mode != 0x8000 => again
-                            is_directory = mode == 0x4000
-                        }
+                state := metadata(^self.storage,
+                                  self.storage.pr($"{directory}/{name}"))
+                on state == nil => again
+                info    := on state { entry => entry else => Stat { ... } }
+                suffix  := on (info.mode & 0xf000) == 0x4000 { yes => "/" else => "" }
+                literal := on prefix.count == 0 && name == "~" { yes => "./" else => "" }
 
-                        else => again
-                    }
-                }
-                suffix := on is_directory {
-                    yes   => "/"
-                    else  => ""
-                }
-                literal := on prefix.count == 0 && name == "~" {
-                    yes   => "./"
-                    else  => ""
-                }
                 self.all_files.push(self.storage.pr($"{literal}{prefix}{name}{suffix}"))
             }
         }
+
         self.cache_valid = yes
         completed = yes
         self.filter_leaf(leaf)?
@@ -302,63 +366,69 @@ impl PromptCompletion {
 
 test {
 
-    exercise_literal_tilde_completion :: fn () -> void\string {
-        scratch : arena
-        defer scratch.done()
-        folder := scratch.pr($"_tmp/tilde-completion-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
-        assert make_directory(^scratch, "_tmp")
-        assert make_directory(^scratch, folder)
-        directory := scratch.pr($"{folder}/~")
-        assert make_directory(^scratch, directory)
-        file := scratch.pr($"{directory}/inside")
-        atomic_write(^scratch, file, "literal", no)?
-        defer {
-            _ := syscall(SYS_UNLINK,
-                         file.c_string().as(usize).as(u64),
-                         0,
-                         0,
-                         0,
-                         0,
-                         0)
-            _ := syscall(SYS_RMDIR,
-                         directory.c_string().as(usize).as(u64),
-                         0,
-                         0,
-                         0,
-                         0,
-                         0)
-            _ := syscall(SYS_RMDIR,
-                         folder.c_string().as(usize).as(u64),
-                         0,
-                         0,
-                         0,
-                         0,
-                         0)
+    on "linux" {
+        exercise_literal_tilde_completion :: fn () -> void\string {
+            scratch : arena
+            defer scratch.done()
+            folder := scratch.pr($"_tmp/tilde-completion-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
+            assert make_directory(^scratch, "_tmp")
+            assert make_directory(^scratch, folder)
+            directory := scratch.pr($"{folder}/~")
+            assert make_directory(^scratch, directory)
+            file := scratch.pr($"{directory}/inside")
+            atomic_write(^scratch, file, "literal", no)?
+            defer {
+                _ := syscall(SYS_UNLINK,
+                             file.c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
+                _ := syscall(SYS_RMDIR,
+                             directory.c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
+                _ := syscall(SYS_RMDIR,
+                             folder.c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
+            }
+            state : PromptCompletion
+            defer state.release()
+            state.scan(folder, "")?
+            assert state.items.count == 1
+            assert state.items[0] == "./~/"
+            state.filter_files(folder, "")?
+            assert state.items.count == 1
+            assert state.items[0] == "./~/"
+            state.scan(folder, "./~/")?
+            assert state.items.count == 1
+            assert state.items[0] == "./~/inside"
         }
-        state : PromptCompletion
-        defer state.release()
-        state.scan(folder, "")?
-        assert state.items.count == 1
-        assert state.items[0] == "./~/"
-        state.filter_files(folder, "")?
-        assert state.items.count == 1
-        assert state.items[0] == "./~/"
-        state.scan(folder, "./~/")?
-        assert state.items.count == 1
-        assert state.items[0] == "./~/inside"
     }
 
 }
 
-test "completion escapes literal leading tilde entries without hiding them" {
-    on exercise_literal_tilde_completion() {
-        _success => {
-        }
+on "linux" {
 
-        error! => {
-            assert no, error
+    test "completion escapes literal leading tilde entries without hiding them" {
+        on exercise_literal_tilde_completion() {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
         }
     }
+
 }
 
 test "literal path command parsing and common prefixes preserve bytes and UTF-8 boundaries" {

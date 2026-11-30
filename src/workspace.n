@@ -9,10 +9,25 @@ use markdown
 use modes
 use native
 use nerd_syntax
-use os.linux
+
+on "linux" {
+
+    use os.linux
+
+}
+
 use panes
 use positions
 use std.text
+
+files :: use std.files
+
+on "windows" {
+
+    use os.windows
+
+}
+
 use syntax
 use view
 
@@ -209,7 +224,7 @@ pub Workspace :: plex {
     panes             PaneLayout
     folder            [..]u8
     session_path      [..]u8
-    lock_fd           i32
+    lock_fd           isize
     persistent        bool
     checkpoint_failed bool
 }
@@ -223,9 +238,15 @@ pub absolute_path :: fn (scratch : ^arena,
                          path    : string) -> string {
     -- Lexically collapsing ".." can select the wrong file when a preceding
     -- component is a symlink (or does not exist). Leave resolution to Linux.
-    return on path.count > 0 && path[0] == '/' {
+    resolved := on files.is_absolute(path) {
         yes   => path
         else  => scratch.pr($"{folder}/{path}")
+    }
+    on "windows" {
+        return normal_path(scratch, resolved)
+    }
+    on "linux" {
+        return resolved
     }
 }
 
@@ -248,7 +269,12 @@ impl Workspace {
         self.folder.free()
         self.session_path.free()
         on self.lock_fd >= 0 => {
-            _ := sys_close(self.lock_fd)
+            on "linux" {
+                _ := sys_close(self.lock_fd.as(i32))
+            }
+            on "windows" {
+                _ := CloseHandle(self.lock_fd.as(HANDLE))
+            }
         }
         self.lock_fd = -1
     }
@@ -476,30 +502,52 @@ impl Workspace {
             return "Cannot create private continuation folder"!
         }
         lock_path := scratch.pr($"{session}/lock")
-        fd        := sys_open(lock_path.c_string(), O_RDWR | O_CREAT, 0x180)
+        on "linux" {
+            fd := sys_open(lock_path.c_string(), O_RDWR | O_CREAT, 0x180)
+            on fd < 0 => return "Cannot open continuation lock"!
+            on syscall(SYS_FLOCK, fd.as(u64), 6, 0, 0, 0, 0).as(i64) < 0 => {
+                _ := sys_close(fd)
+                return "Another ME owns this folder's continuation; this session will not save snapshots"!
+            }
+            self.lock_fd = fd.as(isize)
+        }
 
-        on fd < 0 => {
-            self.checkpoint_failed = yes
-            return "Cannot open continuation lock"!
+        on "windows" {
+            handle := CreateFileW(wide(scratch, lock_path),
+                                  GENERIC_READ | GENERIC_WRITE,
+                                  0,
+                                  nil,
+                                  OPEN_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL,
+                                  nil)
+            on handle.as(usize) == INVALID_HANDLE_VALUE => return "Cannot "
+                +"acquire continuation lock; another ME may own this folder"!
+            self.lock_fd = handle.as(isize)
         }
-        on syscall(SYS_FLOCK, fd.as(u64), 6, 0, 0, 0, 0).as(i64) < 0 => {
-            _ := sys_close(fd)
-            return "Another ME owns this folder's continuation. This session "
-                +"starts fresh and will not read or write snapshots. Save files "
-                +"before :q, or use :q! to discard unsaved buffers."!
-        }
-        self.lock_fd = fd
+
         self.persistent = yes
         own(^self.session_path, scratch.pr($"{session}/snapshot"))
         on reset => {
-            removed := syscall(SYS_UNLINK, scratch.pr($"{bytes_text(self.session_path)}\0").data.as(usize).as(u64), 0, 0, 0, 0, 0).as(i64)
-            on removed < 0 &&
-                last_error() != ENOENT => {
-                self.persistent = no
-                self.checkpoint_failed = yes
-                return "Cannot erase the previous continuation snapshot"!
+            on "linux" {
+                removed := syscall(SYS_UNLINK, scratch.pr($"{bytes_text(self.session_path)}\0").data.as(usize).as(u64), 0, 0, 0, 0, 0).as(i64)
+                on removed < 0 &&
+                    last_error() != ENOENT => {
+                    self.persistent = no
+                    self.checkpoint_failed = yes
+                    return "Cannot erase the previous continuation snapshot"!
+                }
+            }
+
+            on "windows" {
+                on DeleteFileW(wide(scratch, bytes_text(self.session_path))) == 0 &&
+                    GetLastError() != 2 => {
+                    self.persistent = no
+                    self.checkpoint_failed = yes
+                    return "Cannot erase the previous continuation snapshot"!
+                }
             }
         }
+
         on !reset &&
             metadata(scratch, bytes_text(self.session_path)) != nil => {
             on self.restore(scratch) {
@@ -1051,73 +1099,75 @@ impl Workspace {
 
 test {
 
-    exercise_access_order :: fn () -> void\string {
-        scratch : arena
-        defer scratch.done()
-        state : Workspace
-        state.lock_fd = -1
-        defer state.release()
-        for path in ["/A", "/B", "/C"] {
-            state.add_empty()
-            own(^state.active_document().path, path^)
-            state.active_document().disk_exists = yes
-        }
-        assert state.focus_document(0)
-        assert state.focus_document(1)
-        assert state.access_order[0] == 1 && state.access_order[1] == 0 && state.access_order[2] == 2
-        assert make_directory(^scratch, "_tmp")
-        snapshot := scratch.pr($"_tmp/mru-test-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
-        own(^state.folder, "/mru-fixture")
-        own(^state.session_path, snapshot)
-        state.persistent = yes
-        state.checkpoint(^scratch)?
-        defer {
-            _ := syscall(SYS_UNLINK,
-                         snapshot.c_string().as(usize).as(u64),
-                         0,
-                         0,
-                         0,
-                         0,
-                         0)
-        }
-        restored : Workspace
-        restored.lock_fd = -1
-        defer restored.release()
-        own(^restored.folder, "/mru-fixture")
-        own(^restored.session_path, snapshot)
-        restored.restore(^scratch)?
-        assert restored.active_view().document_id == 1
-        assert restored.access_order[0] == 1 && restored.access_order[1] == 0 && restored.access_order[2] == 2
-        assert restored.focus_document(2)
-        restored.kill_document(2, no)?
-        assert bytes_text(restored.active_document().path) == "/B"
-        assert restored.access_order.count == 2 && restored.access_order[0] == 1
-        restored.kill_document(0, no)?
-        assert bytes_text(restored.active_document().path) == "/B" && restored.access_order[0] == 0
-
-        damaged : [..]u8
-        defer damaged.free()
-        own(^damaged, read_file(^scratch, snapshot)?)
-        ids := damaged.count - 8 - 16 - 3 * 8
-        for i in [0.as(usize) .. 8] {
-            damaged[ids + 8 + i] = damaged[ids + i]
-        }
-        checksum : Encoder
-        defer checksum.bytes.free()
-        checksum.number(fingerprint(damaged[..damaged.count - 8].as(string)))
-        damaged[damaged.count - 8..] = checksum.bytes[..]
-        atomic_write(^scratch, snapshot, bytes_text(damaged), yes)?
-        invalid : Workspace
-        invalid.lock_fd = -1
-        defer invalid.release()
-        own(^invalid.folder, "/mru-fixture")
-        own(^invalid.session_path, snapshot)
-        on invalid.restore(^scratch) {
-            _success => {
-                assert no, "Duplicate access IDs accepted"
+    on "linux" {
+        exercise_access_order :: fn () -> void\string {
+            scratch : arena
+            defer scratch.done()
+            state : Workspace
+            state.lock_fd = -1
+            defer state.release()
+            for path in ["/A", "/B", "/C"] {
+                state.add_empty()
+                own(^state.active_document().path, path^)
+                state.active_document().disk_exists = yes
             }
+            assert state.focus_document(0)
+            assert state.focus_document(1)
+            assert state.access_order[0] == 1 && state.access_order[1] == 0 && state.access_order[2] == 2
+            assert make_directory(^scratch, "_tmp")
+            snapshot := scratch.pr($"_tmp/mru-test-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
+            own(^state.folder, "/mru-fixture")
+            own(^state.session_path, snapshot)
+            state.persistent = yes
+            state.checkpoint(^scratch)?
+            defer {
+                _ := syscall(SYS_UNLINK,
+                             snapshot.c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
+            }
+            restored : Workspace
+            restored.lock_fd = -1
+            defer restored.release()
+            own(^restored.folder, "/mru-fixture")
+            own(^restored.session_path, snapshot)
+            restored.restore(^scratch)?
+            assert restored.active_view().document_id == 1
+            assert restored.access_order[0] == 1 && restored.access_order[1] == 0 && restored.access_order[2] == 2
+            assert restored.focus_document(2)
+            restored.kill_document(2, no)?
+            assert bytes_text(restored.active_document().path) == "/B"
+            assert restored.access_order.count == 2 && restored.access_order[0] == 1
+            restored.kill_document(0, no)?
+            assert bytes_text(restored.active_document().path) == "/B" && restored.access_order[0] == 0
 
-            _error! => {
+            damaged : [..]u8
+            defer damaged.free()
+            own(^damaged, read_file(^scratch, snapshot)?)
+            ids := damaged.count - 8 - 16 - 3 * 8
+            for i in [0.as(usize) .. 8] {
+                damaged[ids + 8 + i] = damaged[ids + i]
+            }
+            checksum : Encoder
+            defer checksum.bytes.free()
+            checksum.number(fingerprint(damaged[..damaged.count - 8].as(string)))
+            damaged[damaged.count - 8..] = checksum.bytes[..]
+            atomic_write(^scratch, snapshot, bytes_text(damaged), yes)?
+            invalid : Workspace
+            invalid.lock_fd = -1
+            defer invalid.release()
+            own(^invalid.folder, "/mru-fixture")
+            own(^invalid.session_path, snapshot)
+            on invalid.restore(^scratch) {
+                _success => {
+                    assert no, "Duplicate access IDs accepted"
+                }
+
+                _error! => {
+                }
             }
         }
     }
@@ -1167,79 +1217,89 @@ test {
         assert !workspace.active_document().modified()
     }
 
-    exercise_workspace :: fn () -> void\string {
-        scratch : arena
-        defer scratch.done()
-        folder := scratch.pr($"_tmp/workspace-test-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
-        assert make_directory(^scratch, "_tmp")
-        assert make_directory(^scratch, folder)
-        path                 := scratch.pr($"{folder}/snapshot")
-        original : Workspace
+    on "linux" {
+        exercise_workspace :: fn () -> void\string {
+            scratch : arena
+            defer scratch.done()
+            folder := scratch.pr($"_tmp/workspace-test-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
+            assert make_directory(^scratch, "_tmp")
+            assert make_directory(^scratch, folder)
+            path                 := scratch.pr($"{folder}/snapshot")
+            original : Workspace
 
-        original.lock_fd = -1
-        defer original.release()
-        own(^original.folder, "/test-folder")
-        own(^original.session_path, path)
-        original.persistent = yes
-        original.add_empty()
-        entry := original.active_document()
-        on entry.text.edit({ start: 0 end: 0 }, "recovered\r\ntext") {
-            _change => {
+            original.lock_fd = -1
+            defer original.release()
+            own(^original.folder, "/test-folder")
+            own(^original.session_path, path)
+            original.persistent = yes
+            original.add_empty()
+            entry := original.active_document()
+            on entry.text.edit({ start: 0 end: 0 }, "recovered\r\ntext") {
+                _change => {
+                }
+
+                _error! => return "edit"!
             }
+            original.active_view().interaction.place(^entry.text, 3, no)
+            -- A checkpoint may run before presentation has clamped a viewport after
+            -- deletion. Serialise a valid top line without discarding the document.
+            original.active_view().interaction.top = 10000
+            original.checkpoint(^scratch)?
+            recovered : Workspace
+            recovered.lock_fd = -1
+            defer recovered.release()
+            own(^recovered.folder, "/test-folder")
+            own(^recovered.session_path, path)
+            recovered.restore(^scratch)?
+            assert recovered.active_document().text.text() == "recovered\r\ntext"
+            assert recovered.active_view().interaction.selection.active == 3
+            assert recovered.active_view().interaction.top == 1
+            assert recovered.active_view().interaction.state == Interaction.Normal
+            assert recovered.active_document().text.history.count == 1
+            on recovered.active_document().text.edit({ start: 0 end: 0 }, "late"
+    +"r ") {
+                _change => {
+                }
 
-            _error! => return "edit"!
-        }
-        original.active_view().interaction.place(^entry.text, 3, no)
-        -- A checkpoint may run before presentation has clamped a viewport after
-        -- deletion. Serialise a valid top line without discarding the document.
-        original.active_view().interaction.top = 10000
-        original.checkpoint(^scratch)?
-        recovered : Workspace
-        recovered.lock_fd = -1
-        defer recovered.release()
-        own(^recovered.folder, "/test-folder")
-        own(^recovered.session_path, path)
-        recovered.restore(^scratch)?
-        assert recovered.active_document().text.text() == "recovered\r\ntext"
-        assert recovered.active_view().interaction.selection.active == 3
-        assert recovered.active_view().interaction.top == 1
-        assert recovered.active_view().interaction.state == Interaction.Normal
-        assert recovered.active_document().text.history.count == 1
-        on recovered.active_document().text.edit({ start: 0 end: 0 }, "later ") {
-            _change => {
+                _error! => return "edit"!
             }
-
-            _error! => return "edit"!
-        }
-        recovered.add_empty()
-        on recovered.active_document().text.edit({ start: 0 end: 0 }, "new "
+            recovered.add_empty()
+            on recovered.active_document().text.edit({ start: 0 end: 0 }, "new "
     +"never "
     +"saved") {
-            _change => {
-            }
+                _change => {
+                }
 
-            _error! => return "edit"!
+                _error! => return "edit"!
+            }
+            recovered.abandon()?
+            assert recovered.documents.count == 1 && recovered.views.count == 1
+            assert recovered.active_document().text.text() == ""
+            assert recovered.active_document().text.history.count == 0
+            assert !recovered.active_document().modified()
+            _ := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+            _ := syscall(SYS_RMDIR, folder.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
         }
-        recovered.abandon()?
-        assert recovered.documents.count == 1 && recovered.views.count == 1
-        assert recovered.active_document().text.text() == ""
-        assert recovered.active_document().text.history.count == 0
-        assert !recovered.active_document().modified()
-        _ := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
-        _ := syscall(SYS_RMDIR, folder.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
     }
+
+    -- A checkpoint may run before presentation has clamped a viewport after
+    -- deletion. Serialise a valid top line without discarding the document.
 
 }
 
-test "MRU access order survives continuation and closing focuses the previous buffer" {
-    on exercise_access_order() {
-        _success => {
-        }
+on "linux" {
 
-        error! => {
-            assert no, error
+    test "MRU access order survives continuation and closing focuses the previous buffer" {
+        on exercise_access_order() {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
         }
     }
+
 }
 
 test "kill refuses unsaved work, removes all shared views and preserves surviving order and focus" {
@@ -1253,15 +1313,19 @@ test "kill refuses unsaved work, removes all shared views and preserves survivin
     }
 }
 
-test "continuation retains history but q! removes recovered and new unsaved buffers" {
-    on exercise_workspace() {
-        _success => {
-        }
+on "linux" {
 
-        error! => {
-            assert no, error
+    test "continuation retains history but q! removes recovered and new unsaved buffers" {
+        on exercise_workspace() {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
         }
     }
+
 }
 
 test "absolute path composition preserves kernel dot-segment and symlink semantics" {
@@ -1273,120 +1337,131 @@ test "absolute path composition preserves kernel dot-segment and symlink semanti
 
 test {
 
-    exercise_panes :: fn () -> void\string {
-        scratch : arena
-        defer scratch.done()
-        state : Workspace
-        state.lock_fd = -1
-        defer state.release()
-        state.add_empty()
-        on state.active_document().text.load("alpha\nbeta") {
-            _success => {
-            }
+    on "linux" {
+        exercise_panes :: fn () -> void\string {
+            scratch : arena
+            defer scratch.done()
+            state : Workspace
+            state.lock_fd = -1
+            defer state.release()
+            state.add_empty()
+            on state.active_document().text.load("alpha\nbeta") {
+                _success => {
+                }
 
-            _error! => return "Fixture load failed"!
-        }
-        state.active_view().interaction.selection.collapse(2)
-        state.split_pane(SplitAxis.Columns)?
-        right := state.surface.view_id
-        assert right != 0 && state.active_view().document_id == 0
-        state.active_view().interaction.selection.collapse(7)
-        state.active_view().interaction.horizontal = 1
-        state.focus_pane(Direction.Left)
-        assert state.surface.view_id == 0 && state.active_view().interaction.selection.active == 2
-        state.focus_pane(Direction.Right)
-        assert state.surface.view_id == right && state.active_view().interaction.selection.active == 7
-        assert make_directory(^scratch, "_tmp")
-        path := scratch.pr($"_tmp/pane-test-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
-        own(^state.folder, "/pane-fixture")
-        own(^state.session_path, path)
-        state.persistent = yes
-        defer {
-            _ := syscall(SYS_UNLINK,
-                         path.c_string().as(usize).as(u64),
-                         0,
-                         0,
-                         0,
-                         0,
-                         0)
-        }
-        state.checkpoint(^scratch)?
-        restored : Workspace
-        restored.lock_fd = -1
-        defer restored.release()
-        own(^restored.folder, "/pane-fixture")
-        own(^restored.session_path, path)
-        restored.restore(^scratch)?
-        assert restored.panes.nodes.count == 3 && restored.panes.nodes[0].vertical
-        assert restored.surface.view_id == right && restored.active_view().interaction.selection.active == 7
-        assert restored.active_view().interaction.horizontal == 1 && restored.active_view().previous_caret_line == 1
-        -- A valid checksum must not allow two panes to mount the same view.
-        damaged : [..]u8
-        defer damaged.free()
-        own(^damaged, read_file(^scratch, path)?)
-        for byte in [0.as(usize) .. 8] {
-            damaged[damaged.count - 16 + byte] = damaged[damaged.count - 32 + byte]
-        }
-        checksum : Encoder
-        defer checksum.bytes.free()
-        checksum.number(fingerprint(damaged[..damaged.count - 8].as(string)))
-        damaged[damaged.count - 8..] = checksum.bytes[..]
-        atomic_write(^scratch, path, bytes_text(damaged), yes)?
-        invalid : Workspace
-        invalid.lock_fd = -1
-        defer invalid.release()
-        own(^invalid.folder, "/pane-fixture")
-        own(^invalid.session_path, path)
-        on invalid.restore(^scratch) {
-            _success => {
-                assert no, "Duplicate pane view accepted"
+                _error! => return "Fixture load failed"!
             }
+            state.active_view().interaction.selection.collapse(2)
+            state.split_pane(SplitAxis.Columns)?
+            right := state.surface.view_id
+            assert right != 0 && state.active_view().document_id == 0
+            state.active_view().interaction.selection.collapse(7)
+            state.active_view().interaction.horizontal = 1
+            state.focus_pane(Direction.Left)
+            assert state.surface.view_id == 0 && state.active_view().interaction.selection.active == 2
+            state.focus_pane(Direction.Right)
+            assert state.surface.view_id == right && state.active_view().interaction.selection.active == 7
+            assert make_directory(^scratch, "_tmp")
+            path := scratch.pr($"_tmp/pane-test-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
+            own(^state.folder, "/pane-fixture")
+            own(^state.session_path, path)
+            state.persistent = yes
+            defer {
+                _ := syscall(SYS_UNLINK,
+                             path.c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
+            }
+            state.checkpoint(^scratch)?
+            restored : Workspace
+            restored.lock_fd = -1
+            defer restored.release()
+            own(^restored.folder, "/pane-fixture")
+            own(^restored.session_path, path)
+            restored.restore(^scratch)?
+            assert restored.panes.nodes.count == 3 && restored.panes.nodes[0].vertical
+            assert restored.surface.view_id == right && restored.active_view().interaction.selection.active == 7
+            assert restored.active_view().interaction.horizontal == 1 && restored.active_view().previous_caret_line == 1
+            -- A valid checksum must not allow two panes to mount the same view.
+            damaged : [..]u8
+            defer damaged.free()
+            own(^damaged, read_file(^scratch, path)?)
+            for byte in [0.as(usize) .. 8] {
+                damaged[damaged.count - 16 + byte] = damaged[damaged.count - 32 + byte]
+            }
+            checksum : Encoder
+            defer checksum.bytes.free()
+            checksum.number(fingerprint(damaged[..damaged.count - 8].as(string)))
+            damaged[damaged.count - 8..] = checksum.bytes[..]
+            atomic_write(^scratch, path, bytes_text(damaged), yes)?
+            invalid : Workspace
+            invalid.lock_fd = -1
+            defer invalid.release()
+            own(^invalid.folder, "/pane-fixture")
+            own(^invalid.session_path, path)
+            on invalid.restore(^scratch) {
+                _success => {
+                    assert no, "Duplicate pane view accepted"
+                }
 
-            _error! => {
+                _error! => {
+                }
             }
-        }
-        restored.close_pane()
-        assert restored.documents.count == 1 && restored.active_document().modified()
-        assert restored.active_view().interaction.selection.active == 2
-        restored.split_pane(SplitAxis.Rows)?
-        restored.add_empty()
-        -- Buffer replacement affects only the mounted pane. Killing a shared
-        -- buffer rebinds all its panes without collapsing the layout.
-        assert restored.documents.count == 2
-        restored.focus_pane(Direction.Up)
-        restored.split_pane(SplitAxis.Columns)?
-        restored.kill_document(0, yes)?
-        assert restored.documents.count == 1
-        mounted : usize = 0
-        for node in restored.panes.nodes {
-            on node.used &&
-                !node.split => {
-                assert node.view_id < restored.views.count
-                assert restored.views[node.view_id].document_id == 0
-                mounted += 1
-                for other in restored.panes.nodes {
-                    on other.used &&
-                        !other.split &&
-                        other != node => {
-                        assert other.view_id != node.view_id
+            restored.close_pane()
+            assert restored.documents.count == 1 && restored.active_document().modified()
+            assert restored.active_view().interaction.selection.active == 2
+            restored.split_pane(SplitAxis.Rows)?
+            restored.add_empty()
+            -- Buffer replacement affects only the mounted pane. Killing a shared
+            -- buffer rebinds all its panes without collapsing the layout.
+            assert restored.documents.count == 2
+            restored.focus_pane(Direction.Up)
+            restored.split_pane(SplitAxis.Columns)?
+            restored.kill_document(0, yes)?
+            assert restored.documents.count == 1
+            mounted : usize = 0
+            for node in restored.panes.nodes {
+                on node.used &&
+                    !node.split => {
+                    assert node.view_id < restored.views.count
+                    assert restored.views[node.view_id].document_id == 0
+                    mounted += 1
+                    for other in restored.panes.nodes {
+                        on other.used &&
+                            !other.split &&
+                            other != node => {
+                            assert other.view_id != node.view_id
+                        }
                     }
                 }
             }
+            assert mounted == 3
         }
-        assert mounted == 3
     }
+
+    -- A valid checksum must not allow two panes to mount the same view.
+
+    -- Buffer replacement affects only the mounted pane. Killing a shared
+    -- buffer rebinds all its panes without collapsing the layout.
 
 }
 
-test "panes retain independent views and continuation, close without killing and rebind killed buffers" {
-    on exercise_panes() {
-        _success => {
-        }
+on "linux" {
 
-        error! => {
-            assert no, error
+    test "panes retain independent views and continuation, close without killing and rebind killed buffers" {
+        on exercise_panes() {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
         }
     }
+
 }
 
 test {
@@ -1665,55 +1740,61 @@ test "optional Nerd metadata converges and matches full lexing through edits and
 
 test {
 
-    exercise_nerd_save :: fn () -> void\string {
-        scratch : arena
-        defer scratch.done()
-        pid  := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
-        path := scratch.pr($"/tmp/me-format-save-{pid}.n")
+    on "linux" {
+        exercise_nerd_save :: fn () -> void\string {
+            scratch : arena
+            defer scratch.done()
+            pid  := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
+            path := scratch.pr($"/tmp/me-format-save-{pid}.n")
 
-        defer _ := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
-        original := "value:=42"
-        atomic_write(^scratch, path, original, no)?
-        workspace : Workspace
-        workspace.lock_fd = -1
-        defer workspace.release()
-        own(^workspace.folder, "/tmp")
-        workspace.open_file(^scratch, path)?
-        workspace.views[0].interaction.selection.collapse(7)
-        copy := workspace.views[0]
-        copy.interaction.selection.collapse(8)
-        workspace.views.push(copy)
-        workspace.save(^scratch, 0, "", no, no)?
-        expected :=
-            """
-            value := 42
-            """
-        entry := ^workspace.documents[0]
-        assert read_file(^scratch, path)? == expected
-        assert entry.text.text() == expected && !entry.modified()
-        assert entry.text.history.count == 1
-        assert workspace.views[0].interaction.selection.active == 9
-        assert workspace.views[1].interaction.selection.active == 10
-        workspace.save(^scratch, 0, "", no, no)?
-        assert entry.text.history.count == 1
-        _ := entry.text.undo_edit()
-        assert entry.text.text() == original && entry.modified()
-        assert read_file(^scratch, path)? == expected
-        _ := entry.text.redo_edit()
-        assert !entry.modified()
+            defer _ := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+            original := "value:=42"
+            atomic_write(^scratch, path, original, no)?
+            workspace : Workspace
+            workspace.lock_fd = -1
+            defer workspace.release()
+            own(^workspace.folder, "/tmp")
+            workspace.open_file(^scratch, path)?
+            workspace.views[0].interaction.selection.collapse(7)
+            copy := workspace.views[0]
+            copy.interaction.selection.collapse(8)
+            workspace.views.push(copy)
+            workspace.save(^scratch, 0, "", no, no)?
+            expected :=
+                """
+                value := 42
+                """
+            entry := ^workspace.documents[0]
+            assert read_file(^scratch, path)? == expected
+            assert entry.text.text() == expected && !entry.modified()
+            assert entry.text.history.count == 1
+            assert workspace.views[0].interaction.selection.active == 9
+            assert workspace.views[1].interaction.selection.active == 10
+            workspace.save(^scratch, 0, "", no, no)?
+            assert entry.text.history.count == 1
+            _ := entry.text.undo_edit()
+            assert entry.text.text() == original && entry.modified()
+            assert read_file(^scratch, path)? == expected
+            _ := entry.text.redo_edit()
+            assert !entry.modified()
+        }
     }
 
 }
 
-test "Nerd saves format clean buffers, preserve shared positions and keep one undo unit" {
-    on exercise_nerd_save() {
-        _success => {
-        }
+on "linux" {
 
-        error! => {
-            assert no, error
+    test "Nerd saves format clean buffers, preserve shared positions and keep one undo unit" {
+        on exercise_nerd_save() {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
         }
     }
+
 }
 
 test {
@@ -1744,109 +1825,123 @@ test {
         assert doc.redo_edit() == nil
     }
 
-    exercise_format_history :: fn () -> void\string {
-        scratch : arena
-        defer scratch.done()
-        pid      := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
-        path     := scratch.pr($"/tmp/me-format-history-{pid}.n")
-        snapshot := scratch.pr($"/tmp/me-format-history-{pid}.snapshot")
+    on "linux" {
+        exercise_format_history :: fn () -> void\string {
+            scratch : arena
+            defer scratch.done()
+            pid      := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
+            path     := scratch.pr($"/tmp/me-format-history-{pid}.n")
+            snapshot := scratch.pr($"/tmp/me-format-history-{pid}.snapshot")
 
-        defer _ := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
-        defer _ := syscall(SYS_UNLINK, snapshot.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
-        states := [
-            "value:=1",
-            "-- café\r\nvalue:=1",
-            "-- café\r\nvalue:=22",
-            """
-                -- café
-                value := 22
-                """,
-            "-- café\nvalue := 22\nother:=4",
-            """
-                -- café
-                value := 22
-                other := 4
-                """,
-            """
-                -- café
-                value := 7
-                other := 4
-                """,
-        ]
-        atomic_write(^scratch, path, states[0], no)?
-        workspace : Workspace
-        workspace.lock_fd = -1
-        defer workspace.release()
-        own(^workspace.folder, "/tmp")
-        own(^workspace.session_path, snapshot)
-        workspace.persistent = yes
-        workspace.open_file(^scratch, path)?
-        entry := workspace.active_document()
-        doc   := ^entry.text
+            defer _ := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+            defer _ := syscall(SYS_UNLINK, snapshot.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+            states := [
+                "value:=1",
+                "-- café\r\nvalue:=1",
+                "-- café\r\nvalue:=22",
+                """
+                    -- café
+                    value := 22
+                    """,
+                "-- café\nvalue := 22\nother:=4",
+                """
+                    -- café
+                    value := 22
+                    other := 4
+                    """,
+                """
+                    -- café
+                    value := 7
+                    other := 4
+                    """,
+            ]
+            atomic_write(^scratch, path, states[0], no)?
+            workspace : Workspace
+            workspace.lock_fd = -1
+            defer workspace.release()
+            own(^workspace.folder, "/tmp")
+            own(^workspace.session_path, snapshot)
+            workspace.persistent = yes
+            workspace.open_file(^scratch, path)?
+            entry := workspace.active_document()
+            doc   := ^entry.text
 
-        format_history_edit(doc, { start: 0 end: 0 }, "-- café\r\n")?
-        assert doc.text() == states[1]
-        format_history_edit(doc, { start: doc.text().count - 1 end: doc.text().count }, "22")?
-        assert doc.text() == states[2]
-        workspace.save(^scratch, 0, "", no, no)?
-        assert doc.text() == states[3] && doc.applied == 3
-        format_history_edit(doc, { start: doc.text().count end: doc.text().count }, "other:=4")?
-        assert doc.text() == states[4]
-        workspace.save(^scratch, 0, "", no, no)?
-        assert doc.text() == states[5] && doc.applied == 5
-        number := doc.line_start(1) + 9
-        format_history_edit(doc, { start: number end: number + 2 }, "7")?
-        assert doc.text() == states[6] && doc.applied == 6
-        assert_format_history(doc, states[..])
-        -- Recover every applied position, including an entirely undone stack.
-        -- The codec must retain and validate the redo suffix as well as undo.
-        for {
-            applied := doc.applied
-            workspace.checkpoint(^scratch)?
-            restored : Workspace
-            restored.lock_fd = -1
-            defer restored.release()
-            own(^restored.folder, "/tmp")
-            own(^restored.session_path, snapshot)
-            restored.restore(^scratch)?
-            recovered := restored.active_document()
-            assert recovered.text.applied == applied
-            assert recovered.text.text() == states[applied]
-            assert bytes_text(recovered.disk) == states[5]
-            assert recovered.modified() == (applied != 5)
-            assert_format_history(^recovered.text, states[..])
-            assert read_file(^scratch, path)? == states[5]
-            on applied == 0 => break
+            format_history_edit(doc, { start: 0 end: 0 }, "-- café\r\n")?
+            assert doc.text() == states[1]
+            format_history_edit(doc, { start: doc.text().count - 1 end: doc.text().count }, "22")?
+            assert doc.text() == states[2]
+            workspace.save(^scratch, 0, "", no, no)?
+            assert doc.text() == states[3] && doc.applied == 3
+            format_history_edit(doc, { start: doc.text().count end: doc.text().count }, "other:=4")?
+            assert doc.text() == states[4]
+            workspace.save(^scratch, 0, "", no, no)?
+            assert doc.text() == states[5] && doc.applied == 5
+            number := doc.line_start(1) + 9
+            format_history_edit(doc, { start: number end: number + 2 }, "7")?
+            assert doc.text() == states[6] && doc.applied == 6
+            assert_format_history(doc, states[..])
+            -- Recover every applied position, including an entirely undone stack.
+            -- The codec must retain and validate the redo suffix as well as undo.
+            for {
+                applied := doc.applied
+                workspace.checkpoint(^scratch)?
+                restored : Workspace
+                restored.lock_fd = -1
+                defer restored.release()
+                own(^restored.folder, "/tmp")
+                own(^restored.session_path, snapshot)
+                restored.restore(^scratch)?
+                recovered := restored.active_document()
+                assert recovered.text.applied == applied
+                assert recovered.text.text() == states[applied]
+                assert bytes_text(recovered.disk) == states[5]
+                assert recovered.modified() == (applied != 5)
+                assert_format_history(^recovered.text, states[..])
+                assert read_file(^scratch, path)? == states[5]
+                on applied == 0 => break
+                assert doc.undo_edit() != nil
+            }
+            assert_format_history(doc, states[..])
+            -- An unchanged format/save preserves an existing redo branch.
             assert doc.undo_edit() != nil
+            workspace.save(^scratch, 0, "", no, no)?
+            assert doc.applied == 5 && doc.history.count == 6
+            assert doc.redo_edit() != nil && doc.text() == states[6]
+            -- Reformatting after undo is a new edit: replace the redo branch,
+            -- retaining all preceding edits and the ability to undo that format.
+            assert doc.undo_edit() != nil && doc.undo_edit() != nil
+            assert doc.text() == states[4]
+            workspace.save(^scratch, 0, "", no, no)?
+            assert doc.applied == 5 && doc.history.count == 5
+            assert doc.redo_edit() == nil
+            assert_format_history(doc, states[..6])
+            assert read_file(^scratch, path)? == states[5]
         }
-        assert_format_history(doc, states[..])
-        -- An unchanged format/save preserves an existing redo branch.
-        assert doc.undo_edit() != nil
-        workspace.save(^scratch, 0, "", no, no)?
-        assert doc.applied == 5 && doc.history.count == 6
-        assert doc.redo_edit() != nil && doc.text() == states[6]
-        -- Reformatting after undo is a new edit: replace the redo branch,
-        -- retaining all preceding edits and the ability to undo that format.
-        assert doc.undo_edit() != nil && doc.undo_edit() != nil
-        assert doc.text() == states[4]
-        workspace.save(^scratch, 0, "", no, no)?
-        assert doc.applied == 5 && doc.history.count == 5
-        assert doc.redo_edit() == nil
-        assert_format_history(doc, states[..6])
-        assert read_file(^scratch, path)? == states[5]
     }
+
+    -- Recover every applied position, including an entirely undone stack.
+    -- The codec must retain and validate the redo suffix as well as undo.
+
+    -- An unchanged format/save preserves an existing redo branch.
+
+    -- Reformatting after undo is a new edit: replace the redo branch,
+    -- retaining all preceding edits and the ability to undo that format.
 
 }
 
-test "formatting undo chains and redo branches remain exact through every continuation position" {
-    on exercise_format_history() {
-        _success => {
-        }
+on "linux" {
 
-        error! => {
-            assert no, error
+    test "formatting undo chains and redo branches remain exact through every continuation position" {
+        on exercise_format_history() {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
         }
     }
+
 }
 
 test "closing the last pane mounts an empty buffer and retains unsaved work" {

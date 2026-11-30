@@ -3,9 +3,16 @@ use document
 use json
 use modes
 use native
-use os.linux
+
+on "linux" {
+
+    use os.linux
+
+}
+
 use std.text
 use std.time
+use windows_process
 use workspace
 
 O_NONBLOCK :: 0x800  -- Linux descriptor flag absent from the imported API.
@@ -26,7 +33,13 @@ consume :: fn (bytes: ^[..]u8, count: usize) {
     bytes.resize_undefined_to(bytes.count - count)
 }
 
-pub file_uri :: fn (scratch: ^arena, path: string) -> string {
+pub file_uri :: fn (scratch: ^arena, original: string) -> string {
+    path := original
+    on "windows" {
+        path = normal_path(scratch, path)
+        on path.count >= 2 && path[1] == ':' => path = scratch.pr($"/{path}")
+    }
+
     bytes := scratch.alloc_bytes(path.count * 3 + 7)
     bytes[..7] = "file://".as([]u8)
     used : usize = 7
@@ -85,6 +98,12 @@ pub uri_path :: fn (scratch: ^arena, uri: string) -> string\string {
         bytes[used] = byte
         used += 1
     }
+    on "windows" {
+        on used >= 3 &&
+            bytes[0] == '/' &&
+            bytes[2] == ':' => return bytes[1..used].as(string)
+    }
+
     return bytes[..used].as(string)
 }
 
@@ -143,6 +162,7 @@ pub NerdLsp :: plex {
     definition_line      usize
     definition_character usize
     process              i32
+    child                Child
     socket               i32
     ready                bool
     failed               bool
@@ -214,14 +234,20 @@ impl NerdLsp {
             yes   => 65536.as(usize)
             else  => self.outgoing.count
         }
-        written := syscall(SYS_SENDTO, self.socket.as(u64), self.outgoing.data.as(usize).as(u64), size.as(u64), 0x4000, 0, 0).as(i64)
-        on written < 0 {
-            yes => {
-                on last_error() != EAGAIN &&
-                    last_error() != EINTR => return "Nerd LSP input closed"!
-            }
+        on "linux" {
+            written := syscall(SYS_SENDTO, self.socket.as(u64), self.outgoing.data.as(usize).as(u64), size.as(u64), 0x4000, 0, 0).as(i64)
+            on written < 0 {
+                yes => {
+                    on last_error() != EAGAIN &&
+                        last_error() != EINTR => return "Nerd LSP input closed"!
+                }
 
-            else => consume(^self.outgoing, written.as(usize))
+                else => consume(^self.outgoing, written.as(usize))
+            }
+        }
+
+        on "windows" {
+            consume(^self.outgoing, self.child.write(self.outgoing[..size])?)
         }
     }
 
@@ -230,14 +256,27 @@ impl NerdLsp {
         budget : usize     = 65536
 
         for budget > 0 {
-            requested := on budget < buffer.count { yes => budget else => buffer.count }
-            count     := sys_read(self.socket, ^buffer, requested)
+            requested         := on budget < buffer.count { yes => budget else => buffer.count }
+            count     : isize = 0
 
-            on count < 0 => {
-                on last_error() == EAGAIN || last_error() == EINTR => return
-                return "Cannot read Nerd LSP output"!
+            on "linux" {
+                count = sys_read(self.socket, ^buffer, requested)
+
+                on count < 0 => {
+                    on last_error() == EAGAIN || last_error() == EINTR => return
+                    return "Cannot read Nerd LSP output"!
+                }
+                on count == 0 => return "Nerd LSP exited"!
             }
-            on count == 0 => return "Nerd LSP exited"!
+
+            on "windows" {
+                count = self.child.read(buffer[..requested])?.as(isize)
+                on count == 0 => {
+                    on self.child.poll()? => return "Nerd LSP exited"!
+                    return
+                }
+            }
+
             on self.incoming.count + count.as(usize) > MAX_MESSAGE * 2 => return "Nerd LSP input limit exceeded"!
             append(^self.incoming, buffer[..count.as(usize)].as(string))
             budget -= count.as(usize)
@@ -309,60 +348,73 @@ impl NerdLsp {
     }
 
     start :: fn (self: ^Self, scratch: ^arena, root: string) -> void\string {
-        executable            := installed_nerd(scratch)?
-        environment           := read_file(scratch, "/proc/self/environ")?
-        env         : [..]^i8
+        executable       := installed_nerd(scratch)?
+        parent     : u64 = 0
 
-        defer env.free()
-        offset : usize = 0
-        for offset < environment.count {
-            env.push(environment.data.as(^i8) + offset)
-            for offset < environment.count && environment[offset] != 0 {
+        on "linux" {
+            environment           := read_file(scratch, "/proc/self/environ")?
+            env         : [..]^i8
+
+            defer env.free()
+            offset : usize = 0
+            for offset < environment.count {
+                env.push(environment.data.as(^i8) + offset)
+                for offset < environment.count &&
+                    environment[offset] != 0 {
+                    offset += 1
+                }
                 offset += 1
             }
-            offset += 1
-        }
-        env.push(nil)
-        arguments : [3]^i8 = [executable.c_string(), "lsp".c_string(), nil]
-        sockets   : [2]i32
+            env.push(nil)
+            arguments : [3]^i8 = [executable.c_string(), "lsp".c_string(), nil]
+            sockets   : [2]i32
 
-        on syscall(SYS_SOCKETPAIR, 1, 0x80001, 0, sockets.data.as(usize).as(u64), 0, 0).as(i64) < 0 => return "Cannot create Nerd LSP transport"!
-        parent  := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
-        process := sys_fork()
+            on syscall(SYS_SOCKETPAIR, 1, 0x80001, 0, sockets.data.as(usize).as(u64), 0, 0).as(i64) < 0 => return "Cannot create Nerd LSP transport"!
+            parent = syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
+            process := sys_fork()
 
-        on process == 0 => {
-            _ := sys_close(sockets[0])
-            _ := syscall(SYS_SETPGID, 0, 0, 0, 0, 0, 0)
-            _ := syscall(SYS_PRCTL, 1, 9, 0, 0, 0, 0)
+            on process == 0 => {
+                _ := sys_close(sockets[0])
+                _ := syscall(SYS_SETPGID, 0, 0, 0, 0, 0, 0)
+                _ := syscall(SYS_PRCTL, 1, 9, 0, 0, 0, 0)
 
-            on syscall(SYS_GETPPID, 0, 0, 0, 0, 0, 0) != parent => {
+                on syscall(SYS_GETPPID, 0, 0, 0, 0, 0, 0) != parent => {
+                    sys_exit(127)
+                    return
+                }
+                empty : u64 = 0
+                _           := syscall(SYS_RT_SIGPROCMASK, 2, (^empty).as(usize).as(u64), 0, 8, 0, 0)
+                _           := sys_dup2(sockets[1], 0)
+                _           := sys_dup2(sockets[1], 1)
+                _           := sys_close(sockets[1])
+                quiet       := sys_open("/dev/null".c_string(), O_WRONLY, 0)
+
+                on quiet >= 0 => {
+                    _ := sys_dup2(quiet, 2)
+                    _ := sys_close(quiet)
+                }
+                _ := sys_execve(arguments[0], arguments.data, env.data)
                 sys_exit(127)
                 return
             }
-            empty : u64 = 0
-            _           := syscall(SYS_RT_SIGPROCMASK, 2, (^empty).as(usize).as(u64), 0, 8, 0, 0)
-            _           := sys_dup2(sockets[1], 0)
-            _           := sys_dup2(sockets[1], 1)
-            _           := sys_close(sockets[1])
-            quiet       := sys_open("/dev/null".c_string(), O_WRONLY, 0)
-
-            on quiet >= 0 => {
-                _ := sys_dup2(quiet, 2)
-                _ := sys_close(quiet)
+            _ := sys_close(sockets[1])
+            on process < 0 => {
+                _ := sys_close(sockets[0])
+                return "Cannot start Nerd LSP"!
             }
-            _ := sys_execve(arguments[0], arguments.data, env.data)
-            sys_exit(127)
-            return
+            self.process = process
+            self.socket = sockets[0]
+            on sys_fcntl(self.socket, 4, O_NONBLOCK) < 0 => return "Cannot "
+                +"make "
+                +"Nerd LSP non-blocking"!
         }
-        _ := sys_close(sockets[1])
-        on process < 0 => {
-            _ := sys_close(sockets[0])
-            return "Cannot start Nerd LSP"!
+
+        on "windows" {
+            parent = GetCurrentProcessId().as(u64)
+            self.child.start(scratch, executable, ["lsp"])?
+            self.process = 1
         }
-        self.process = process
-        self.socket = sockets[0]
-        on sys_fcntl(self.socket, 4, O_NONBLOCK) < 0 => return "Cannot make "
-            +"Nerd LSP non-blocking"!
+
         self.started = now()
         self.serial = 1
         self.request(scratch, 1, "initialize", scratch.pr($"\{\"processId\":{parent},\"rootUri\":{json_quote(scratch, file_uri(scratch, root))},\"capabilities\":\{\"general\":\{\"positionEncodings\":[\"utf-16\"]\}\},\"clientInfo\":\{\"name\":\"ME\"\}\}"))?
@@ -396,40 +448,61 @@ impl NerdLsp {
 
     pub stop :: fn (self: ^Self, graceful: bool = yes) {
         self.cancel_rename()
-        on self.process > 0 => {
-            reaped := no
+        on "linux" {
+            on self.process > 0 => {
+                reaped := no
+                on graceful &&
+                    self.ready => {
+                    on self.shutdown() {
+                        _success => {
+                            deadline := now()
+                            for elapsed(deadline, now()) < from_ms(20) {
+                                status : i32
+                                on sys_waitpid(self.process, ^status, 1) == self.process => {
+                                    reaped = yes
+                                    break
+                                }
+                                sleep_ms(1)
+                            }
+                        }
+
+                        _error! => {
+                        }
+                    }
+                }
+                -- Reap even a stopped/crashed provider; graceful shutdown is bounded.
+                on !reaped => {
+                    _            := syscall(SYS_KILL, (-self.process).as(u64), 9, 0, 0, 0, 0)
+                    _            := syscall(SYS_KILL, self.process.as(u64), 9, 0, 0, 0, 0)
+                    status : i32
+                    waited       := sys_waitpid(self.process, ^status, 0)
+
+                    for waited < 0 && last_error() == EINTR {
+                        waited = sys_waitpid(self.process, ^status, 0)
+                    }
+                }
+                _ := sys_close(self.socket)
+            }
+        }
+
+        -- Reap even a stopped/crashed provider; graceful shutdown is bounded.
+
+        -- Reap even a stopped/crashed provider; graceful shutdown is bounded.
+
+        on "windows" {
             on graceful &&
                 self.ready => {
                 on self.shutdown() {
                     _success => {
-                        deadline := now()
-                        for elapsed(deadline, now()) < from_ms(20) {
-                            status : i32
-                            on sys_waitpid(self.process, ^status, 1) == self.process => {
-                                reaped = yes
-                                break
-                            }
-                            sleep_ms(1)
-                        }
                     }
 
                     _error! => {
                     }
                 }
             }
-            -- Reap even a stopped/crashed provider; graceful shutdown is bounded.
-            on !reaped => {
-                _            := syscall(SYS_KILL, (-self.process).as(u64), 9, 0, 0, 0, 0)
-                _            := syscall(SYS_KILL, self.process.as(u64), 9, 0, 0, 0, 0)
-                status : i32
-                waited       := sys_waitpid(self.process, ^status, 0)
-
-                for waited < 0 && last_error() == EINTR {
-                    waited = sys_waitpid(self.process, ^status, 0)
-                }
-            }
-            _ := sys_close(self.socket)
+            self.child.close()
         }
+
         self.cancel_definition()
         self.process = 0
         self.ready = no
@@ -1293,4 +1366,24 @@ test "definition replies accept locations and links and ignore cancelled IDs" {
         }
         assert !client.definition_done && client.definition_path.count == 0
     }
+}
+
+on "windows" {
+
+    test "Windows drive file URIs round trip Unicode, spaces and backslashes" {
+        scratch : arena
+        defer scratch.done()
+        uri := file_uri(^scratch, "C:\\work\\café file.n")
+        assert uri == "file:///C%3A/work/caf%C3%A9%20file.n"
+        on uri_path(^scratch, uri) {
+            path => {
+                assert path == "C:/work/café file.n"
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+    }
+
 }

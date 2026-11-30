@@ -2,6 +2,7 @@ set dotenv-load
 set positional-arguments
 
 nerd := env("NERD", "nerd")
+exe := if os_family() == "windows" { ".exe" } else { "" }
 
 alias b := build
 alias r := run
@@ -17,17 +18,17 @@ default:
 
 build:
     mkdir -p _bin
-    {{nerd}} build main.n -o _bin/me
+    {{nerd}} build main.n -o _bin/me{{exe}}
 
 run *args: build
-    _bin/me "$@"
+    _bin/me{{exe}} "$@"
 
 release:
     mkdir -p _bin
-    {{nerd}} build --release main.n -o _bin/me-release
+    {{nerd}} build --release main.n -o _bin/me-release{{exe}}
 
 install: release
-    install -Dm755 _bin/me-release "$HOME/.local/bin/me"
+    python3 build/install.py _bin/me-release{{exe}}
 
 check:
     {{nerd}} check main.n
@@ -36,7 +37,7 @@ test:
     {{nerd}} test main.n
 
 test-terminal: build
-    python3 tests/terminal.py --binary _bin/me
+    python3 build/test_terminal.py --binary _bin/me{{exe}}
 
 test-all: test test-terminal
 

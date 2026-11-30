@@ -1,0 +1,58 @@
+on "windows" {
+
+    use os.windows
+    use std.text
+    use windows_native
+
+    pub DirectoryScan :: plex {
+        handle HANDLE
+        data FindData
+        first bool
+    }
+    {
+        pub open :: fn (self : ^Self,
+        scratch : ^arena,
+        path : string) -> void\string {
+            self.close()
+            self.handle = FindFirstFileW(wide(scratch, scratch.pr($"{path}/*")),
+            ^self.data)
+            on self.handle.as(usize) == INVALID_HANDLE_VALUE => {
+                self.handle = nil
+                return "Cannot enumerate directory"!
+            }
+            self.first = yes
+        }
+
+        pub close :: fn (self: ^Self) {
+            on self.handle != nil => {
+                _ := FindClose(self.handle)
+            }
+            self.handle = nil
+        }
+
+        pub next :: fn (self: ^Self, scratch: ^arena) -> ?string\string {
+            on self.handle == nil => return nil
+            for {
+                on self.first {
+                    yes => self.first = no
+
+                    else => on FindNextFileW(self.handle, ^self.data) == 0 => {
+                        error := GetLastError()
+                        self.close()
+                        on error != 18 => return "Cannot enumerate directory"!
+                        return nil
+                    }
+                }
+                count : usize = 0
+                for count < 260 &&
+                    self.data.name[count] != 0 {
+                    count += 1
+                }
+                name := narrow(scratch, self.data.name.data, count)
+                on name == "." || name == ".." => again
+                return name
+            }
+        }
+    }
+
+}

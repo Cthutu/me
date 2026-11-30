@@ -1,0 +1,250 @@
+on "windows" {
+
+    use native
+    use os.windows
+    use picker
+    use std.text
+    use windows_directory
+    use windows_process
+
+    MAX_FILE_CANDIDATES :: 32768
+    MAX_FILE_PATH :: 4096
+
+    ffi "kernel32" GetModuleFileNameW (module : HANDLE,
+    path : ^u16,
+    size : u32) -> u32
+
+    send_frame :: fn (scratch : ^arena,
+    kind : string,
+    payload : string) -> void\string {
+        text := scratch.pr($"{kind}{payload}\0")
+        offset : usize = 0
+
+        for offset < text.count {
+            written : u32
+            on WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), (text.data + offset).as(^void), (text.count - offset).as(u32), ^written, nil) == 0 || written == 0 => return "Discovery cancelled"!
+            offset += written.as(usize)
+        }
+    }
+
+    Walker :: plex {
+        ancestors [..]Stat
+        visited usize
+        candidates usize
+        path_bytes usize
+    }
+    {
+        directory :: fn (self : ^Self,
+        root : string,
+        relative : string,
+        depth : usize) -> void\string {
+            on depth > 128 => return "File discovery exceeds 128 directory "
+                +"levels"!
+            scratch : arena
+            defer scratch.done()
+            path := scratch.pr($"{root}/{relative}")
+            identity := on metadata(^scratch, path) {
+                info => info
+                else => return "Cannot identify discovery directory"!
+            }
+            for ancestor in self.ancestors {
+                on ancestor.dev == identity.dev && ancestor.ino == identity.ino => return
+            }
+            self.ancestors.push(identity)
+            defer self.ancestors.resize_undefined_to(self.ancestors.count - 1)
+            scan : DirectoryScan
+            defer scan.close()
+            scan.open(^scratch, path)?
+            entries : arena
+            defer entries.done()
+            for {
+                entries.reset()
+                entry := scan.next(^entries)?
+                on entry == nil => break
+                name := on entry {
+                    value => value
+                    else => ""
+                }
+                self.visited += 1
+                on self.visited > 1000000 => return "File discovery exceeds "
+                    +"one million entries"!
+                candidate := entries.pr($"{relative}{name}")
+                on root.count + candidate.count + 1 > MAX_FILE_PATH => return "File discovery path exceeds 4096 bytes"!
+                info := metadata(^entries, entries.pr($"{root}/{candidate}"))
+                on info => [state] {
+                    on (state.mode & 0xf000) == 0x4000 {
+                        yes => self.directory(root, entries.pr($"{candidate}/"), depth + 1)?
+
+                        else => {
+                            on self.candidates >= MAX_FILE_CANDIDATES || self.path_bytes + candidate.count > 67108864 => return "File discovery limit reached; results are incomplete"!
+                            send_frame(^entries, "F", candidate)?
+                            self.candidates += 1
+                            self.path_bytes += candidate.count
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub discovery_worker :: fn (root: string) -> i32 {
+        worker : Walker
+        defer worker.ancestors.free()
+        scratch : arena
+        defer scratch.done()
+        on worker.directory(root, "", 0) {
+            _success => {
+                on send_frame(^scratch, "D", "") {
+                    _ok => {
+                    }
+
+                    _error! => return 1
+                }
+            }
+
+            error! => {
+                on send_frame(^scratch, "E", error) {
+                    _ok => {
+                    }
+
+                    _error! => {
+                    }
+                }
+                return 1
+            }
+        }
+        return 0
+    }
+
+    pub FileDiscovery :: plex {
+        process i32
+        reader i32
+        running bool
+        complete bool
+        failed bool
+        pending [..]u8
+        paths [..]string
+        storage arena
+        child Child
+    }
+    {
+        pub reap :: fn (self: ^Self) {
+            _ := self.running
+        }
+
+        pub cancel :: fn (self: ^Self) {
+            self.child.close()
+            self.process = 0
+            self.running = no
+            self.pending.clear()
+        }
+
+        pub release :: fn (self: ^Self) {
+            self.cancel()
+            self.pending.free()
+            self.paths.free()
+            self.storage.done()
+        }
+
+        pub start :: fn (self: ^Self, root: string) -> void\string {
+            self.cancel()
+            self.paths.clear()
+            self.storage.reset()
+            self.complete = no
+            self.failed = no
+            scratch : arena
+            defer scratch.done()
+            buffer := scratch.alloc_array[u16](32768)
+            count := GetModuleFileNameW(nil, buffer.data, 32768)
+
+            on count == 0 || count >= 32768 => return "Cannot locate file "
+                +"discovery helper"!
+            self.child.start(^scratch, narrow(^scratch, buffer.data, count.as(usize)), ["--internal-discover", root])?
+            self.running = yes
+            self.process = 1
+        }
+
+        pub poll :: fn (self: ^Self, list: ^FuzzyPicker) -> void\string {
+            on !self.running => return
+            buffer : [8192]u8
+            has_frame := no
+
+            for byte in self.pending {
+                on byte^ == 0 => has_frame = yes
+            }
+            on !has_frame => {
+                count : usize = 0
+                on self.child.read(buffer[..]) {
+                    received => count = received
+
+                    _error! => {
+                        self.cancel()
+                        on !self.complete => {
+                            self.failed = yes
+                            return "File discovery stopped unexpectedly; "
+                                +"results are incomplete"!
+                        }
+                        return
+                    }
+                }
+                on count > 0 => {
+                    start := self.pending.count
+                    self.pending.resize_undefined_to(start + count)
+                    self.pending[start ..] = buffer[.. count]
+                }
+            }
+            consumed : usize = 0
+            frames : usize = 0
+
+            for consumed < self.pending.count &&
+                frames < 256 {
+                end := consumed + 1
+                for end < self.pending.count &&
+                    self.pending[end] != 0 {
+                    end += 1
+                }
+                on end == self.pending.count => break
+                kind := self.pending[consumed]
+                payload := self.pending[consumed + 1 .. end].as(string)
+
+                on kind {
+                    'F' => {
+                        on payload.count == 0 || payload.count > MAX_FILE_PATH || self.paths.count >= MAX_FILE_CANDIDATES => {
+                            self.failed = yes
+                            self.cancel()
+                            return "Invalid file discovery results"!
+                        }
+                        path := self.storage.pr(payload)
+                        self.paths.push(path)
+                        list.add(self.paths.count - 1, path)
+                    }
+
+                    'D' => self.complete = yes
+
+                    'E' => {
+                        error := self.storage.pr(payload)
+                        self.failed = yes
+                        self.complete = yes
+                        self.cancel()
+                        return error!
+                    }
+
+                    else => {
+                        self.failed = yes
+                        self.cancel()
+                        return "Invalid file discovery frame"!
+                    }
+                }
+                consumed = end + 1
+                frames += 1
+            }
+            on consumed > 0 => {
+                for index in [consumed .. self.pending.count] {
+                    self.pending[index - consumed] = self.pending[index]
+                }
+                self.pending.resize_undefined_to(self.pending.count - consumed)
+            }
+        }
+    }
+
+}
