@@ -485,10 +485,6 @@ impl NerdLsp {
             }
         }
 
-        -- Reap even a stopped/crashed provider; graceful shutdown is bounded.
-
-        -- Reap even a stopped/crashed provider; graceful shutdown is bounded.
-
         on "windows" {
             on graceful &&
                 self.ready => {

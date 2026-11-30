@@ -4300,10 +4300,12 @@ test "Ctrl W closes only the focused pane and retains shared and unsaved buffers
     assert editor.workspace.surface.view_id == 0
     assert !editor.workspace.panes.mounted(right)
     assert editor.workspace.active_document().text.text() == "A"
-    -- Last-pane close is harmless, even with unsaved text.
+    -- Last-pane close mounts an empty buffer while retaining unsaved text.
     editor.character(^scratch, 23)
-    assert editor.workspace.surface.view_id == 0 && !editor.quit
-    assert editor.workspace.documents.count == 3
+    empty_view := editor.workspace.surface.view_id
+    assert !editor.quit && editor.workspace.active_document().text.text() == ""
+    assert editor.workspace.documents.count == 4
+    assert editor.workspace.documents[0].text.text() == "A"
     on editor.pane_operation(LeaderOperation.SplitHorizontal) {
         _success => {
         }
@@ -4313,8 +4315,8 @@ test "Ctrl W closes only the focused pane and retains shared and unsaved buffers
         }
     }
     editor.character(^scratch, 23)
-    assert editor.workspace.surface.view_id == 0
-    assert editor.workspace.active_document().text.text() == "A"
+    assert editor.workspace.surface.view_id == empty_view
+    assert editor.workspace.active_document().text.text() == ""
 }
 
 test "Ctrl N creates distinct unnamed Normal buffers in the focused pane without losing work" {

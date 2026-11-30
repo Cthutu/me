@@ -24,20 +24,29 @@ validation round, reset the count and record its results.
 - Nerd's separate required compiler gate passed for ce8cf2af (79 passed, zero
   failures, two platform skips); this does not count as a full ME test run.
 
-## Windows port checkpoint — 30 November 2026
+## Windows port validation — 30 November 2026
 
-Work in progress on `windows-support`, committed at Matt's request before the
-final validation gate. The isolated Nerd compiler has fixes for loop-body parsing,
-re-exported defaults/methods, scoped imports, guarded error injection and type-size
-member lowering. Focused compiler regressions pass; its full gate is pending.
+Work remains on `windows-support`; compiler integration and installation are
+pending coordination with the agent owning `~/nerd`. The isolated compiler fixes
+loop parsing, re-exported defaults/methods, scoped imports, guarded error injection,
+type-size lowering and platform-block formatting. Further Windows runtime fixes
+preserve UTF-8 arguments and Unicode console input without duplicate key releases.
 
-The Windows native IO/quoting test probe passed 37 imported tests, including
-Unicode and byte-preserving atomic saves and stale overwrite rejection. A child
-process lifecycle regression and the Python ConPTY harness have since been added;
-they are not yet validated. Python syntax checking passed for the harness.
+- Windows native IO/process checks: 38 tests passed, including Unicode atomic
+  saves, stale overwrite rejection, quoting and child-process lifetime.
+- Debug and release editor builds succeeded.
+- ConPTY integration passed for both binaries: Unicode filenames and typing
+  (including emoji), CRLF-preserving saves, unsaved continuation after restart,
+  discovery, formatting through the installed Nerd, and real LSP readiness.
+- A pre-existing pane test still expected the last pane to retain its displayed
+  buffer; updated to match the empty-buffer behaviour introduced by `973a92c`.
+- The complete native suite is running against an isolated copy of matching
+  compiler/modules. An earlier concurrent run collided with Nerd's generated
+  standard-library test executable; that run is not counted as a pass.
+- Nerd's complete debug/release gate is running after focused regressions passed.
+  No compiler integration, push or installation is claimed yet.
+- Linux runtime regressions have not been run on this Windows machine.
 
-Me type checking passed earlier. The latest executable build reaches LLVM but
-fails on optional `nil` default arguments (`null must be a pointer type`). A
-minimal compiler regression/fix is the next action. No successful Me executable,
-ConPTY run, release build or installation is claimed at this checkpoint. Linux
-runtime regressions have not been run on this Windows machine.
+The ConPTY harness waits for file contents rather than assuming saves finish
+within a fixed delay. Compiler and editor suites need separate module-output
+locations when running concurrently on Windows.

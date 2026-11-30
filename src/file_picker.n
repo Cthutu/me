@@ -8,20 +8,20 @@ on "linux" {
     -- Discovery runs in a cancellable child, never in the terminal event loop.
     -- NUL-delimited frames preserve Linux filename bytes. Only the parent owns UI.
     MAX_FILE_CANDIDATES :: 32768
-    MAX_FILE_PATH :: 4096
-    O_DIRECTORY :: 0x10000
-    O_NONBLOCK :: 0x800
+    MAX_FILE_PATH       :: 4096
+    O_DIRECTORY         :: 0x10000
+    O_NONBLOCK          :: 0x800
 
     send_frame :: fn (fd: i32, kind: u8, payload: string) -> bool {
         header : [1]u8 = [kind]
-        zero : [1]u8
+        zero   : [1]u8
 
         on sys_write(fd, header.data, 1) != 1 => return no
         offset : usize = 0
         for offset < payload.count {
             count := sys_write(fd,
-            payload.data + offset,
-            payload.count - offset)
+                               payload.data + offset,
+                               payload.count - offset)
             on count < 0 && last_error() == EINTR => again
             on count <= 0 => return no
             offset += count.as(usize)
@@ -31,29 +31,30 @@ on "linux" {
 
     DirectoryIdentity :: plex {
         device u64
-        inode u64
+        inode  u64
     }
 
     Walker :: plex {
-        output i32
-        visited usize
+        output     i32
+        visited    usize
         candidates usize
         path_bytes usize
-        ancestors [..]DirectoryIdentity
+        ancestors  [..]DirectoryIdentity
     }
 
-    {
-        directory :: fn (self : ^Self,
-        root : string,
-        relative : string,
-        depth : usize) -> void\string {
+    impl Walker {
+
+        directory :: fn (self     : ^Self,
+                         root     : string,
+                         relative : string,
+                         depth    : usize) -> void\string {
             on depth > 128 => return "File discovery exceeds 128 directory "
                 +"levels"!
             storage : arena
             defer storage.done()
             directory := storage.pr($"{root}/{relative}")
-            zero := storage.pr($"{directory}\0")
-            fd := sys_open(zero.data.as(^i8), O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)
+            zero      := storage.pr($"{directory}\0")
+            fd        := sys_open(zero.data.as(^i8), O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)
 
             on fd < 0 => return "Cannot read a file-picker directory; results "
                 +"are "
@@ -65,10 +66,12 @@ on "linux" {
             on sys_newfstatat(fd, c".", ^identity, 0) < 0 => return "Cannot "
                 +"identify a file-picker directory"!
             for ancestor in self.ancestors {
-                on ancestor.device == identity.dev && ancestor.inode == identity.ino => return
+                on ancestor.device == identity.dev &&
+                    ancestor.inode == identity.ino => return
             }
             self.ancestors.push(DirectoryIdentity {
-                device: identity.dev inode: identity.ino
+                device : identity.dev
+                inode  : identity.ino
             })
             defer self.ancestors.resize_undefined_to(self.ancestors.count - 1)
             entry_storage : arena
@@ -86,7 +89,8 @@ on "linux" {
                         +"directory "
                         +"entry"!
                     length := buffer[offset + 16].as(usize) | (buffer[offset + 17].as(usize) << 8)
-                    on length < 20 || length > count.as(usize) - offset => return "Invalid "
+                    on length < 20 ||
+                        length > count.as(usize) - offset => return "Invalid "
                         +"directory entry"!
                     end := offset + 19
                     for end < offset + length &&
@@ -94,7 +98,7 @@ on "linux" {
                         end += 1
                     }
                     on end == offset + length => return "Invalid directory name"!
-                    name := buffer[offset + 19 .. end].as(string)
+                    name := buffer[offset + 19..end].as(string)
 
                     offset += length
                     self.visited += 1
@@ -107,8 +111,8 @@ on "linux" {
                     on root.count + path.count + 1 > MAX_FILE_PATH => return "F"
                         +"ile "
                         +"discovery path exceeds 4096 bytes"!
-                    info : Stat
-                    entry_name := entry_storage.pr($"{name}\0")
+                    info       : Stat
+                    entry_name        := entry_storage.pr($"{name}\0")
 
                     on sys_newfstatat(fd, entry_name.data.as(^i8), ^info, AT_SYMLINK_NOFOLLOW) < 0 => again
                     on (info.mode & S_IFMT) == S_IFLNK => {
@@ -125,7 +129,8 @@ on "linux" {
 
                         else => again
                     }
-                    on self.candidates >= MAX_FILE_CANDIDATES || self.path_bytes + path.count > 64 * 1024 * 1024 => return "File discovery limit reached; results are incomplete"!
+                    on self.candidates >= MAX_FILE_CANDIDATES ||
+                        self.path_bytes + path.count > 64 * 1024 * 1024 => return "File discovery limit reached; results are incomplete"!
                     on !send_frame(self.output, 'F'.as(u8), path) => return "Fi"
                         +"le "
                         +"discovery cancelled"!
@@ -134,28 +139,31 @@ on "linux" {
                 }
             }
         }
+
     }
 
     pub FileDiscovery :: plex {
-        process i32
-        reader i32
-        running bool
+        process  i32
+        reader   i32
+        running  bool
         complete bool
-        failed bool
-        pending [..]u8
-        paths [..]string
-        storage arena
-        retired [..]i32
+        failed   bool
+        pending  [..]u8
+        paths    [..]string
+        storage  arena
+        retired  [..]i32
     }
 
-    {
+    impl FileDiscovery {
+
         pub reap :: fn (self: ^Self) {
             kept : usize = 0
             for process in self.retired {
                 status : i32
-                waited := sys_waitpid(process^, ^status, 1)
+                waited       := sys_waitpid(process^, ^status, 1)
 
-                on waited == 0 ||(waited < 0 && last_error() == EINTR) => {
+                on waited == 0 ||
+                    (waited < 0 && last_error() == EINTR) => {
                     self.retired[kept] = process^
                     kept += 1
                 }
@@ -197,7 +205,7 @@ on "linux" {
             on sys_pipe2(descriptors.data, O_CLOEXEC) < 0 => return "Cannot "
                 +"create "
                 +"file discovery pipe"!
-            parent := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
+            parent  := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
             process := sys_fork()
 
             on process == 0 => {
@@ -208,9 +216,7 @@ on "linux" {
                     sys_exit(0)
                     return
                 }
-                worker := Walker {
-                    output: descriptors[1] ...
-                }
+                worker := Walker { output: descriptors[1] ... }
                 on worker.directory(root, "", 0) {
                     _success => {
                         _ := send_frame(worker.output, 'D'.as(u8), "")
@@ -241,8 +247,8 @@ on "linux" {
         pub poll :: fn (self: ^Self, list: ^FuzzyPicker) -> void\string {
             self.reap()
             on !self.running => return
-            buffer : [8192]u8
-            has_frame := no
+            buffer    : [8192]u8
+            has_frame            := no
 
             for byte in self.pending {
                 on byte^ == 0 => has_frame = yes
@@ -252,7 +258,7 @@ on "linux" {
                 on count > 0 => {
                     start := self.pending.count
                     self.pending.resize_undefined_to(start + count.as(usize))
-                    self.pending[start ..] = buffer[.. count.as(usize)]
+                    self.pending[start..] = buffer[..count.as(usize)]
                 }
                 on count == 0 => {
                     self.cancel()
@@ -263,14 +269,16 @@ on "linux" {
                     }
                     return
                 }
-                on count < 0 && last_error() != EAGAIN && last_error() != EINTR => {
+                on count < 0 &&
+                    last_error() != EAGAIN &&
+                    last_error() != EINTR => {
                     self.cancel()
                     self.failed = yes
                     return "Cannot receive file discovery results"!
                 }
             }
             consumed : usize = 0
-            frames : usize = 0
+            frames   : usize = 0
 
             for consumed < self.pending.count &&
                 frames < 256 {
@@ -280,12 +288,14 @@ on "linux" {
                     end += 1
                 }
                 on end == self.pending.count => break
-                kind := self.pending[consumed]
-                payload := self.pending[consumed + 1 .. end].as(string)
+                kind    := self.pending[consumed]
+                payload := self.pending[consumed + 1..end].as(string)
 
                 on kind {
                     'F' => {
-                        on payload.count == 0 || payload.count > MAX_FILE_PATH || self.paths.count >= MAX_FILE_CANDIDATES => {
+                        on payload.count == 0 ||
+                            payload.count > MAX_FILE_PATH ||
+                            self.paths.count >= MAX_FILE_CANDIDATES => {
                             self.failed = yes
                             self.cancel()
                             return "Invalid file discovery results"!
@@ -312,7 +322,7 @@ on "linux" {
                     }
                 }
                 consumed = end + 1
-                frames += 1
+                frames   += 1
             }
             on consumed > 0 => {
                 for index in [consumed .. self.pending.count] {
@@ -321,6 +331,7 @@ on "linux" {
                 self.pending.resize_undefined_to(self.pending.count - consumed)
             }
         }
+
     }
 
     test "discovery frames preserve partial filenames and drain buffered paths before EOF" {
@@ -334,8 +345,8 @@ on "linux" {
         defer list.release()
         list.start("Files")
         list.incremental = yes
-        raw : [7]u8 = ['r', 'a', 'w', 0xff, 0x1b, '.', 'n']
-        fragment := "Fspace name"
+        raw      : [7]u8 = ['r', 'a', 'w', 0xff, 0x1b, '.', 'n']
+        fragment         := "Fspace name"
 
         assert sys_write(descriptors[1], fragment.data, fragment.count) == fragment.count.as(isize)
         on discovery.poll(^list) {

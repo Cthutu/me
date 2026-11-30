@@ -9,19 +9,20 @@ on "linux" {
     -- Only the temporary copy belongs to the child. Polling never waits for it; the
     -- editor revalidates its document revision before committing the result.
     pub NerdFormatter :: plex {
-        process i32
-        started Instant
+        process   i32
+        started   Instant
         directory [..]u8
-        path [..]u8
+        path      [..]u8
     }
 
-    {
+    impl NerdFormatter {
+
         pub cancel :: fn (self: ^Self) {
             on self.process > 0 => {
-                _ := syscall(SYS_KILL, (- self.process).as(u64), 9, 0, 0, 0, 0)
-                _ := syscall(SYS_KILL, self.process.as(u64), 9, 0, 0, 0, 0)
+                _            := syscall(SYS_KILL, (-self.process).as(u64), 9, 0, 0, 0, 0)
+                _            := syscall(SYS_KILL, self.process.as(u64), 9, 0, 0, 0, 0)
                 status : i32 = 0
-                waited := sys_waitpid(self.process, ^status, 0)
+                waited       := sys_waitpid(self.process, ^status, 0)
 
                 for waited < 0 &&
                     last_error() == EINTR {
@@ -31,22 +32,22 @@ on "linux" {
             self.process = 0
             on self.path.count > 0 => {
                 _ := syscall(SYS_UNLINK,
-                bytes_text(self.path).c_string().as(usize).as(u64),
-                0,
-                0,
-                0,
-                0,
-                0)
+                             bytes_text(self.path).c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
                 self.path.clear()
             }
             on self.directory.count > 0 => {
                 _ := syscall(SYS_RMDIR,
-                bytes_text(self.directory).c_string().as(usize).as(u64),
-                0,
-                0,
-                0,
-                0,
-                0)
+                             bytes_text(self.directory).c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
                 self.directory.clear()
             }
         }
@@ -57,14 +58,14 @@ on "linux" {
             self.directory.free()
         }
 
-        pub start :: fn (self : ^Self,
-        scratch : ^arena,
-        text : string) -> void\string {
+        pub start :: fn (self    : ^Self,
+                         scratch : ^arena,
+                         text    : string) -> void\string {
             self.cancel()
             executable := installed_nerd(scratch)?
-            pid := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
-            directory := ""
-            created := no
+            pid        := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
+            directory  := ""
+            created    := no
 
             for attempt in [0 .. 32] {
                 directory = scratch.pr($"/tmp/me-format-{pid}-{attempt}")
@@ -83,8 +84,8 @@ on "linux" {
             path := scratch.pr($"{directory}/source.n")
             own(^self.path, path)
             atomic_write(scratch, path, text, no)?
-            environment := read_file(scratch, "/proc/self/environ")?
-            env : [..]^i8
+            environment           := read_file(scratch, "/proc/self/environ")?
+            env         : [..]^i8
 
             defer env.free()
             offset : usize = 0
@@ -98,8 +99,8 @@ on "linux" {
             }
             env.push(nil)
             arguments : [4]^i8 =
-            [executable.c_string(), "format".c_string(), path.c_string(), nil]
-            quiet := sys_open("/dev/null".c_string(), O_RDWR | O_CLOEXEC, 0)
+                                 [executable.c_string(), "format".c_string(), path.c_string(), nil]
+            quiet              := sys_open("/dev/null".c_string(), O_RDWR | O_CLOEXEC, 0)
 
             on quiet < 0 => return "Cannot isolate Nerd formatter from terminal"!
             defer _ := sys_close(quiet)
@@ -114,7 +115,7 @@ on "linux" {
                     return "Formatter parent exited"!
                 }
                 empty : u64 = 0
-                _ := syscall(SYS_RT_SIGPROCMASK, 2, (^empty).as(usize).as(u64), 0, 8, 0, 0)
+                _           := syscall(SYS_RT_SIGPROCMASK, 2, (^empty).as(usize).as(u64), 0, 8, 0, 0)
 
                 for descriptor in [0 .. 3] {
                     on sys_dup2(quiet, descriptor) < 0 => {
@@ -133,10 +134,11 @@ on "linux" {
         pub poll :: fn (self: ^Self, scratch: ^arena) -> ?string\string {
             on self.process <= 0 => return nil
             status : i32 = 0
-            waited := sys_waitpid(self.process, ^status, 1)
+            waited       := sys_waitpid(self.process, ^status, 1)
 
             on waited != self.process => {
-                on waited < 0 && last_error() != EINTR => {
+                on waited < 0 &&
+                    last_error() != EINTR => {
                     self.cancel()
                     return "Cannot wait for Nerd formatter"!
                 }
@@ -151,6 +153,7 @@ on "linux" {
             on status != 0 => return "Nerd format failed; file not saved"!
             info := on metadata(scratch, bytes_text(self.path)) {
                 value => value
+
                 else => return "Nerd formatter removed its output; file not "
                     +"saved"!
             }
@@ -172,6 +175,7 @@ on "linux" {
                     +"saved"!
             }
         }
+
     }
 
 }

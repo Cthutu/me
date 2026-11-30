@@ -27,6 +27,8 @@ def signature(name, restype, *args):
     fn = getattr(k, name)
     fn.restype, fn.argtypes = restype, args
     return fn
+get_standard = signature('GetStdHandle', w.HANDLE, w.DWORD)
+set_standard = signature('SetStdHandle', w.BOOL, w.DWORD, w.HANDLE)
 close = signature('CloseHandle', w.BOOL, w.HANDLE)
 pipe = signature('CreatePipe', w.BOOL, c.POINTER(w.HANDLE), c.POINTER(w.HANDLE), c.c_void_p, w.DWORD)
 read = signature('ReadFile', w.BOOL, w.HANDLE, c.c_void_p, w.DWORD, c.POINTER(w.DWORD), c.c_void_p)
@@ -71,9 +73,16 @@ class Session:
         environment = dict(os.environ, HOME=str(home), TERM='xterm-256color')
         block = c.create_unicode_buffer('\0'.join(f'{key}={value}' for key, value in sorted(environment.items(), key=lambda item: item[0].upper())) + '\0\0')
         command = c.create_unicode_buffer(subprocess.list2cmdline([str(binary), *arguments]))
+        # Avoid copying this test runner's redirected standard handles into
+        # the child; its new pseudoconsole must supply the console handles.
+        standard = [(kind, get_standard(kind)) for kind in (-10, -11, -12)]
         try:
+            for kind, _handle in standard:
+                checked(set_standard(kind, None))
             checked(create_process(str(binary), command, None, None, False, 0x80000 | 0x400, block, str(folder), c.byref(startup), c.byref(self.process)))
         finally:
+            for kind, handle in standard:
+                checked(set_standard(kind, handle))
             delete_attributes(attributes)
         close(self.process.thread)
         self.thread = threading.Thread(target=self._read, daemon=True)
@@ -129,25 +138,47 @@ class Session:
     def __exit__(self, *_):
         self.close()
 
+def await_bytes(path, expected, session, timeout=8):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.read_bytes() == expected:
+            return
+        session.drain(0.1)
+    raise AssertionError((path.read_bytes(), bytes(session.output[-3000:])))
+
+
 def run(binary):
     with tempfile.TemporaryDirectory(prefix='me-conpty-') as temporary:
         folder = Path(temporary)
         path = folder / 'café 文.txt'
         path.write_bytes(b'original\r\n')
         with Session(binary, folder, str(path)) as session:
-            session.send('ihello ')
+            session.send('icafé 文 😀 ')
             session.send(b'\x13', 0.5)
-            assert path.read_bytes() == b'hello original\r\n', bytes(session.output[-3000:])
-            session.send('unsaved ')
+            await_bytes(path, 'café 文 😀 original\r\n'.encode(), session)
+            session.send('iunsaved ')
             session.quit()
         with Session(binary, folder) as session:
             session.send(b'\x13', 0.5)
-            assert path.read_bytes() == b'hello unsaved original\r\n', bytes(session.output[-3000:])
+            await_bytes(path, 'café 文 😀 unsaved original\r\n'.encode(), session)
+            session.quit()
+        source = folder / 'source with spaces.n'
+        source.write_bytes(b'value:=42')
+        expected = folder / 'expected.n'
+        expected.write_bytes(source.read_bytes())
+        subprocess.run(['nerd', 'format', str(expected)], check=True, capture_output=True)
+        with Session(binary, folder, str(source)) as session:
+            session.send(b'\x13', 0.3)
+            await_bytes(source, expected.read_bytes(), session)
+            deadline = time.monotonic() + 15
+            while b'E:0 W:0' not in session.output and time.monotonic() < deadline:
+                session.drain(0.1)
+            assert b'E:0 W:0' in session.output, bytes(session.output[-3000:])
             session.quit()
         result = subprocess.run([str(binary), '--internal-discover', str(folder)], capture_output=True, timeout=10)
         assert result.returncode == 0, result.stderr
         assert path.name.encode() in result.stdout and b'D\0' in result.stdout, result.stdout
-    print('Windows ConPTY: Unicode open/save, CRLF preservation, continuation and discovery passed')
+    print('Windows ConPTY: Unicode open/save, CRLF preservation, continuation, discovery, formatter and LSP passed')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

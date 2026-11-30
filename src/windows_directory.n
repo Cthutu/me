@@ -6,16 +6,17 @@ on "windows" {
 
     pub DirectoryScan :: plex {
         handle HANDLE
-        data FindData
-        first bool
+        data   FindData
+        first  bool
     }
-    {
-        pub open :: fn (self : ^Self,
-        scratch : ^arena,
-        path : string) -> void\string {
+    impl DirectoryScan {
+
+        pub open :: fn (self    : ^Self,
+                        scratch : ^arena,
+                        path    : string) -> void\string {
             self.close()
             self.handle = FindFirstFileW(wide(scratch, scratch.pr($"{path}/*")),
-            ^self.data)
+                                         ^self.data)
             on self.handle.as(usize) == INVALID_HANDLE_VALUE => {
                 self.handle = nil
                 return "Cannot enumerate directory"!
@@ -53,6 +54,7 @@ on "windows" {
                 return name
             }
         }
+
     }
 
 }

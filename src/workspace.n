@@ -245,6 +245,7 @@ pub absolute_path :: fn (scratch : ^arena,
     on "windows" {
         return normal_path(scratch, resolved)
     }
+
     on "linux" {
         return resolved
     }
@@ -272,6 +273,7 @@ impl Workspace {
             on "linux" {
                 _ := sys_close(self.lock_fd.as(i32))
             }
+
             on "windows" {
                 _ := CloseHandle(self.lock_fd.as(HANDLE))
             }
@@ -1282,9 +1284,6 @@ test {
         }
     }
 
-    -- A checkpoint may run before presentation has clamped a viewport after
-    -- deletion. Serialise a valid top line without discarding the document.
-
 }
 
 on "linux" {
@@ -1441,11 +1440,6 @@ test {
             assert mounted == 3
         }
     }
-
-    -- A valid checksum must not allow two panes to mount the same view.
-
-    -- Buffer replacement affects only the mounted pane. Killing a shared
-    -- buffer rebinds all its panes without collapsing the layout.
 
 }
 
@@ -1918,14 +1912,6 @@ test {
             assert read_file(^scratch, path)? == states[5]
         }
     }
-
-    -- Recover every applied position, including an entirely undone stack.
-    -- The codec must retain and validate the redo suffix as well as undo.
-
-    -- An unchanged format/save preserves an existing redo branch.
-
-    -- Reformatting after undo is a new edit: replace the redo branch,
-    -- retaining all preceding edits and the ability to undo that format.
 
 }
 

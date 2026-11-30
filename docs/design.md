@@ -2219,3 +2219,9 @@ remains delivered.
   alternative preprocessing directive introducers are outside this delivery.
 - No C LSP or formatter is selected. C saves preserve bytes. Semantic services
   remain future discussion rather than part of this highlighting task.
+
+## Windows support — agreed 30 November 2026
+
+Matt requested a native Windows port on `windows-support`, keeping platform
+implementations under `on "linux"` and `on "windows"`. The original Linux-only
+MS1 scope remains historical; shared editor behaviour stays common to both hosts.

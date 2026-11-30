@@ -7,13 +7,14 @@ on "windows" {
     use windows_process
 
     pub NerdFormatter :: plex {
-        process i32
-        started Instant
+        process   i32
+        started   Instant
         directory [..]u8
-        path [..]u8
-        child Child
+        path      [..]u8
+        child     Child
     }
-    {
+    pub impl NerdFormatter {
+
         pub cancel :: fn (self: ^Self) {
             self.child.close()
             self.process = 0
@@ -35,12 +36,12 @@ on "windows" {
             self.directory.free()
         }
 
-        pub start :: fn (self : ^Self,
-        scratch : ^arena,
-        text : string) -> void\string {
+        pub start :: fn (self    : ^Self,
+                         scratch : ^arena,
+                         text    : string) -> void\string {
             self.cancel()
             executable := installed_nerd(scratch)?
-            root := environment(scratch, "TEMP")
+            root       := environment(scratch, "TEMP")
 
             on root.count == 0 => return "TEMP is unset; cannot format"!
             created := no
@@ -57,7 +58,7 @@ on "windows" {
             on !created => return "Cannot create a unique formatting temporary"!
             defer on self.process == 0 => self.cancel()
             own(^self.path,
-            scratch.pr($"{bytes_text(self.directory)}/source.n"))
+                scratch.pr($"{bytes_text(self.directory)}/source.n"))
             atomic_write(scratch, bytes_text(self.path), text, no)?
             self.child.start(scratch, executable, ["format", bytes_text(self.path)])?
             self.process = 1
@@ -80,14 +81,16 @@ on "windows" {
                     defer self.cancel()
                     on code != 0 => return "Nerd format failed; file not saved"!
                     info := on metadata(scratch, bytes_text(self.path)) {
-                        value => value
-                        else => return "Nerd formatter removed its output"!
+                        value  => value
+                        else   => return "Nerd formatter removed its output"!
                     }
-                    on info.size > 67108864 ||(info.mode & 0xf000) != 0x8000 => return "Invalid Nerd "
+                    on info.size > 67108864 ||
+                        (info.mode & 0xf000) != 0x8000 => return "Invalid Nerd "
                         +"formatter output"!
                     text := read_file(scratch, bytes_text(self.path))?
                     on text.utf8_validate() {
                         _valid => return text
+
                         _error! => return "Nerd formatter produced invalid "
                             +"UTF-8"!
                     }
@@ -102,6 +105,7 @@ on "windows" {
                 }
             }
         }
+
     }
 
 }

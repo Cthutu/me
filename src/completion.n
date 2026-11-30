@@ -313,18 +313,6 @@ impl PromptCompletion {
             }
         }
 
-        -- A bare home component completes like a directory name: add the
-        -- slash first, even if its directory contains only hidden files.
-
-        -- d_reclen is a little-endian u16 at 16, d_type at 18,
-        -- followed by a NUL-terminated byte name at 19 (Linux x86-64).
-
-        -- A bare home component completes like a directory name: add the
-        -- slash first, even if its directory contains only hidden files.
-
-        -- d_reclen is a little-endian u16 at 16, d_type at 18,
-        -- followed by a NUL-terminated byte name at 19 (Linux x86-64).
-
         on "windows" {
             scan : DirectoryScan
             defer scan.close()

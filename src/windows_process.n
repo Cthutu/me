@@ -5,76 +5,76 @@ on "windows" {
     use windows_native
 
     Security :: plex #c {
-        size u32
+        size       u32
         descriptor ^void
-        inherit i32
+        inherit    i32
     }
     JobLimits :: plex #c {
-        process_time i64
-        job_time i64
-        flags u32
+        process_time        i64
+        job_time            i64
+        flags               u32
         minimum_working_set usize
         maximum_working_set usize
-        active_processes u32
-        affinity usize
-        priority u32
-        scheduling u32
+        active_processes    u32
+        affinity            usize
+        priority            u32
+        scheduling          u32
     }
     JobInfo :: plex #c {
-        limits JobLimits
-        io [6]u64
-        process_memory usize
-        job_memory usize
+        limits              JobLimits
+        io                  [6]u64
+        process_memory      usize
+        job_memory          usize
         peak_process_memory usize
-        peak_job_memory usize
+        peak_job_memory     usize
     }
     pub ffi "kernel32" {
-        CreateJobObjectW (security: ^void, name: ^u16) -> HANDLE
-        SetInformationJobObject (job : HANDLE,
-        category : i32,
-        info : ^JobInfo,
-        size : u32) -> i32
+        CreateJobObjectW         (security: ^void, name: ^u16) -> HANDLE
+        SetInformationJobObject  (job      : HANDLE,
+                                  category : i32,
+                                  info     : ^JobInfo,
+                                  size     : u32) -> i32
         AssignProcessToJobObject (job: HANDLE, process: HANDLE) -> i32
-        ResumeThread (thread: HANDLE) -> u32
-        CreateProcessW (application : ^u16,
-        command : ^u16,
-        process_security : ^void,
-        thread_security : ^void,
-        inherit : i32,
-        flags : u32,
-        environment : ^void,
-        directory : ^u16,
-        startup : ^STARTUPINFOA,
-        info : ^PROCESS_INFORMATION) -> i32
-        CreatePipe (reader : ^HANDLE,
-        writer : ^HANDLE,
-        security : ^Security,
-        size : u32) -> i32
-        SetHandleInformation (handle: HANDLE, mask: u32, flags: u32) -> i32
-        PeekNamedPipe (handle : HANDLE,
-        buffer : ^void,
-        size : u32,
-        read : ^u32,
-        available : ^u32,
-        remaining : ^u32) -> i32
-        TerminateProcess (process: HANDLE, exit_code: u32) -> i32
-        CreateNamedPipeW (name : ^u16,
-        mode : u32,
-        pipe_mode : u32,
-        instances : u32,
-        output_size : u32,
-        input_size : u32,
-        timeout : u32,
-        security : ^void) -> HANDLE
-        SetNamedPipeHandleState (handle : HANDLE,
-        mode : ^u32,
-        max_collection : ^u32,
-        timeout : ^u32) -> i32
+        ResumeThread             (thread: HANDLE) -> u32
+        CreateProcessW           (application      : ^u16,
+                                  command          : ^u16,
+                                  process_security : ^void,
+                                  thread_security  : ^void,
+                                  inherit          : i32,
+                                  flags            : u32,
+                                  environment      : ^void,
+                                  directory        : ^u16,
+                                  startup          : ^STARTUPINFOA,
+                                  info             : ^PROCESS_INFORMATION) -> i32
+        CreatePipe               (reader   : ^HANDLE,
+                                  writer   : ^HANDLE,
+                                  security : ^Security,
+                                  size     : u32) -> i32
+        SetHandleInformation     (handle: HANDLE, mask: u32, flags: u32) -> i32
+        PeekNamedPipe            (handle    : HANDLE,
+                                  buffer    : ^void,
+                                  size      : u32,
+                                  read      : ^u32,
+                                  available : ^u32,
+                                  remaining : ^u32) -> i32
+        TerminateProcess         (process: HANDLE, exit_code: u32) -> i32
+        CreateNamedPipeW         (name        : ^u16,
+                                  mode        : u32,
+                                  pipe_mode   : u32,
+                                  instances   : u32,
+                                  output_size : u32,
+                                  input_size  : u32,
+                                  timeout     : u32,
+                                  security    : ^void) -> HANDLE
+        SetNamedPipeHandleState  (handle         : HANDLE,
+                                  mode           : ^u32,
+                                  max_collection : ^u32,
+                                  timeout        : ^u32) -> i32
     }
     -- Quote each argument using Windows command-line escaping, without a shell.
     pub quote_argument :: fn (scratch: ^arena, text: string) -> string {
-        bytes := scratch.alloc_bytes(text.count * 2 + 3)
-        used : usize = 1
+        bytes           := scratch.alloc_bytes(text.count * 2 + 3)
+        used    : usize = 1
         slashes : usize = 0
 
         bytes[0] = '"'
@@ -95,7 +95,7 @@ on "windows" {
                 }
             }
             bytes[used] = byte^
-            used += 1
+            used    += 1
             slashes = 0
         }
         for _index in [0.as(usize) .. slashes * 2] {
@@ -103,16 +103,17 @@ on "windows" {
             used += 1
         }
         bytes[used] = '"'
-        return bytes[.. used + 1].as(string)
+        return bytes[..used + 1].as(string)
     }
 
     pub Child :: plex {
         process HANDLE
-        job HANDLE
-        input HANDLE
-        output HANDLE
+        job     HANDLE
+        input   HANDLE
+        output  HANDLE
     }
-    {
+    impl Child {
+
         pub close :: fn (self: ^Self) {
             on self.input != nil => {
                 _ := CloseHandle(self.input)
@@ -136,16 +137,14 @@ on "windows" {
             self.process = nil
         }
 
-        pub start :: fn (self : ^Self,
-        scratch : ^arena,
-        executable : string,
-        arguments : []string) -> void\string {
+        pub start :: fn (self       : ^Self,
+                         scratch    : ^arena,
+                         executable : string,
+                         arguments  : []string) -> void\string {
             self.close()
             success := no
             defer on !success => self.close()
-            security := Security {
-                size: Security.size.as(u32) descriptor: nil inherit: 1
-            }
+            security           := Security { size: Security.size.as(u32) descriptor: nil inherit: 1 }
             child_out : HANDLE
 
             on CreatePipe(^self.output, ^child_out, ^security, 65536) == 0 => return "Cannot create child output pipe"!
@@ -155,36 +154,36 @@ on "windows" {
             -- A nonblocking named pipe prevents a stalled language server from blocking input.
             name := scratch.pr($"\\\\.\\pipe\\me-{GetCurrentProcessId()}-{self.as(usize)}")
             self.input = CreateNamedPipeW(wide(scratch, name),
-            2 | 0x80000,
-            0,
-            1,
-            65536,
-            65536,
-            0,
-            nil)
+                                          2 | 0x80000,
+                                          0,
+                                          1,
+                                          65536,
+                                          65536,
+                                          0,
+                                          nil)
             on self.input.as(usize) == INVALID_HANDLE_VALUE => {
                 self.input = nil
                 return "Cannot create child input pipe"!
             }
             child_in := CreateFileW(wide(scratch, name),
-            GENERIC_READ,
-            0,
-            (^security).as(^void),
-            OPEN_EXISTING,
-            0,
-            nil)
+                                    GENERIC_READ,
+                                    0,
+                                    (^security).as(^void),
+                                    OPEN_EXISTING,
+                                    0,
+                                    nil)
             on child_in.as(usize) == INVALID_HANDLE_VALUE => return "Cannot "
                 +"connect child input pipe"!
             defer _ := CloseHandle(child_in)
             mode : u32 = 1
             on SetNamedPipeHandleState(self.input, ^mode, nil, nil) == 0 => return "Cannot make child input nonblocking"!
             quiet := CreateFileW(wide(scratch, "NUL"),
-            GENERIC_WRITE,
-            3,
-            (^security).as(^void),
-            OPEN_EXISTING,
-            0,
-            nil)
+                                 GENERIC_WRITE,
+                                 3,
+                                 (^security).as(^void),
+                                 OPEN_EXISTING,
+                                 0,
+                                 nil)
             on quiet.as(usize) == INVALID_HANDLE_VALUE => return "Cannot "
                 +"redirect child diagnostics"!
             defer _ := CloseHandle(quiet)
@@ -218,7 +217,7 @@ on "windows" {
             on self.process == nil => return "Child process is not running"!
             result := WaitForSingleObject(self.process, 0)
             on result == 258 => return nil
-            on result != 0 => return "Cannot wait for child process"!
+            on result != 0   => return "Cannot wait for child process"!
             code : u32
             on GetExitCodeProcess(self.process, ^code) == 0 => return "Cannot "
                 +"obtain child exit status"!
@@ -230,8 +229,8 @@ on "windows" {
             on PeekNamedPipe(self.output, nil, 0, nil, ^available, nil) == 0 => return "Child output closed"!
             on available == 0 => return 0
             count := on available.as(usize) < buffer.count {
-                yes => available
-                else => buffer.count.as(u32)
+                yes   => available
+                else  => buffer.count.as(u32)
             }
             received : u32
             on ReadFile(self.output, buffer.data.as(^void), count, ^received, nil) == 0 => return "Cannot read child output"!
@@ -240,7 +239,8 @@ on "windows" {
 
         pub write :: fn (self: ^Self, bytes: []u8) -> usize\string {
             count := on bytes.count > 4096 {
-                yes => 4096.as(u32) else => bytes.count.as(u32)
+                yes   => 4096.as(u32)
+                else  => bytes.count.as(u32)
             }
             written : u32
 
@@ -250,6 +250,7 @@ on "windows" {
             }
             return written.as(usize)
         }
+
     }
 
 }

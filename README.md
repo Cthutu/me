@@ -1,6 +1,6 @@
 # ME — Matt's Editor
 
-ME is a modal Linux terminal editor written in **Nerd**, using `std.term`.
+ME is a modal Linux and Windows terminal editor written in **Nerd**, using `std.term`.
 MS1 is implemented and debug/release regression-tested, providing precise,
 Notepad-level text editing with persistent continuation,
 shared buffer history, and independent view state. MS2 adds split panes and a
@@ -9,7 +9,7 @@ language services remain future work.
 
 ## Build and run
 
-Requires Linux with procfs mounted, Nerd with the fixes listed in [MS1 progress](docs/ms1-progress.md),
+Requires Linux with procfs mounted or a Windows console, Nerd with the fixes listed in [MS1 progress](docs/ms1-progress.md),
 `just`, and an interactive terminal. Python 3 is needed for developer tooling,
 not for the editor at runtime. No external terminal library is used.
 
@@ -27,7 +27,7 @@ just clean
 ```
 
 `just install` creates `~/.local/bin` if needed and installs the release binary
-as `me`. Ensure `~/.local/bin` is on your `PATH`; no root privileges are needed.
+as `me` (`me.exe` on Windows). Ensure `~/.local/bin` is on your `PATH`; no root privileges are needed.
 
 Recipe aliases: `b` → build, `r` → run, `rel` → release, `c` → check,
 `t` → test, `tt` → test-terminal, `ta` → test-all, and `f` → format.
@@ -679,3 +679,8 @@ and Markdown saving remain byte-preserving. See
 Development validation follows the [iteration test cadence](docs/testing.md):
 keep adding regression tests, use focused checks as needed, and run the full
 suites roughly every 8–10 implementation rounds or when broader checks are warranted.
+
+Windows support uses native Unicode file APIs and `std.term`, with no additional
+runtime dependencies. `just test-terminal` selects the ConPTY suite on Windows
+and the existing PTY suite on Linux. See [testing](docs/testing.md) for current
+validation and prerequisite compiler integration status.
