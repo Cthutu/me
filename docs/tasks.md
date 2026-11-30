@@ -910,5 +910,7 @@ installation follow; final revision and binary identity are recorded on the pane
 - Prerequisite compiler fixes are isolated in Nerd's
   `fix/for-body-declaration` worktree. Compiler integration/install requires
   coordination with the agent using `~/nerd`; no changes to that checkout.
-- Validation and installation are still in progress. The configured PanelCraft
+- Windows debug/release builds, ConPTY integration and all 235 native Me tests
+  passed. Nerd full validation, integration and installation remain pending.
+  The configured PanelCraft
   space returned “Space not found”; this document remains the task record.

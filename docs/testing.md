@@ -40,9 +40,9 @@ preserve UTF-8 arguments and Unicode console input without duplicate key release
   discovery, formatting through the installed Nerd, and real LSP readiness.
 - A pre-existing pane test still expected the last pane to retain its displayed
   buffer; updated to match the empty-buffer behaviour introduced by `973a92c`.
-- The complete native suite is running against an isolated copy of matching
-  compiler/modules. An earlier concurrent run collided with Nerd's generated
-  standard-library test executable; that run is not counted as a pass.
+- Complete native Me suite: **235 tests passed**, using an isolated copy of
+  matching compiler/modules. An earlier concurrent run collided with Nerd's
+  generated standard-library test executable; only the isolated run is counted.
 - Nerd's complete debug/release gate is running after focused regressions passed.
   No compiler integration, push or installation is claimed yet.
 - Linux runtime regressions have not been run on this Windows machine.
