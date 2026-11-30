@@ -940,3 +940,16 @@ installation follow; final revision and binary identity are recorded on the pane
   exercises opening, scrolling, blocked typing, closing/reopening and unchanged
   saved contents after process exit. Reviewed formatting and diff checks passed.
 - No Nerd changes required. The PanelCraft space remains unavailable.
+
+
+### T39 — LSP slow-work handling, stage 1 — done
+
+- Replace fatal ten-second startup/analysis timeout with soft pending status and
+  elapsed time; preserve failures for actual server/transport/protocol errors.
+- Process incoming replies before definition/rename expiry, respecting the
+  four-frame budget and deferring expiry while complete frames remain queued.
+- Ignore late replies after completion/expiry. No server cancellation/progress
+  architecture or Nerd changes in this stage.
+- Five focused native regressions passed. The delayed Windows fake-server test
+  passed slow startup/analysis, editing, stale-batch recovery and actual server
+  exit failure; the previous installed build failed its startup-delay baseline.

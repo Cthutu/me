@@ -12,7 +12,7 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest full native run: **0** (T38).
+- Completed rounds since the latest full native run: **1** (T39).
 - Latest full native run: T38, **223 tests passed** on Windows. This broader run
   covers the new modal input handling and overlay geometry.
 - Latest Windows terminal run: release ConPTY passed Unicode/CRLF saves,
@@ -53,3 +53,24 @@ The ConPTY harness waits for file contents rather than assuming saves finish
 within a fixed delay. Compiler and editor suites need separate module-output
 locations when running concurrently on Windows. Nerd follows its own full
 regression, formatting and direct-install workflow before the final Me install.
+
+
+## LSP slow-work handling, stage 1 — 30 November 2026
+
+Five focused native tests passed: three deterministic aged-timestamp regressions
+for soft startup/analysis status, bounded queued-response ordering and individual
+request expiry/late replies; plus existing diagnostic snapshot/staleness and
+definition response/cancelled-ID coverage. No sleeps are used by the new native
+tests. Release build, reviewed source formatting and diff checks passed.
+
+Windows delayed fake-server integration passed:
+`python tests/windows_lsp_timeout.py --binary _bin/me-release.exe`.
+It keeps startup and analysis pending for more than eleven seconds each, verifies
+elapsed panel status, edits while waiting, discards an outdated batch and reaches
+current diagnostics, saves the intended edit, and checks real server-exit failure.
+The same test failed against the previous installed editor at its startup deadline,
+establishing the regression baseline. Python syntax and diff checks passed.
+
+No full native suite or duplicate build matrix was run for this focused follow-up;
+the recent T38 run remains the latest full suite (223 tests). This is the first
+implementation round since that run.

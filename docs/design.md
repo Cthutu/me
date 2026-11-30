@@ -2247,3 +2247,18 @@ preserving the report's existing staleness rules and size limits. Up/Down,
 PageUp/PageDown and Home/End scroll within bounds; Escape closes. Other input is
 consumed while open. Single-row terminals show the report without a heading.
 No automatic opening policy has been agreed; opening remains manual.
+
+
+## LSP slow-work handling, stage 1 — agreed 30 November 2026
+
+Matt authorised replacing the fatal ten-second startup/analysis deadline with
+soft pending status. The issues panel shows elapsed starting/analysis time;
+`LSP!` remains for actual launch, transport and protocol failures. Existing
+snapshot checks still hide stale diagnostics until the barrier completes.
+
+Definition and rename retain individual ten-second deadlines. Each poll parses
+incoming replies before checking expiry. The four-frame parsing budget remains;
+if another complete frame is queued, request expiry waits for a later poll so
+queued results are not rejected merely because of the budget. Completed or
+expired requests ignore late/duplicate replies. Cancellation and server progress
+reporting belong to a later stage and are not added here.

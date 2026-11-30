@@ -47,7 +47,7 @@ def checked(result):
         raise c.WinError(c.get_last_error())
 
 class Session:
-    def __init__(self, binary, folder, *arguments):
+    def __init__(self, binary, folder, *arguments, environment_overrides=None):
         self.output = bytearray()
         self.process = Process()
         self.console = w.HANDLE()
@@ -71,6 +71,8 @@ class Session:
         home = folder / 'home'
         home.mkdir(exist_ok=True)
         environment = dict(os.environ, HOME=str(home), TERM='xterm-256color')
+        if environment_overrides:
+            environment.update(environment_overrides)
         block = c.create_unicode_buffer('\0'.join(f'{key}={value}' for key, value in sorted(environment.items(), key=lambda item: item[0].upper())) + '\0\0')
         command = c.create_unicode_buffer(subprocess.list2cmdline([str(binary), *arguments]))
         # Avoid copying this test runner's redirected standard handles into

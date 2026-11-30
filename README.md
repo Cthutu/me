@@ -145,6 +145,9 @@ Use `Space d` or `:diagnostics` to open the LSP issues panel. It slides up from
 the bottom and shows server state, failure details or current diagnostics.
 Up/Down, PageUp/PageDown and Home/End scroll; Escape closes it. Long messages
 wrap, and the panel updates as diagnostics arrive. Opening is manual.
+Startup and analysis stay pending while the server works; the panel shows elapsed
+time instead of failing after ten seconds. Definition and rename requests retain
+a ten-second response timeout; delayed replies cannot overwrite an expired result.
 
 Jump history is retained for the current session; revisiting edited files clamps
 saved line/character coordinates to valid cursor positions.
