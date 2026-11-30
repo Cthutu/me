@@ -12,11 +12,14 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed implementation rounds since adopting this policy: **2** (T30/T31, T33/T34).
+- Completed implementation rounds since adopting this policy: **3** (T30/T31, T33/T34, T35).
 - Latest full native run: T29, 231 tests passed at `b23ec90`.
 - Latest full terminal run: T25, all 79 then-existing scenarios passed at
   `868efdb`. Later scenarios have focused coverage, not a full-suite claim.
-- This round: focused file-ranking native regressions and release terminal checks
-  for ranking and final-pane closure; results are recorded in ms1-progress.
+- This round: four focused native C-highlighting tests and one release terminal
+  scenario passed, covering tokenisation, continuation groups, incremental edits/
+  history, mode lifecycle, presentation, panes, save-as and brace matching.
+  The metadata test was rerun after adding explicit split-token edit coverage.
+  No full suite or duplicate build matrix was run.
 - Nerd's separate required compiler gate passed for ce8cf2af (79 passed, zero
   failures, two platform skips); this does not count as a full ME test run.

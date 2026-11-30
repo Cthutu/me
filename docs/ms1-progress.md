@@ -1646,3 +1646,38 @@ reviewed formatting, Python compilation, UTF-8 and diff checks passed. No full M
 suite or repeated build matrix was run under T32; this is cadence round two.
 Required ME commit/push and installation follow; final revision and installed
 binary identity are recorded on the sole agreed-task panel.
+
+
+## T35 — C mode and incremental highlighting
+
+Added exact `.c`/`.h` recognition, C status and a four-space fallback. C source
+uses a Nerd-written lexer and an optional document cache shared by panes.
+Keywords, built-in types, literals/numbers, comments, prefixed and escaped
+strings/characters, directive markers/names and include header names use the
+existing palette; ordinary identifiers remain neutral. `%` now excludes C
+comments and quoted spans. C saves remain byte-preserving, with no C LSP,
+formatter, library dependencies or Nerd compiler changes.
+
+Backslash-LF/CRLF groups are joined before tokenisation, covering split keywords,
+comment delimiters, strings and continued `//` comments/directives. Token ranges
+map back to original physical rows; continuation backslashes use operator colour.
+Edits rewind to the start of affected groups and reuse unchanged suffix groups
+when block-comment state converges. Logical-line boundary checkpoints are
+explicit; interior physical-row checkpoints cannot terminate propagation.
+Metadata is detached on mode changes and remains absent in Plain Text. Macro
+expansion, preprocessing-condition evaluation, semantic identifiers, legacy
+trigraph translation and alternative directive introducers remain outside scope.
+
+Verification: four focused native tests passed for recognition, token categories,
+CRLF/logical continuations and incremental equivalence to full lexing through
+120 deterministic edits with undo/redo and C/Nerd/Markdown/Plain Text changes.
+The metadata test passed again after adding explicit continued-comment removal
+and split-token edits that must recolour earlier physical rows. It checks cached
+repaints do not move the gap, local edits analyse one row and block-comment edits
+propagate. The release `c_highlighting` PTY scenario passed for actual colours,
+brace navigation past comments/strings (including continued comments), shared
+pane presentation, `.h` save-as and Plain Text mode changes with byte fidelity.
+Type checking, reviewed source formatting, Python compilation, UTF-8 and diff
+checks passed. No full ME suite or duplicate debug/release/installed matrix was
+run; this is cadence round three. Required commit/push and `just install` follow;
+final revision and installed binary identity are recorded on the agreed panel.

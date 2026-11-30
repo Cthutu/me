@@ -2192,3 +2192,30 @@ remains delivered.
 - Closing an already fresh empty unnamed final pane is a no-op. Named empty
   buffers and empty buffers with undo history still get a fresh replacement.
   This supersedes the earlier final-pane no-op in §§26/28 and Ctrl+W policy.
+
+## 54. C source highlighting — agreed (T35)
+
+- Recognise exact `.c` and `.h` extensions as C, including save-as and restored
+  documents. Uppercase `.C` and C++ extensions retain the Plain Text fallback.
+  C has a four-space indentation fallback, with existing detection taking
+  precedence; this delivery adds no C-specific indentation rules.
+- Use a stateful lexer written in Nerd, with the existing syntax span categories
+  and optional document-owned metadata. Highlight C keywords and built-in types,
+  literals, preprocessing numbers, quoted strings/characters with prefixes and
+  escapes, comments, directive markers/names and include header names. Leave
+  ordinary identifiers neutral; no typedef/function/macro role guessing.
+- Join backslash-newline continuations before tokenisation, including CRLF.
+  Map logical token spans back to physical lines without changing source bytes.
+  This covers split words/comment delimiters, continued line comments,
+  directives and literals. Continuation backslashes use operator colour.
+- Cache physical rows in logical-line groups. Edit notifications retain known
+  unchanged prefix/suffix rows; rewind edits within a continued group to its
+  beginning. Reanalyse until an unchanged logical-line boundary has the same
+  entering block-comment state. Plain Text allocates no highlighting rows;
+  changing mode releases the old cache. Panes share the document cache.
+- `%` excludes C comment and string/character/header spans. Source highlighting
+  remains lexical: it does not evaluate preprocessing conditions, expand macros,
+  parse declarations or apply semantic colours. Legacy trigraph translation and
+  alternative preprocessing directive introducers are outside this delivery.
+- No C LSP or formatter is selected. C saves preserve bytes. Semantic services
+  remain future discussion rather than part of this highlighting task.

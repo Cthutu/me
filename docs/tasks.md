@@ -885,3 +885,17 @@ formatting with installed Nerd ce8cf2af, Python compilation, UTF-8 and diff chec
 passed. Native final-pane regression added for later suite runs. No full ME
 suite or repeated build matrix was run, following T32. Required commit/push and
 installation follow; final revision and binary identity are recorded on the panel.
+
+### T35 — C mode and incremental source highlighting — done
+
+- Recognise `.c`/`.h`; highlight C tokens, comments, literals and preprocessor
+  directives using optional shared document metadata and existing syntax styles.
+- Tokenise joined backslash-continuation groups, map spans to physical source
+  lines and propagate edits until unchanged lexer state converges.
+- Make `%` ignore comments and strings; keep identifiers neutral, byte-preserving
+  saves and no new dependencies. C LSP/formatter selection remains future work.
+- Added lexical, mode recognition, incremental/history and terminal regressions.
+  Four focused native tests and the release C terminal scenario passed; type
+  checking, reviewed formatting, Python compilation and diff checks passed.
+  No full-suite run this round (T32 cadence round three). Commit/push and
+  installation evidence are recorded on the sole agreed-task panel.

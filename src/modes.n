@@ -3,6 +3,7 @@ pub FileMode :: enum {
     PlainText
     Markdown
     Nerd
+    C
 }
 
 pub recognise_mode :: fn (path: string) -> FileMode {
@@ -18,7 +19,8 @@ pub recognise_mode :: fn (path: string) -> FileMode {
     }
     on dot < start || dot == path.count => return FileMode.PlainText
     suffix := path[dot..]
-    on suffix == ".n" => return FileMode.Nerd
+    on suffix == ".c" || suffix == ".h" => return FileMode.C
+    on suffix == ".n"                   => return FileMode.Nerd
     for expected in [".md", ".markdown"] {
         on suffix.count != expected.count => again
         matches := yes
@@ -37,6 +39,7 @@ pub mode_label :: fn (mode: FileMode) -> string {
         Markdown   => "Markdown"
         PlainText  => "Plain Text"
         Nerd       => "Nerd"
+        C          => "C"
     }
 }
 
@@ -45,6 +48,7 @@ pub default_indent :: fn (mode: FileMode) -> usize {
         Markdown   => 2
         PlainText  => 4
         Nerd       => 4
+        C          => 4
     }
 }
 
@@ -71,4 +75,14 @@ test "file-type recognition uses the final extension and preserves path bytes" {
     }
     assert default_indent(FileMode.Markdown) == 2
     assert default_indent(FileMode.PlainText) == 4
+}
+
+test "C highlighting mode recognises C sources and headers without claiming C++ extensions" {
+    assert recognise_mode("/project/main.c") == FileMode.C
+    assert recognise_mode("include/api.h") == FileMode.C
+    assert recognise_mode("main.c.bak") == FileMode.PlainText
+    assert recognise_mode("main.cpp") == FileMode.PlainText
+    assert recognise_mode("main.C") == FileMode.PlainText
+    assert mode_label(FileMode.C) == "C"
+    assert default_indent(FileMode.C) == 4
 }

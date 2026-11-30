@@ -620,3 +620,11 @@ the read-only discovery and cancellation policy.
 The user accepted basename-first scored ranking with path fallback, slash-aware
 path queries and deterministic shorter-path/alphabetical ties (design §52).
 Filename-only filtering was considered; path searching remains available.
+
+## C highlighting (T35) — settled
+
+The user accepted a C mode using incremental stateful lexing, optional shared
+line metadata, `.c`/`.h` recognition and brace matching that skips strings and
+comments. Ordinary identifiers remain neutral pending semantic information.
+C LSP and formatting are later work, with providers unchosen. Design §54 records
+the delivery defaults and lexical limits.

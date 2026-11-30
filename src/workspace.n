@@ -1,4 +1,5 @@
 use buffer
+use c_syntax
 use codec
 use document
 use formatter
@@ -31,6 +32,7 @@ pub DocumentEntry :: plex {
     stamp             ?Stat
     candidate         ?Stat
     syntax            ?MarkdownSyntax
+    c_syntax          ?CSyntax
     nerd_syntax       ?NerdSyntax
     language_identity u64  -- Runtime-only provider identity; never persisted.
 }
@@ -58,6 +60,10 @@ impl DocumentEntry {
             else => {
             }
         }
+        on self.c_syntax => [cache] {
+            cache.release()
+        }
+        self.c_syntax = nil
         self.syntax = nil
         self.nerd_syntax = nil
         self.text.line_changes = nil
@@ -66,8 +72,33 @@ impl DocumentEntry {
     -- This optional typed store is attached on demand. Plain Text never needs
     -- line rows; leaving a highlighted mode releases its metadata and observer.
     pub update_syntax :: fn (self: ^Self) -> usize {
+        on self.file_mode() == FileMode.C => {
+            on self.syntax != nil ||
+                self.nerd_syntax != nil => self.release_syntax()
+            cache            := on self.c_syntax { current => current else => CSyntax { ... } }
+            observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
+            prefix   : usize = 0
+            suffix   : usize = 0
+
+            on self.c_syntax != nil &&
+                observed.base_revision == cache.revision &&
+                observed.observed_revision == self.text.storage.revision() => {
+                prefix = observed.prefix
+                suffix = observed.suffix
+            }
+            analysed := cache.update(self.text.text(),
+                                     self.text.lines[..],
+                                     self.text.storage.revision(),
+                                     prefix,
+                                     suffix)
+            observed.reset(self.text.storage.revision(), self.text.lines.count)
+            self.text.line_changes = observed
+            self.c_syntax = cache
+            return analysed
+        }
         on self.file_mode() == FileMode.Nerd => {
-            on self.syntax != nil => self.release_syntax()
+            on self.syntax != nil ||
+                self.c_syntax != nil => self.release_syntax()
             cache            := on self.nerd_syntax { current => current else => NerdSyntax { ... } }
             observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
             prefix   : usize = 0
@@ -93,7 +124,8 @@ impl DocumentEntry {
             self.release_syntax()
             return 0
         }
-        on self.nerd_syntax != nil => self.release_syntax()
+        on self.nerd_syntax != nil ||
+            self.c_syntax != nil => self.release_syntax()
         cache            := on self.syntax { current => current else => MarkdownSyntax { ... } }
         observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
         prefix   : usize = 0
@@ -119,6 +151,7 @@ impl DocumentEntry {
     pub syntax_style :: fn (self   : ^Self,
                             line   : usize,
                             offset : usize) -> SyntaxStyle {
+        on self.c_syntax => [cache] return cache.line_style(line, offset)
         on self.nerd_syntax {
             cache => return cache.line_style(line, offset)
 
@@ -1837,4 +1870,168 @@ test "closing the last pane mounts an empty buffer and retains unsaved work" {
     assert workspace.panes.mounted(workspace.surface.view_id)
     workspace.close_pane()
     assert workspace.documents.count == 2
+}
+
+test {
+
+    assert_c_analysis :: fn (entry: ^DocumentEntry) -> usize {
+        analysed            := entry.update_syntax()
+        reference : CSyntax
+
+        defer reference.release()
+        _ := reference.update(entry.text.text(),
+                              entry.text.lines[..],
+                              entry.text.storage.revision(),
+                              0,
+                              0)
+        on entry.c_syntax {
+            cache => {
+                assert cache.lines.count == reference.lines.count
+                for index, actual in cache.lines {
+                    expected := ^reference.lines[index]
+                    assert actual.input == expected.input && actual.output == expected.output
+                    assert actual.length == expected.length
+                    assert actual.spans.count == expected.spans.count
+                    for span_index, span in actual.spans {
+                        assert span^ == expected.spans[span_index]
+                    }
+                    for offset in [0.as(usize) .. actual.length + 1] {
+                        assert cache.line_style(index, offset) == reference.line_style(index, offset)
+                    }
+                }
+            }
+
+            else => {
+                assert no
+            }
+        }
+        return analysed
+    }
+
+    exercise_c_analysis :: fn () -> void\EditError {
+        entry : DocumentEntry
+        defer entry.release()
+        own(^entry.path, "/main.c")
+        source : [..]u8
+        defer source.free()
+        for _line in [0 .. 100] {
+            for byte in """
+    int value;
+    """ {
+                source.push(byte^)
+            }
+        }
+        entry.text.load(bytes_text(source))?
+        assert assert_c_analysis(^entry) == 101
+        assert entry.c_syntax != nil && entry.syntax == nil && entry.nerd_syntax == nil
+        gap := entry.text.storage.gap_start
+        assert entry.update_syntax() == 0 && entry.text.storage.gap_start == gap
+        middle := entry.text.line_start(50)
+        _      := entry.text.edit({ start: middle end: middle + 1 }, "I")?
+
+        assert assert_c_analysis(^entry) == 1
+        _ := entry.text.edit({ start: middle end: middle }, "/*")?
+        assert assert_c_analysis(^entry) > 40
+        _            := entry.text.undo_edit()
+        _            := assert_c_analysis(^entry)
+        seed : usize = 31
+
+        for step in [0 .. 120] {
+            seed = (seed * 251 + 17) % 65521
+            start := seed % (entry.text.text().count + 1)
+            end   := start + seed % 4
+
+            on end > entry.text.text().count => end = entry.text.text().count
+            replacements := [
+                "x",
+                "",
+                "\n",
+                "\r\n",
+                "/*",
+                "*/",
+                "//",
+                """
+                    \\
+                    """,
+                "\"",
+                "'",
+            ]
+            _ := entry.text.edit({ start end }, replacements[seed % 10])?
+            on step % 5 == 4 => {
+                _ := assert_c_analysis(^entry)
+            }
+            on step % 11 == 10 => {
+                _ := entry.text.undo_edit()
+            }
+            on step % 17 == 16 => {
+                _ := entry.text.redo_edit()
+            }
+        }
+        _ := assert_c_analysis(^entry)
+        entry.text.load("""
+            // continued \\
+            } comment
+            int value;
+            """)?
+        _ := assert_c_analysis(^entry)
+        on entry.c_syntax => [cache] {
+            assert cache.line_style(1, 0) == SyntaxStyle.Comment
+        }
+        _ := entry.text.edit({ start: 13 end: 14 }, "")?
+        _ := assert_c_analysis(^entry)
+
+        on entry.c_syntax => [cache] {
+            assert cache.line_style(1, 0) == SyntaxStyle.Operator
+        }
+        _ := entry.text.undo_edit()
+        _ := assert_c_analysis(^entry)
+
+        on entry.c_syntax => [cache] {
+            assert cache.line_style(1, 0) == SyntaxStyle.Comment
+        }
+        -- An edit inside a continued token must also recolour its first row.
+        entry.text.load("""
+            in\\
+            t value;
+            """)?
+        _ := assert_c_analysis(^entry)
+        on entry.c_syntax => [cache] {
+            assert cache.line_style(0, 0) == SyntaxStyle.Type
+        }
+        _ := entry.text.edit({ start: 4 end: 5 }, "x")?
+        _ := assert_c_analysis(^entry)
+
+        on entry.c_syntax => [cache] {
+            assert cache.line_style(0, 0) == SyntaxStyle.Text
+        }
+        _ := entry.text.undo_edit()
+        _ := assert_c_analysis(^entry)
+
+        on entry.c_syntax => [cache] {
+            assert cache.line_style(0, 0) == SyntaxStyle.Type
+        }
+        own(^entry.path, "/header.h")
+        _ := assert_c_analysis(^entry)
+        own(^entry.path, "/main.n")
+        _ := entry.update_syntax()
+        assert entry.c_syntax == nil && entry.nerd_syntax != nil
+        own(^entry.path, "/notes.md")
+        _ := entry.update_syntax()
+        assert entry.c_syntax == nil && entry.nerd_syntax == nil && entry.syntax != nil
+        own(^entry.path, "/notes.txt")
+        _ := entry.update_syntax()
+        assert entry.c_syntax == nil && entry.syntax == nil && entry.text.line_changes == nil
+    }
+
+}
+
+test "C highlighting metadata converges through edits undo and mode changes" {
+    on exercise_c_analysis() {
+        _success => {
+        }
+
+        error! => {
+            assert no, error.show()
+        }
+    }
 }

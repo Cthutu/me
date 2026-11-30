@@ -233,6 +233,15 @@ impl Editor {
                 }
             }
         }
+        on entry.c_syntax => [cache] {
+            for line, row in cache.lines {
+                for span in row.spans {
+                    on span.style == SyntaxStyle.String || span.style == SyntaxStyle.Comment => excluded.push(TextRange {
+                        start: entry.text.line_start(line) + span.start end: entry.text.line_start(line) + span.end
+                    })
+                }
+            }
+        }
         on entry.syntax => [cache] {
             for line, row in cache.lines {
                 for span in row.spans {

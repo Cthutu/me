@@ -204,7 +204,7 @@ All six letters remain literal text in Insert and prompts.
 
 `*` uses the whole Unicode letter/digit/underscore word at the active caret,
 ignores partial and differently cased words, and wraps. `%` requires a brace
-under the caret and skips Nerd strings/comments and Markdown code spans/fences.
+under the caret and skips Nerd/C strings/comments and Markdown code spans/fences.
 Plain Text matches braces literally. Successful `*`, `%` and labelled-find jumps
 also participate in Alt+Left/Right history for named buffers.
 
@@ -526,7 +526,17 @@ refused without rewriting the file. A UTF-8 BOM is retained but hidden/protected
 from ordinary editing. Existing tabs, mixed LF/CRLF endings and absent final
 newlines are preserved. New endings use a local/majority inference, with LF as
 the fallback. Loading preserves source bytes. Saving preserves them too, except
-that Nerd-mode saves run the installed `nerd format` as described below.
+that T35 adds C mode for `.c` and `.h` with incremental stateful source highlighting.
+It colours keywords, built-in types, numbers, strings/characters, comments and
+preprocessor directives/header names. Backslash continuations are joined for
+lexing and mapped back to the original physical lines, including CRLF. Panes
+share an optional document cache; edits propagate until lexical state converges.
+Ordinary identifiers stay neutral. `%` ignores comments and quoted text.
+C uses a four-space indentation fallback and byte-preserving saves; no C LSP or
+formatter is enabled. This is lexical highlighting without macro expansion,
+conditional-preprocessor evaluation or legacy trigraph translation.
+
+Nerd-mode saves run the installed `nerd format` as described below.
 Intelligent indentation applies when editing.
 Linux byte filenames are retained exactly and sanitised only for display.
 Dot segments are resolved by Linux, not lexically collapsed across symlinks.
@@ -660,7 +670,7 @@ buffer edits and the destination. Formatting runs in the background with a
 30-second child-process deadline; formatter output never reaches the terminal.
 Editing its buffer cancels the pending save. Quitting or killing a buffer also
 cancels pending formatting. `:wq` waits for each Nerd buffer before exiting;
-changing any buffer during its pending save cancels save-and-quit. Plain Text
+changing any buffer during its pending save cancels save-and-quit. Plain Text, C
 and Markdown saving remain byte-preserving. See
 [design §35](docs/design.md#35-file-type-modes-m1-t9--in-progress) and
 [agreed tasks](docs/tasks.md).

@@ -1,0 +1,397 @@
+use syntax
+
+-- Checkpoints describe logical-line boundaries. Interior physical rows are
+-- marked continued and are always reanalysed from their logical-line start.
+pub CState :: plex {
+    block     bool
+    continued bool
+}
+
+pub CLine :: plex {
+    input  CState
+    output CState
+    length usize
+    spans  [..]SyntaxSpan
+}
+
+impl CLine {
+
+    pub release :: fn (self: ^Self) {
+        self.spans.free()
+    }
+
+    add :: fn (self: ^Self, start: usize, end: usize, style: SyntaxStyle) {
+        on end > start => self.spans.push(SyntaxSpan { start end style })
+    }
+
+}
+
+identifier_start :: fn (byte: u8) => (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || byte == '_' || byte >= 128
+
+identifier_byte :: fn (byte: u8) => identifier_start(byte) || (byte >= '0' && byte <= '9')
+
+digit :: fn (byte: u8) => byte >= '0' && byte <= '9'
+
+word_style :: fn (word: string) -> SyntaxStyle {
+    return on word {
+        "auto", "break", "case", "const", "continue", "default", "do", "else", "enum", "extern", "for", "goto", "if", "inline", "register", "restrict", "return", "sizeof", "static", "struct", "switch", "typedef", "union", "volatile", "while", "_Alignas", "_Alignof", "_Atomic", "_Generic", "_Noreturn", "_Static_assert", "_Thread_local", "alignas", "alignof", "constexpr", "static_assert", "thread_local", "typeof", "typeof_unqual"  => SyntaxStyle.Keyword
+        "char", "double", "float", "int", "long", "short", "signed", "unsigned", "void", "_Bool", "_Complex", "_Imaginary", "_BitInt", "_Decimal32", "_Decimal64", "_Decimal128", "bool"                                                                                                                                                                                                                                                         => SyntaxStyle.Type
+        "true", "false", "nullptr"                                                                                                                                                                                                                                                                                                                                                                                                               => SyntaxStyle.Literal
+        else                                                                                                                                                                                                                                                                                                                                                                                                                                     => SyntaxStyle.Text
+    }
+}
+
+-- Backslash-newline splicing happens before tokenisation. This lexer receives
+-- one joined logical line, so even split comment delimiters remain correct.
+lex_logical :: fn (text: string, block: bool) -> CLine {
+    line : CLine
+    line.length = text.count
+    line.output.block = block
+    position       : usize = 0
+    leading                := yes
+    directive_name         := no
+    header                 := no
+
+    for position < text.count {
+        start := position
+        on line.output.block => {
+            for position < text.count {
+                on position + 1 < text.count &&
+                    text[position..position + 2] == "*/" => {
+                    position += 2
+                    line.output.block = no
+                    break
+                }
+                position += 1
+            }
+            line.add(start, position, SyntaxStyle.Comment)
+            again
+        }
+        byte := text[position]
+        on byte == ' ' ||
+            byte == '\t' ||
+            byte == '\r' ||
+            byte == 11 ||
+            byte == 12 => {
+            position += 1
+            again
+        }
+        on position + 1 < text.count &&
+            text[position..position + 2] == "//" => {
+            line.add(position, text.count, SyntaxStyle.Comment)
+            break
+        }
+        on position + 1 < text.count &&
+            text[position..position + 2] == "/*" => {
+            line.output.block = yes
+            position += 2
+            line.add(start, position, SyntaxStyle.Comment)
+            again
+        }
+        on leading &&
+            byte == '#' => {
+            line.add(position, position + 1, SyntaxStyle.Marker)
+            position       += 1
+            leading        = no
+            directive_name = yes
+            again
+        }
+        leading = no
+        on header &&
+            byte == '<' => {
+            position += 1
+            for position < text.count && text[position] != '>' {
+                position += 1
+            }
+            on position < text.count => position += 1
+            line.add(start, position, SyntaxStyle.String)
+            header = no
+            again
+        }
+        quote := position
+        on (byte == 'L' || byte == 'u' || byte == 'U') &&
+            position + 1 < text.count => {
+            quote += 1
+            on byte == 'u' &&
+                text[quote] == '8' &&
+                quote + 1 < text.count => quote += 1
+        }
+        on text[quote] == '"' ||
+            text[quote] == '\'' => {
+            delimiter := text[quote]
+
+            position = quote + 1
+            for position < text.count {
+                next := text[position]
+
+                position += 1
+                on next == '\\' => {
+                    on position < text.count => position += 1
+                    again
+                }
+                on next == delimiter => break
+            }
+            line.add(start, position, SyntaxStyle.String)
+            header         = no
+            directive_name = no
+            again
+        }
+        on identifier_start(byte) => {
+            position += 1
+            for position < text.count &&
+                identifier_byte(text[position]) {
+                position += 1
+            }
+            word  := text[start..position]
+            style := word_style(word)
+
+            on directive_name => {
+                style          = SyntaxStyle.Marker
+                header         = word == "include" || word == "include_next" || word == "embed"
+                directive_name = no
+            }
+            on style != SyntaxStyle.Text => line.add(start, position, style)
+            again
+        }
+        on digit(byte) ||
+            byte == '.' && position + 1 < text.count && digit(text[position + 1]) => {
+            position += 1
+            for position < text.count {
+                next     := text[position]
+                previous := text[position - 1]
+
+                on identifier_byte(next) || next == '.' || next == '\'' || (next == '+' || next == '-') && (previous == 'e' || previous == 'E' || previous == 'p' || previous == 'P') {
+                    yes   => position += 1
+                    else  => break
+                }
+            }
+            line.add(start, position, SyntaxStyle.Number)
+            again
+        }
+        header         = no
+        directive_name = no
+        line.add(position, position + 1, SyntaxStyle.Operator)
+        position += 1
+    }
+    return line
+}
+
+pub CSyntax :: plex {
+    ready    bool
+    revision u64
+    lines    [..]CLine
+}
+
+impl CSyntax {
+
+    pub release :: fn (self: ^Self) {
+        for line in self.lines {
+            line.release()
+        }
+        self.lines.free()
+    }
+
+    pub update :: fn (self     : ^Self,
+                      text     : string,
+                      starts   : []usize,
+                      revision : u64,
+                      prefix   : usize,
+                      suffix   : usize) -> usize {
+        on self.ready && self.revision == revision => return 0
+        first := on self.ready {
+            yes   => prefix
+            else  => 0.as(usize)
+        }
+        on first > self.lines.count => first = self.lines.count
+        on first > starts.count => first = starts.count
+        for first > 0 && self.lines[first - 1].output.continued {
+            first -= 1
+        }
+        retained := on self.ready {
+            yes   => suffix
+            else  => 0.as(usize)
+        }
+        on retained > self.lines.count - first => retained = self.lines.count - first
+        on retained > starts.count - first => retained = starts.count - first
+        on starts.count == self.lines.count {
+            yes => {
+                for index in [first .. self.lines.count - retained] {
+                    self.lines[index].release()
+                    self.lines[index] = CLine { ... }
+                }
+            }
+
+            else => {
+                next : [..]CLine
+                next.resize_to(starts.count)
+                for index in [0.as(usize) .. first] {
+                    next[index] = self.lines[index]
+                }
+                for index in [0.as(usize) .. retained] {
+                    next[starts.count - retained + index] = self.lines[self.lines.count - retained + index]
+                }
+                for index in [first .. self.lines.count - retained] {
+                    self.lines[index].release()
+                }
+                self.lines.free()
+                self.lines = next
+            }
+        }
+        block := no
+        on first > 0 => block = self.lines[first - 1].output.block
+        index               := first
+        logical : [..]u8
+        offsets : [..]usize
+
+        defer logical.free()
+        defer offsets.free()
+        for index < starts.count {
+            state := CState { block continued: no }
+            on index >= starts.count - retained &&
+                self.lines[index].input == state => break
+            logical.clear()
+            offsets.clear()
+            last := index
+            for {
+                offsets.push(logical.count)
+                end := on last + 1 < starts.count {
+                    yes   => starts[last + 1] - 1
+                    else  => text.count
+                }
+                on end > starts[last] && text[end - 1] == '\r' => end -= 1
+                continued   := last + 1 < starts.count && end > starts[last] && text[end - 1] == '\\'
+                content_end := end
+
+                on continued => content_end -= 1
+                for byte in text[starts[last]..content_end] {
+                    logical.push(byte^)
+                }
+                self.lines[last].release()
+                self.lines[last] = CLine { length: end - starts[last] ... }
+                self.lines[last].input = CState { block continued: last != index }
+                self.lines[last].output.continued = continued
+                on !continued => break
+                last += 1
+            }
+            tokens := lex_logical(logical[..].as(string), block)
+
+            block = tokens.output.block
+            span_index : usize = 0
+            for row in [index .. last + 1] {
+                line := ^self.lines[row]
+                line.output.block = block
+                start := offsets[row - index]
+                end   := on row < last { yes => offsets[row - index + 1] else => logical.count }
+
+                for span_index < tokens.spans.count &&
+                    tokens.spans[span_index].end <= start {
+                    span_index += 1
+                }
+                cursor := span_index
+                for cursor < tokens.spans.count &&
+                    tokens.spans[cursor].start < end {
+                    span  := tokens.spans[cursor]
+                    lower := span.start
+                    upper := span.end
+
+                    on lower < start => lower = start
+                    on upper > end => upper = end
+                    line.add(lower - start, upper - start, span.style)
+                    cursor += 1
+                }
+                on line.output.continued => line.add(line.length - 1, line.length, SyntaxStyle.Operator)
+            }
+            tokens.release()
+            index = last + 1
+        }
+        self.ready = yes
+        self.revision = revision
+        return index - first
+    }
+
+    pub line_style :: fn (self     : ^Self,
+                          line     : usize,
+                          position : usize) -> SyntaxStyle {
+        on line >= self.lines.count ||
+            position >= self.lines[line].length => return SyntaxStyle.Text
+        spans         := self.lines[line].spans[..]
+        lower : usize = 0
+        upper         := spans.count
+
+        for lower < upper {
+            middle := lower + (upper - lower) / 2
+            on spans[middle].end <= position {
+                yes   => lower = middle + 1
+                else  => upper = middle
+            }
+        }
+        on lower < spans.count &&
+            spans[lower].start <= position => return spans[lower].style
+        return SyntaxStyle.Text
+    }
+
+}
+
+test {
+
+    analyse_c :: fn (cache: ^CSyntax, text: string) {
+        starts : [..]usize
+        defer starts.free()
+        starts.push(0)
+        for index, byte in text {
+            on byte^ == '\n' => starts.push(index + 1)
+        }
+        _ := cache.update(text, starts[..], 1, 0, 0)
+        for line in cache.lines {
+            previous : usize = 0
+            for span in line.spans {
+                assert span.start >= previous && span.end <= line.length && span.end > span.start
+                previous = span.end
+            }
+        }
+    }
+
+}
+
+test "C highlighting classifies tokens without guessing identifier roles" {
+    cache : CSyntax
+    defer cache.release()
+    analyse_c(^cache,
+              "int value = 0x1.fp+2; return u8\"/*literal*/\"; // comment\n#include <stdio.h>\n#define LIMIT 12\nstruct Item *item; typedef int Alias; Alias other;\n_Bool flag = true; char ch = L'\\n';")
+    assert cache.line_style(0, 0) == SyntaxStyle.Type
+    assert cache.line_style(0, 4) == SyntaxStyle.Text
+    assert cache.line_style(0, 12) == SyntaxStyle.Number
+    assert cache.line_style(0, 22) == SyntaxStyle.Keyword
+    assert cache.line_style(0, 29) == SyntaxStyle.String
+    assert cache.line_style(0, 46) == SyntaxStyle.Comment
+    assert cache.line_style(1, 0) == SyntaxStyle.Marker
+    assert cache.line_style(1, 1) == SyntaxStyle.Marker
+    assert cache.line_style(1, 9) == SyntaxStyle.String
+    assert cache.line_style(2, 8) == SyntaxStyle.Text
+    assert cache.line_style(2, 14) == SyntaxStyle.Number
+    assert cache.line_style(3, 0) == SyntaxStyle.Keyword
+    assert cache.line_style(3, 7) == SyntaxStyle.Text
+    assert cache.line_style(3, 37) == SyntaxStyle.Text
+    assert cache.line_style(4, 13) == SyntaxStyle.Literal
+    assert cache.line_style(4, 29) == SyntaxStyle.String
+}
+
+test "C highlighting splices logical lines before comments strings and tokens" {
+    cache : CSyntax
+    defer cache.release()
+    analyse_c(^cache,
+              "// continued \\\r\n} still comment\r\nint value;\n/\\\n* block {\n} */ char *s = \"a\\\nb}\";\nin\\\nt x;\n#define FOO(x) \\\n    ((x) + 1)\n\"unfinished\nint after;\n")
+    assert cache.line_style(1, 0) == SyntaxStyle.Comment
+    assert cache.line_style(2, 0) == SyntaxStyle.Type
+    assert cache.line_style(3, 0) == SyntaxStyle.Comment
+    assert cache.line_style(4, 0) == SyntaxStyle.Comment
+    assert cache.line_style(5, 0) == SyntaxStyle.Comment
+    assert cache.line_style(5, 5) == SyntaxStyle.Type
+    assert cache.line_style(6, 0) == SyntaxStyle.String
+    assert cache.line_style(7, 0) == SyntaxStyle.Type
+    assert cache.line_style(8, 0) == SyntaxStyle.Type
+    assert cache.line_style(9, 0) == SyntaxStyle.Marker
+    assert cache.line_style(10, 11) == SyntaxStyle.Number
+    assert cache.line_style(11, 0) == SyntaxStyle.String
+    assert cache.line_style(12, 0) == SyntaxStyle.Type
+}
