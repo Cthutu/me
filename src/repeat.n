@@ -45,7 +45,8 @@ pub recordable :: fn (command: Command) -> bool {
         Copy,
         Cut,
         Paste,
-        Change => yes
+        Change,
+        ChangeLine => yes
 
         else => no
     }

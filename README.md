@@ -114,7 +114,7 @@ these letters remain literal text in Insert and prompts.
 | F2 | Prompt for a Nerd symbol rename and apply on Enter |
 | `q` | Select a line; repeats extend |
 | `y` / `x` / `v` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
-| `c` | Delete selection and enter Insert; no selection just enters Insert |
+| `c` / `cc` | Change a selection / current line and enter Insert; line changes retain indentation and the line ending |
 | `d` | Delete an existing selection immediately; otherwise begin pending `dd` |
 | `dd` / `3dd` | Delete the current line / three lines; retain Normal and clipboard |
 | Backspace | Insert: delete backwards or delete selection; Normal: delete selection only |
@@ -476,13 +476,16 @@ directories append `/` so you can continue into them.
 
 Ambiguous matches expand their common prefix and open a list in the existing
 bottom message area **above the command-entry line, which stays on the terminal's
-last row**. **Up/Down** or further **Tab** changes the selected match;
-**Enter** accepts it into the prompt **without executing the command**. Press
-Enter again to open/save. **Escape** dismisses only the list, retaining your
+last row**. **Up/Down** changes the selected match. For filename matches,
+**Tab** or **Enter** accepts it into the prompt **without executing the command**;
+Tab on a directory also completes its next component until another choice is
+needed. Further Tabs continue through unique path components. Command-name
+lists retain Tab cycling and Enter acceptance. Press Enter from the ordinary
+prompt to open/save. **Escape** dismisses only the list, retaining your
 path; another Escape cancels the prompt. While the list is open, typing and
 Backspace keep filtering it, even with one or zero matches. Filtering does not
-silently expand your typed query; Enter accepts a valid match, and with no matches
-it does nothing. Deletion can widen results again. Moving the prompt caret closes
+silently expand your typed query; Tab/Enter accepts a valid filename match,
+and with no matches either does nothing. Deletion can widen results again. Moving the prompt caret closes
 the list. Entering non-file arguments (such as the number in `:buffer N`) also
 ends command-name completion. No-match/directory errors leave files intact.
 
@@ -652,3 +655,8 @@ changing any buffer during its pending save cancels save-and-quit. Plain Text
 and Markdown saving remain byte-preserving. See
 [design §35](docs/design.md#35-file-type-modes-m1-t9--in-progress) and
 [agreed tasks](docs/tasks.md).
+
+
+Development validation follows the [iteration test cadence](docs/testing.md):
+keep adding regression tests, use focused checks as needed, and run the full
+suites roughly every 8–10 implementation rounds or when broader checks are warranted.

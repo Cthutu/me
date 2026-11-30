@@ -2133,3 +2133,37 @@ remains delivered.
 - `fS` targets uppercase S without including lowercase s. Keep the existing
   cancellation behaviour for Escape/Ctrl+G, navigation, unsupported modified
   commands, resize and stale views. No text or undo history changes.
+
+
+## 49. Tab accepts filename matches — agreed (T30)
+
+- In an open filename-completion list, Tab accepts the selected match like
+  Enter, without executing the command. Up/Down chooses among ambiguous
+  candidates; typing/deletion continues to filter, including one/zero matches.
+- If the accepted match is a directory, Tab immediately completes the next
+  component or displays its ambiguous list. Further Tabs continue through path
+  components. Empty candidate lists are harmless. Command-name Tab cycling and
+  Enter behaviour remain unchanged. This supersedes filename Tab cycling in §25.
+
+## 50. Change complete lines with indentation — agreed (T31)
+
+- Unselected Normal c becomes a pending command; cc empties the current line's
+  content, retains its existing whitespace indentation and line separator, and
+  enters Insert at the first position after that indentation. Escape or an
+  invalid continuation cancels the prefix without editing. Status shows c.
+- A linewise selection followed by c uses the same operation. qc changes one
+  line; a multiple-line selection collapses to one indented empty line, keeping
+  the first line's indentation and final selected line's separator. Empty/last
+  lines work without inventing a newline. Character/word selections retain
+  ordinary change behaviour. Changes are reversible and recordable.
+- This supersedes the earlier unselected-c immediate Insert behaviour.
+
+## 51. Faster iteration while retaining regression tests — agreed (T32)
+
+- Continue creating regression tests. Invoke focused checks as needed rather
+  than all tests after every change. Run full native/terminal suites roughly
+  every 8–10 implementation rounds, or sooner when judgement and risk warrant.
+- Avoid routine repeated debug/release/installed matrices. Track cadence and
+  actual broad results in docs/testing.md; keep formatting, appropriate checks,
+  commit/push and installation requirements. This is a manual cadence, not a
+  mandatory new gate or a reason to skip adding tests.

@@ -606,7 +606,16 @@ impl Editor {
     }
     pub complete_prompt :: fn (self: ^Self, scratch: ^arena) -> void\string {
         on self.completion.active => {
-            on self.completion.items.count > 0 => self.completion.selected = (self.completion.selected + 1) % self.completion.items.count
+            on self.completion.command_mode {
+                yes => {
+                    on self.completion.items.count > 0 => self.completion.selected = (self.completion.selected + 1) % self.completion.items.count
+                }
+                else => {
+                    on self.completion.items.count == 0 => return
+                    self.accept_completion(scratch)
+                    on bytes_text(self.prompt).ends_with("/") => self.complete_prompt(scratch)?
+                }
+            }
             return
         }
         raw := bytes_text(self.prompt)
@@ -1551,6 +1560,27 @@ impl Editor {
             yes => width else => default_indent(self.workspace.active_document().file_mode())
         }
     }
+    change_line :: fn (self: ^Self) -> void\string {
+        doc := ^self.workspace.active_document().text
+        view := ^self.workspace.active_view().interaction
+        first := doc.line_at(view.selection.active)
+        last := first
+        on view.linewise && !view.selection.empty() => {
+            first = doc.line_at(view.selection.start())
+            last = doc.line_at(view.selection.end())
+            on last > first && view.selection.end() == doc.line_start(last) => last -= 1
+        }
+        view.selection = Selection {
+            anchor: doc.first_text(first) active: doc.line_end(last)
+        }
+        on view.replace_selection(doc, "") {
+            _ok => {
+            }
+            _error! => return "Cannot change line"!
+        }
+        view.state = Interaction.Insert
+    }
+
     -- Enter and line-opening commands create one edit, including indentation.
     newline :: fn (self: ^Self, scratch: ^arena, key: u32) -> void\string {
         entry := self.workspace.active_document()
@@ -1703,6 +1733,7 @@ impl Editor {
         self.recording.active = no
         self.workspace.active_view().keyboard.count = 0
         self.workspace.active_view().keyboard.delete_count = 0
+        self.workspace.active_view().keyboard.change_pending = no
         self.tell("Recording cancelled")
     }
     pub start_recording :: fn (self: ^Self) -> void\string {
@@ -2306,13 +2337,19 @@ impl Editor {
                     _error! => return "Cannot paste"!
                 }
             }
+            ChangeLine => self.change_line()?
             Change => {
-                on view.replace_selection(doc, "") {
-                    _success => {
+                on view.linewise {
+                    yes => self.change_line()?
+                    else => {
+                        on view.replace_selection(doc, "") {
+                            _ok => {
+                            }
+                            _error! => return "Cannot change selection"!
+                        }
+                        view.state = Interaction.Insert
                     }
-                    _error! => return "Cannot change selection"!
                 }
-                view.state = Interaction.Insert
             }
             Save => {
                 on entry.path.count == 0 {
@@ -2574,6 +2611,20 @@ impl Editor {
             self.cancel_recording()
             return
         }
+        on self.workspace.active_view().keyboard.change_pending => {
+            on key.scan_code == TermScanCode.Escape => {
+                self.workspace.active_view().keyboard.change_pending = no
+                self.suppress_character = key.character != nil
+                return
+            }
+            printable := key.character != nil && (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) == 0
+            on !printable => {
+                self.workspace.active_view().keyboard.change_pending = no
+                self.suppress_character = key.character != nil
+                self.tell("Expected c to change the line; Escape cancels")
+                return
+            }
+        }
         on self.workspace.active_view().keyboard.delete_count > 0 => {
             on key.scan_code == TermScanCode.Escape => {
                 self.workspace.active_view().keyboard.delete_count = 0
@@ -2753,6 +2804,12 @@ impl Editor {
             self.leader_character(rune)
             return
         }
+        on self.workspace.active_view().keyboard.change_pending && rune != 'c'.as(u32) => {
+            self.workspace.active_view().keyboard.change_pending = no
+            on rune != 27 => self.tell("Expected c to change the line; Escape "
+                +"cancels")
+            return
+        }
         on self.workspace.active_view().keyboard.delete_count > 0 && rune != 'd'.as(u32) => {
             on rune == 27 => {
                 self.workspace.active_view().keyboard.delete_count = 0
@@ -2790,7 +2847,7 @@ impl Editor {
         on text_view.keyboard.character(rune, on self.prompt_kind != 0 {
             yes => Interaction.Insert else => state
         }
-        , selected = self.prompt_kind == 0 && !text_view.interaction.selection.empty()) {
+        , selected = self.prompt_kind == 0 && (!text_view.interaction.selection.empty() || rune == 'c'.as(u32) && text_view.interaction.linewise)) {
             command => {
                 on self.execute(scratch, command) {
                     _success => {
@@ -2985,7 +3042,10 @@ test {
         editor.prompt_open(':'.as(u32), initial = "e al")
         editor.execute(^scratch, Command.Tab)?
         editor.execute(^scratch, Command.Tab)?
-        assert editor.completion.selected == 1
+        assert bytes_text(editor.prompt) == "e alpha.txt" && !editor.completion.active
+        assert editor.workspace.documents.count == 3
+        editor.prompt_open(':'.as(u32), initial = "e al")
+        editor.execute(^scratch, Command.Tab)?
         editor.prompt_insert("h")
         assert editor.completion.active && editor.completion.items.count == 1
         assert bytes_text(editor.prompt) == "e alph"
@@ -5439,4 +5499,94 @@ test "labelled find ignores standalone modifiers and accepts uppercase targets" 
     editor.key(^scratch, TermKeyEvent { scan_code: Escape ... })
     assert !editor.find.active
     assert doc.text() == "s S s S" && doc.applied == 0
+}
+
+test {
+
+    check_line_change :: fn (source   : string,
+                             position : usize,
+                             keys     : string,
+                             expected : string,
+                             caret    : usize) -> void\string {
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        editor.workspace.add_empty()
+        doc := ^editor.workspace.active_document().text
+        on doc.load(source) {
+            _ok => {
+            }
+
+            _error! => return "Invalid line-change test input"!
+        }
+        view := ^editor.workspace.active_view().interaction
+        view.selection.collapse(position)
+        repeat_keys(^editor, ^scratch, keys)
+        assert doc.text() == expected
+        assert view.state == Interaction.Insert && view.selection.empty()
+        assert view.selection.active == caret && !view.linewise
+        assert !editor.workspace.active_view().keyboard.change_pending
+        on source != expected => {
+            editor.execute(^scratch, Command.Undo)?
+            assert doc.text() == source
+            editor.execute(^scratch, Command.Redo)?
+            assert doc.text() == expected
+        }
+    }
+
+    exercise_line_changes :: fn () -> void\string {
+        for keys in ["cc", "qc"] {
+            check_line_change("before\n    old\nafter", 12, keys^, "before\n    \nafter", 11)?
+            check_line_change("before\r\n\t  old\r\nafter", 12, keys^, "before\r\n\t  \r\nafter", 11)?
+            check_line_change("    😀tail", 8, keys^, "    ", 4)?
+            check_line_change("\t  ", 0, keys^, "\t  ", 3)?
+            check_line_change("", 0, keys^, "", 0)?
+        }
+        check_line_change("  one\n    two\nnext", 2, "qqc", "  \nnext", 2)?
+        check_line_change("word next", 2, "Wc", " next", 0)?
+    }
+
+}
+
+test "line change retains indentation and separators with reversible edits" {
+    on exercise_line_changes() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}
+
+test "line change prefix cancels safely and records and replays" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("  one\n\ttwo") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    repeat_keys(^editor, ^scratch, "c")
+    assert editor.workspace.active_view().keyboard.change_pending
+    assert doc.applied == 0 && editor.workspace.active_view().interaction.state == Interaction.Normal
+    editor.key(^scratch, TermKeyEvent { scan_code: Escape ... })
+    assert !editor.workspace.active_view().keyboard.change_pending
+    repeat_keys(^editor, ^scratch, "cj")
+    assert !editor.workspace.active_view().keyboard.change_pending && doc.applied == 0
+    repeat_keys(^editor, ^scratch, "[ccX\x1b]")
+    assert doc.text() == "  X\n\ttwo"
+    repeat_keys(^editor, ^scratch, "j.")
+    assert doc.text() == "  X\n\tX"
+    assert editor.workspace.active_view().interaction.state == Interaction.Normal
 }

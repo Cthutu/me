@@ -1559,3 +1559,41 @@ protocol flags. Type checking, reviewed source formatting, Python compilation,
 UTF-8 and diff checks passed. Required commit/push and release installation
 follow; final revision, installed checks and binary identity are recorded on
 the sole agreed-task panel.
+
+
+## T30–T32 — Completion, line changes and test cadence
+
+Tab in an active filename list now accepts its selected candidate like Enter.
+For a directory it also starts the next component's completion, stopping at an
+ambiguous list. Repeated Tabs continue through unique components; Up/Down and
+live filtering still choose among matches. Tab never executes :e/:w. Command
+completion retains its earlier cycling. Regression coverage includes filtered
+single matches, selected directories, successive components and deferred command
+execution; the existing native completion fixture is updated for acceptance.
+
+Normal unselected c is pending until the second c. cc and linewise c share a
+line-change helper that removes content from the first selected line's first
+non-whitespace through the last selected line's end, retaining the first indent
+and last separator. qc therefore leaves an empty indented line instead of
+removing it. Word/character selections still change normally. Status shows the
+pending c; cancellation, undo, shared-view notifications and semantic recording
+use existing paths. ChangeLine is appended to the command enum. Tests cover
+CRLF, tabs, Unicode, blank/empty/last lines, multiple-line and word selections,
+prefix cancellation, undo/redo and recording/replay. Terminal regressions cover
+both cc and qc with CRLF and tabs. No Nerd changes were needed.
+
+The user requested fewer test invocations while retaining regression creation.
+The queued full run was interrupted; validation now uses focused line-change
+native tests and relevant release terminal checks, without a repeated build
+matrix. AGENTS.md and docs/testing.md record a manual 8–10-round full-suite
+cadence, with broader checks sooner when warranted. This combined implementation
+is the first round under that policy. Last complete native evidence is T29's
+231 tests; last complete terminal evidence is T25's 79 then-existing groups.
+
+Focused verification passed: two native line-change tests and five release
+terminal groups (Tab completion, existing file completion, cc/qc, live filtering,
+command completion). Type checking, reviewed source formatting, Python
+compilation, UTF-8 and diff checks passed. No full suite or repeated
+native/debug/release/installed test matrix is claimed for this round. Required
+commit/push and release installation follow; final revision and binary identity
+are recorded on the sole panel.

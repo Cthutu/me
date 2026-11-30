@@ -15,10 +15,11 @@ pub navigation_scan_code :: fn (key: TermKeyEvent) -> TermScanCode {
 }
 
 pub Keyboard :: plex {
-    count         usize
-    goto_pending  bool
-    delete_count  usize
-    suppress_text bool
+    count          usize
+    goto_pending   bool
+    delete_count   usize
+    change_pending bool
+    suppress_text  bool
 }
 
 impl Keyboard {
@@ -238,6 +239,11 @@ impl Keyboard {
             self.goto_pending = yes
             return nil
         }
+        on self.change_pending &&
+            rune == 'c'.as(u32) => {
+            self.change_pending = no
+            return Command.ChangeLine
+        }
         on self.delete_count > 0 &&
             rune == 'd'.as(u32) => {
             count := self.delete_count
@@ -259,6 +265,13 @@ impl Keyboard {
         on rune == 'd'.as(u32) => {
             on selected && !counted => return Command.Delete
             self.delete_count = count
+            return nil
+        }
+        on rune == 'c'.as(u32) => {
+            on count > 1 => return Command.Error("Command does not accept a "
+                +"count")
+            on selected => return Command.Change
+            self.change_pending = yes
             return nil
         }
         on counted &&
@@ -297,7 +310,6 @@ impl Keyboard {
             'y'.as(u32)                                                                   => Command.Copy
             'x'.as(u32)                                                                   => Command.Cut
             'v'.as(u32)                                                                   => Command.Paste
-            'c'.as(u32)                                                                   => Command.Change
             ':'.as(u32), '/'.as(u32), '?'.as(u32)                                         => Command.Prompt(rune)
             'n'.as(u32)                                                                   => Command.SearchNext(no)
             'p'.as(u32)                                                                   => Command.SearchNext(yes)

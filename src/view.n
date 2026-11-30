@@ -70,6 +70,7 @@ pub Command :: enum {
     JumpForward
     SearchNext(bool)
     Error(string)
+    ChangeLine
 }
 
 pub Clipboard :: plex {

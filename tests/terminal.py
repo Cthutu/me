@@ -1750,6 +1750,61 @@ def live_completion_filter(binary, folder):
         session.quit()
 
 
+def file_completion_tab(binary, folder):
+    (folder / "base.txt").write_bytes(b"base")
+    tree = folder / "tree"
+    (tree / "bramble").mkdir(parents=True)
+    (tree / "branch").mkdir()
+    for name in ("alpha.txt", "alpine.txt"):
+        (tree / "branch" / name).write_text(name)
+    (folder / "unique/only").mkdir(parents=True)
+    (folder / "unique/only/final.txt").write_bytes(b"final")
+    with Session(binary, folder, "-r", "base.txt") as session:
+        session.send(":e tree/br\t")
+        session.send(b"\x1b[B\t")
+        assert b":e tree/branch/alp" in screen(session), "Tab did not accept the directory and complete its children"
+        session.send("ha\t")
+        assert b":e tree/branch/alpha.txt" in screen(session), "Tab did not accept the filtered filename"
+        assert b"1/1" in screen(session), "Tab executed :e"
+        session.send("\r")
+        session.send("iX")
+        session.send(b"\x13")
+        assert (tree / "branch/alpha.txt").read_bytes() == b"Xalpha.txt"
+        session.normal()
+        session.send(":e unique/\t\t\t")
+        assert b":e unique/only/final.txt" in screen(session), "successive Tabs did not complete path components"
+        session.send("\r")
+        session.send("iY")
+        session.send(b"\x13")
+        assert (folder / "unique/only/final.txt").read_bytes() == b"Yfinal"
+        session.quit()
+
+
+def change_line(binary, folder):
+    for keys in ("cc", "qc"):
+        case = folder / keys
+        case.mkdir()
+        path = case / "source.txt"
+        source = b"before\r\n\t  old text\r\nafter\r\n"
+        path.write_bytes(source)
+        with Session(binary, case, "-r", path.name) as session:
+            session.command("2")
+            if keys == "cc":
+                session.send("c")
+                assert b"NORMAL" in screen(session), "first c entered Insert before cc"
+                session.send(b"\x1b", 0.15)
+                assert path.read_bytes() == source
+            session.send(keys)
+            assert b"INSERT" in screen(session), (keys, screen(session))
+            session.send("N")
+            session.send(b"\x13")
+            assert path.read_bytes() == b"before\r\n\t  N\r\nafter\r\n", (keys, path.read_bytes())
+            session.send(b"\x1a\x13")
+            session.send(b"\x1a\x13")
+            assert path.read_bytes() == source, "line change was not undoable"
+            session.quit()
+
+
 def file_completion(binary, folder):
     first = folder / "first.txt"
     first.write_bytes(b"first")
@@ -3517,7 +3572,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

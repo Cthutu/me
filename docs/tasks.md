@@ -826,3 +826,34 @@ Uppercase selection policy superseded by T23; lowercase movement remains.
   Type checking, reviewed formatting, Python compilation, UTF-8 and diff
   checks passed. Commit/push and release installation follow; final revision,
   installed checks and binary identity are recorded on the sole panel.
+
+
+### T30 — Tab accepts filename completion — done
+
+- Tab accepts the selected filename like Enter; accepting a directory continues
+  completion into it, stopping at the next ambiguous choice.
+- Retain live filtering, zero-match handling, Up/Down choice, command-name
+  cycling and the separate Enter required to execute the command.
+
+### T31 — Indented line changes with cc and qc — done
+
+- Make unselected c pending; cc changes the current line and qc changes the
+  linewise selection, retaining indentation and a line separator.
+- Enter Insert at the retained indentation. Keep word/character selection c,
+  cancellation, undo and recording; cover CRLF, tabs, empty/last/multiple lines.
+
+### T32 — Reduce test invocation frequency — done
+
+- Keep writing regression tests. Use relevant focused checks as needed, with a
+  full native/terminal run roughly every 8–10 implementation rounds or sooner
+  when broader validation is warranted. Avoid routine duplicate matrices.
+- Policy recorded in AGENTS.md and docs/testing.md, with a manual cadence and
+  honest last-full-run evidence. Interrupted the queued full run for T30/T31;
+  use focused validation instead. This changes testing policy, not coverage.
+
+T30/T31 verification: two focused native line-change tests and five release
+terminal groups passed (Tab completion, existing file completion, cc/qc,
+live filtering and command completion). Type checking, reviewed formatting,
+Python compilation, UTF-8 and diff checks passed. Full suites and repeated
+build matrices were deliberately not run under T32. Commit/push and installation
+follow; final revision and installed binary identity are recorded on the panel.

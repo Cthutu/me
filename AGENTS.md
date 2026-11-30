@@ -102,3 +102,14 @@ Use `just check`, `just test`, `just test-terminal`, and
 `just release`. Consult `README.md` and `docs/ms1-progress.md` for current
 implementation/verification status; the design documents retain historical
 questions and label provisional implementation choices separately.
+
+
+## Iteration and test cadence
+
+Keep adding meaningful regression tests for fixes and new behaviour. Invoke
+focused tests when useful for the change, rather than running every suite after
+every edit. Run the full native and terminal suites roughly every 8–10 completed
+implementation rounds, or sooner when failures or a broader risk justify it.
+Avoid routinely repeating the same scenarios across debug, release and installed
+binaries. Keep the cadence and last broad results in `docs/testing.md`. Formatting,
+appropriate type/build checks, commits, pushes and installation still apply.
