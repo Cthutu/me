@@ -2225,3 +2225,12 @@ remains delivered.
 Matt requested a native Windows port on `windows-support`, keeping platform
 implementations under `on "linux"` and `on "windows"`. The original Linux-only
 MS1 scope remains historical; shared editor behaviour stays common to both hosts.
+
+## LSP visibility and definition shortcut — agreed 30 November 2026
+
+Named Nerd buffers show a compact lifecycle indicator: `LSP…` starting,
+`LSP~` syncing, `LSP` ready and `LSP!` failed. It remains visible in panes at
+least 24 columns wide, using the compact mode badge below 72 columns; wider
+panes retain diagnostic counts. Unnamed and non-Nerd buffers omit it.
+Unmodified F12 aliases Normal-mode `gd`, with the same count rejection and
+existing asynchronous request, cancellation and jump-history behaviour.

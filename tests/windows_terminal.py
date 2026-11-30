@@ -163,7 +163,7 @@ def run(binary):
             await_bytes(path, 'café 文 😀 unsaved original\r\n'.encode(), session)
             session.quit()
         source = folder / 'source with spaces.n'
-        source.write_bytes(b'value:=42')
+        source.write_bytes(b'value::42\nanswer::value')
         expected = folder / 'expected.n'
         expected.write_bytes(source.read_bytes())
         subprocess.run(['nerd', 'format', str(expected)], check=True, capture_output=True)
@@ -174,11 +174,20 @@ def run(binary):
             while b'E:0 W:0' not in session.output and time.monotonic() < deadline:
                 session.drain(0.1)
             assert b'E:0 W:0' in session.output, bytes(session.output[-3000:])
+            assert b'LSP' in session.output, bytes(session.output[-3000:])
+            # Select the reference on line two, then use the real F12 key.
+            session.send(b'\x1b[B\x1b[F\x1b[D')
+            session.send(b'\x1b[24~', 0.5)
+            session.send('i-- F12\r')
+            session.send(b'\x13', 0.3)
+            expected.write_bytes(b'-- F12\n' + expected.read_bytes())
+            subprocess.run(['nerd', 'format', str(expected)], check=True, capture_output=True)
+            await_bytes(source, expected.read_bytes(), session)
             session.quit()
         result = subprocess.run([str(binary), '--internal-discover', str(folder)], capture_output=True, timeout=10)
         assert result.returncode == 0, result.stderr
         assert path.name.encode() in result.stdout and b'D\0' in result.stdout, result.stdout
-    print('Windows ConPTY: Unicode open/save, CRLF preservation, continuation, discovery, formatter and LSP passed')
+    print('Windows ConPTY: Unicode open/save, CRLF preservation, continuation, discovery, formatter, LSP status and F12 definition passed')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

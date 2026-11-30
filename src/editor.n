@@ -467,6 +467,7 @@ impl Editor {
     }
 
     goto_definition :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on self.workspace.active_view().interaction.state != Interaction.Normal => return "Go-to-definition requires Normal mode"!
         self.cancel_definition()
         entry := self.workspace.active_document()
         on entry.file_mode() != FileMode.Nerd || entry.path.count == 0 => return "Go-to-definition needs a named Nerd buffer"!

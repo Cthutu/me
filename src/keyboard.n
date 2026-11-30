@@ -46,7 +46,7 @@ impl Keyboard {
         ctrl  := (key.modifiers & TERM_MOD_CONTROL) != 0
         shift := (key.modifiers & TERM_MOD_SHIFT) != 0
 
-        on key.scan_code == TermScanCode.F2 &&
+        on (key.scan_code == TermScanCode.F2 || key.scan_code == TermScanCode.F12) &&
             !ctrl &&
             !shift &&
             (key.modifiers & TERM_MOD_ALT) == 0 => {
@@ -55,7 +55,10 @@ impl Keyboard {
                 self.count = 0
                 return Command.Error("Command does not accept a count")
             }
-            return Command.RenameSymbol
+            return on key.scan_code == TermScanCode.F12 {
+                yes   => Command.GotoDefinition
+                else  => Command.RenameSymbol
+            }
         }
 
         on self.count > 0 &&
@@ -847,4 +850,45 @@ test "navigation follow-ups map Normal keys and leave Insert characters literal"
         }
     }
     assert keyboard.key({ scan_code: TermScanCode.F2 action: TermKeyAction.Release ... }) == nil
+}
+
+test "F12 aliases go-to-definition without modifiers or release actions" {
+    keyboard : Keyboard
+    keyboard.goto_pending = yes
+    on keyboard.key({ scan_code: TermScanCode.F12 ... }) {
+        command => on command {
+            GotoDefinition => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert !keyboard.goto_pending
+    for modifiers in [TERM_MOD_SHIFT.as(u32), TERM_MOD_CONTROL.as(u32), TERM_MOD_ALT.as(u32)] {
+        assert keyboard.key({ scan_code: TermScanCode.F12 modifiers: modifiers^ ... }) == nil
+    }
+    keyboard.count = 3
+    assert keyboard.key({ scan_code: TermScanCode.F12 action: TermKeyAction.Release ... }) == nil
+    assert keyboard.count == 3
+    on keyboard.key({ scan_code: TermScanCode.F12 ... }) {
+        command => on command {
+            Error(_) => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.count == 0
 }

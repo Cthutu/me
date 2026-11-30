@@ -26,30 +26,30 @@ validation round, reset the count and record its results.
 
 ## Windows port validation — 30 November 2026
 
-Work remains on `windows-support`; compiler integration and installation are
-pending coordination with the agent owning `~/nerd`. The isolated compiler fixes
-loop parsing, re-exported defaults/methods, scoped imports, guarded error injection,
-type-size lowering and platform-block formatting. Further Windows runtime fixes
-preserve UTF-8 arguments and Unicode console input without duplicate key releases.
+Work is on `windows-support`. At Matt's request compiler prerequisites were
+integrated in place into Nerd's existing `fix-impl-target-signatures` branch,
+preserving unrelated work, rather than changing its main branch. `ffc76657`
+contains the initial integration; `28bd1b51` adds assertion lowering and formatter
+fidelity fixes. The final compiler is installed directly from `~/nerd`. Both compiler branches are pushed to `hub`.
 
-- Windows native IO/process checks: 38 tests passed, including Unicode atomic
+- Initial native IO/process checks: 38 tests passed, including Unicode atomic
   saves, stale overwrite rejection, quoting and child-process lifetime.
-- Debug and release editor builds succeeded.
-- ConPTY integration passed for both binaries: Unicode filenames and typing
-  (including emoji), CRLF-preserving saves, unsaved continuation after restart,
-  discovery, formatting through the installed Nerd, and real LSP readiness.
-- A pre-existing pane test still expected the last pane to retain its displayed
-  buffer; updated to match the empty-buffer behaviour introduced by `973a92c`.
-- Complete native Me suite: **235 tests passed**, using an isolated copy of
-  matching compiler/modules. An earlier concurrent run collided with Nerd's
-  generated standard-library test executable; only the isolated run is counted.
-- Nerd's complete debug/release gate passed: **71 groups passed, zero failures,
-  eight platform skips**, report `_test-results/20261130T122255Z-75aa77df`.
-  Final formatting made no changes. Compiler branch `fix/for-body-declaration`
-  is committed through `e8ddedcf`; integration, pushes and installation remain
-  pending checkout coordination and destination approval.
+- Windows debug and release editor builds succeeded.
+- Complete final native suite: **221 tests passed**, including new F12 handling
+  and LSP status at 24, 40 and 80 columns, using matching compiler/modules.
+- Final release ConPTY integration passed: Unicode filenames and typing,
+  CRLF-preserving saves, unsaved continuation, discovery, formatting, real LSP
+  readiness/status and an F12 jump verified by editing the target declaration.
+- Earlier isolated validation reported 235 native tests and a 71-group compiler
+  gate. Those used a different compiler checkout/module set; they are historical
+  results, not counts for the final in-place integration.
+- Final Nerd `just test` passed: **386 fixture groups, zero failures, 15 platform
+  skips**, plus all supplementary checks; C generation passed **87 files / 320
+  programs** at two optimisation levels. `just format` made no additional
+  changes; `just install` succeeded.
 - Linux runtime regressions have not been run on this Windows machine.
 
 The ConPTY harness waits for file contents rather than assuming saves finish
 within a fixed delay. Compiler and editor suites need separate module-output
-locations when running concurrently on Windows.
+locations when running concurrently on Windows. Nerd follows its own full
+regression, formatting and direct-install workflow before the final Me install.

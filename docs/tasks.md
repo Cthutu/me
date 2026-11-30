@@ -900,18 +900,30 @@ installation follow; final revision and binary identity are recorded on the pane
   No full-suite run this round (T32 cadence round three). Commit/push and
   installation evidence are recorded on the sole agreed-task panel.
 
-### T36 — Windows port — in progress
+### T36 — Windows port — done
 
-- Matt requested native Windows support on `windows-support` on 30 November.
-- Separate Linux/Windows IO, locking, discovery and child-process code with
-  `on "linux"` / `on "windows"`; retain shared editing logic and `std.term`.
-- Windows uses UTF-16 system APIs, atomic replacements, nonblocking child pipes
-  and job ownership; add native IO checks and a ConPTY integration suite.
-- Prerequisite compiler fixes are isolated in Nerd's
-  `fix/for-body-declaration` worktree. Compiler integration/install requires
-  coordination with the agent using `~/nerd`; no changes to that checkout.
-- Windows debug/release builds, ConPTY integration and all 235 native Me tests
-  passed. Nerd's full gate also passed (71 groups, zero failures, eight platform skips).
-  Integration, authorised pushes and installation remain pending.
-  The configured PanelCraft
-  space returned “Space not found”; this document remains the task record.
+- Native Windows IO, locking, discovery and child processes use platform blocks;
+  shared editing and `std.term` remain common to both platforms.
+- Windows uses UTF-16 APIs, atomic replacements, nonblocking pipes and owned jobs.
+- Matt authorised integrating compiler prerequisites directly into `~/nerd` on
+  its existing `fix-impl-target-signatures` branch. Commit `ffc76657` restores the
+  required compiler/runtime fixes; `28bd1b51` assertion and formatter fixes keep
+  native tests and source formatting correct. The unrelated image-viewer edit
+  is preserved. Compiler branches are backed up on `hub`; the final compiler
+  is installed directly from `~/nerd` after its full test/format/install gate.
+- Initial Windows debug/release and ConPTY checks passed. The final native suite
+  passes 221 tests with this checkout's matching modules (the earlier isolated
+  compiler included additional module tests and reported 235).
+- `windows-support` is pushed to origin; installation uses `just install`.
+- PanelCraft returned “Space not found”; this document remains the task record.
+
+### T37 — Compact LSP status and F12 definition — done
+
+- Show `LSP…` while starting, `LSP~` while synchronising, `LSP` when current and
+  `LSP!` on failure in named Nerd buffers, including panes at least 24 columns.
+  Narrow Nerd panes use the compact mode badge; wide panes retain diagnostics.
+- F12 aliases Normal-mode `gd`, with the same asynchronous lookup/history;
+  modifiers and release events are ignored, and counts are rejected.
+- All 221 native tests pass, including lifecycle rendering at 24/40/80 columns
+  and F12 handling. Release ConPTY passes a real F12 jump plus LSP status,
+  Unicode/CRLF saves, continuation, discovery and formatting.

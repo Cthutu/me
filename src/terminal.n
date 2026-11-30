@@ -1035,7 +1035,8 @@ impl Terminal {
             for x in [0.as(usize) .. width] {
                 self.set(x, status_y, ' '.as(u32), INK, status_paper)
             }
-            badge := on width < 32 {
+            has_language := entry.file_mode() == FileMode.Nerd && entry.path.count > 0
+            badge := on width < 32 || (has_language && width < 72) {
                 yes => on inserting { yes => " I " else => " N " }
 
                 else => on inserting {
@@ -1100,25 +1101,38 @@ impl Terminal {
                 yes   => width - badge_width
                 else  => 0
             }
-            on width >= 72 => {
-                language := ""
-                on entry.file_mode() == FileMode.Nerd => {
-                    language = on editor.language.failed {
-                        yes => " LSP!"
+            language := ""
+            on has_language => {
+                language = on editor.language.failed {
+                    yes => "LSP!"
+
+                    else => on !editor.language.ready {
+                        yes => "LSP…"
 
                         else => on language_current {
-                            yes => {
-                                (errors, warnings) := editor.language.counts(bytes_text(entry.path))
-                                break self.scratch.pr($" E:{errors} W:{warnings}")
-                            }
-
-                            else => " LSP…"
+                            yes   => "LSP"
+                            else  => "LSP~"
                         }
                     }
                 }
-                details       := self.scratch.pr($"│ {mode_label(entry.file_mode())} {doc.ending_label()}{language} ")
-                details_width := display_column(details, 0, details.count)
+                on width >= 72 &&
+                    language_current &&
+                    !editor.language.failed => {
+                    (errors, warnings) := editor.language.counts(bytes_text(entry.path))
+                    language = self.scratch.pr($"{language} E:{errors} W:{warnings}")
+                }
+            }
+            details := on width >= 72 {
+                yes => self.scratch.pr($"│ {mode_label(entry.file_mode())} {doc.ending_label()} {language} ")
 
+                else => on width >= 24 && has_language {
+                    yes   => self.scratch.pr($" {language} ")
+                    else  => ""
+                }
+            }
+            details_width := display_column(details, 0, details.count)
+            on details_width > 0 &&
+                details_width < status_width => {
                 status_width -= details_width
                 self.text(width - details_width,
                           status_y,
@@ -2099,4 +2113,40 @@ test "rename entry follows the caret without changing pane geometry and fits nea
     }
     assert view.selection.active == caret
     assert entry.text.applied == 0 && entry.text.storage.gap_start == gap
+}
+
+test "LSP lifecycle stays visible in compact and wide status lines" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    own(^entry.path, "/demo.n")
+    terminal.editor.language.documents.push({ revision: entry.text.storage.revision() identity: entry.language_identity ... })
+    own(^terminal.editor.language.documents[0].path, "/demo.n")
+    for state in [0 .. 4] {
+        terminal.editor.language.ready = state > 0
+        terminal.editor.language.valid = state >= 2
+        terminal.editor.language.failed = state == 3
+        expected := on state {
+            0     => 0x2026.as(u32)
+            1     => '~'.as(u32)
+            2     => ' '.as(u32)
+            else  => '!'.as(u32)
+        }
+        for width in [24.as(usize), 40, 80] {
+            terminal.paint(width^, 8)
+            found := no
+            for x in [0.as(usize) .. width^ - 3] {
+                index := 6 * width^ + x
+                on terminal.cells[index].rune == 'L'.as(u32) &&
+                    terminal.cells[index + 1].rune == 'S'.as(u32) &&
+                    terminal.cells[index + 2].rune == 'P'.as(u32) => {
+                    assert terminal.cells[index + 3].rune == expected
+                    found = yes
+                }
+            }
+            assert found
+        }
+    }
 }
