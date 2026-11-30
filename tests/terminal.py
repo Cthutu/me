@@ -1129,6 +1129,33 @@ def await_file_picker(session, *, timeout=8):
     raise AssertionError(("file discovery did not finish", screen(session)))
 
 
+def file_picker_ranking(binary, folder):
+    paths = ["m/a/i/n.c/other.txt", "src/m_a_i_n.c", "src/old_main.c", "src/main.cpp", "b/main.c", "a/main.c", "main.c"]
+    for name in paths:
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name)
+    with Session(binary, folder, "-r", "main.c") as session:
+        session.send("  main.c")
+        shown = await_file_picker(session)
+        lines = shown.splitlines()
+        query_row = next(index for index, row in enumerate(lines) if b"> main.c" in row)
+        rows = [row for row in lines[query_row + 1:] if any(name.encode() in row for name in paths)]
+        assert b"main.c" in rows[0] and b"/main.c" not in rows[0], rows
+        assert b"a/main.c" in rows[1] and b"b/main.c" in rows[2], rows
+        session.send("\r")
+        assert b"1/1" in screen(session), "Enter did not open the top-ranked existing buffer"
+        session.send("  src/main.c")
+        shown = await_file_picker(session)
+        lines = shown.splitlines()
+        query_row = next(index for index, row in enumerate(lines) if b"> src/main.c" in row)
+        rows = [row for row in lines[query_row + 1:] if b"main" in row]
+        assert b"src/main.cpp" in rows[0], rows
+        session.send("\r")
+        assert b"src/main.cpp" in screen(session)
+        session.quit()
+
+
 def file_picker(binary, folder):
     with tempfile.TemporaryDirectory(prefix="me-linked-") as linked_name:
         (folder / "src").mkdir()
@@ -2148,8 +2175,14 @@ def pane_ctrl_w(binary, folder):
         session.send(b"\x17")
         shown = screen(session)
         assert shown.count(b"UNSAVEDALPHA") == 1, shown
-        session.send(b"\x17")  # keep the final pane and unsaved work
-        assert screen(session).count(b"UNSAVEDALPHA") == 1
+        session.send(b"\x17")  # final pane mounts an empty buffer; old work remains hidden
+        shown = screen(session)
+        assert b"[unnamed]" in shown and b"UNSAVEDALPHA" not in shown, shown
+        assert b"4/4" in shown, shown
+        session.send(b"\x17")
+        assert b"4/4" in screen(session), "closing an empty last pane created another buffer"
+        session.command("buffer 1")
+        assert b"UNSAVEDALPHA" in screen(session), "last-pane close lost unsaved work"
         session.send(",gamma.txt")
         session.send("\r")
         assert b"GAMMA" in screen(session), "closed pane's buffer was removed"
@@ -3572,7 +3605,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

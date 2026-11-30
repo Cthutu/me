@@ -321,9 +321,17 @@ impl Workspace {
 
     pub close_pane :: fn (self: ^Self) {
         self.panes.ensure(self.surface.view_id)
-        on self.panes.close() => {
-            self.surface.view_id = self.panes.nodes[self.panes.focused].view_id
-            self.record_access()
+        on self.panes.close() {
+            yes => {
+                self.surface.view_id = self.panes.nodes[self.panes.focused].view_id
+                self.record_access()
+            }
+
+            else => {
+                entry := self.active_document()
+                on entry.path.count > 0 ||
+                    entry.text.text().count > 0 => self.add_empty()
+            }
         }
     }
 
@@ -1806,4 +1814,27 @@ test "formatting undo chains and redo branches remain exact through every contin
             assert no, error
         }
     }
+}
+
+test "closing the last pane mounts an empty buffer and retains unsaved work" {
+    workspace : Workspace
+    workspace.lock_fd = -1
+    defer workspace.release()
+    workspace.add_empty()
+    on workspace.active_document().text.edit({ start: 0 end: 0 }, "unsaved") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    workspace.close_pane()
+    assert workspace.documents.count == 2
+    assert workspace.documents[0].text.text() == "unsaved" && workspace.documents[0].modified()
+    assert workspace.active_document().path.count == 0 && workspace.active_document().text.text() == ""
+    assert workspace.active_view().interaction.state == Interaction.Normal
+    assert workspace.panes.mounted(workspace.surface.view_id)
+    workspace.close_pane()
+    assert workspace.documents.count == 2
 }

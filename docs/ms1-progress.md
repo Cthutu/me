@@ -1597,3 +1597,52 @@ compilation, UTF-8 and diff checks passed. No full suite or repeated
 native/debug/release/installed test matrix is claimed for this round. Required
 commit/push and release installation follow; final revision and binary identity
 are recorded on the sole panel.
+
+
+## T33/T34 — Ranked file matches and an empty final pane
+
+File consumers opt into ranking on the reusable picker. Without a slash in the
+query, exact folded basenames precede basename prefixes, contiguous substrings,
+fuzzy basename matches and path-only matches. Slash queries rank full relative
+paths. Fuzzy quality uses longest consecutive runs, fewer runs/gaps and earlier
+matches; ties use shorter folded paths, folded alphabetical order, displayed
+spelling and IDs. Eligibility remains Unicode-folded subsequence matching.
+Empty queries retain discovery order and buffer lists retain MRU/source order.
+A KMP failure table is built once per query for linear contiguous matching.
+Scores are cached per candidate; bounded new batches are merge-sorted and merged
+with the prior sorted prefix rather than rescoring/resorting the entire list.
+Default selection follows the best result; deliberate navigation retains the
+same file across new batches. Query edits clear results and reset that choice.
+Local search/sort facilities are recorded as standard-library candidates.
+
+The final-pane close path previously did nothing when the layout could not
+remove its only pane. It now mounts a fresh unnamed Normal document, leaving the
+old buffer, unsaved edits and undo intact and accessible through the buffer list.
+Already fresh unnamed empty documents are reused; named empty documents and
+empty documents with history receive a fresh replacement. Ctrl+W and Space w c
+share the operation. Other pane closing still preserves its buffer.
+
+A confirmed Nerd parser bug took priority: comparison-pattern lookahead in AST
+and CST scanned past a following statement-form on and used its arrow, truncating
+comparison returns after formatting collapsed their blocks. Fix ce8cf2af stops
+lookahead at that statement boundary. Runtime regressions cover nested member
+comparisons, all six comparison operators and existing same-line guarded
+patterns; formatter coverage checks collapse and idempotence. The full Nerd gate
+passed (79 passed, zero failures, two platform skips), including LLVM/C debug/
+release, followed by formatting review. The fix is pushed on
+agent/fix/format-return-comparisons and agent/main, installed by just install
+directly in ~/nerd on main at ce8cf2af, and its installed binary identity checked.
+The clean merged development worktree/local branch were removed after retention
+and process checks, leaving only ~/nerd. ME uses the installed fix without a
+workaround.
+
+Focused ME verification passed: three native file-ranking tests cover tiers,
+compact/repeated-prefix matches, path queries, Unicode folding, deterministic
+ties, unchanged buffer ordering and incremental/default/manual selection. Two
+release terminal scenarios cover actual ranked opening and Ctrl+W through split
+panes to a fresh final pane, repeated empty closes and unsaved-buffer recovery.
+A native final-pane fixture is added for later suite runs. Type checking,
+reviewed formatting, Python compilation, UTF-8 and diff checks passed. No full ME
+suite or repeated build matrix was run under T32; this is cadence round two.
+Required ME commit/push and installation follow; final revision and installed
+binary identity are recorded on the sole agreed-task panel.

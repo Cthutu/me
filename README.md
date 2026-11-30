@@ -129,7 +129,7 @@ these letters remain literal text in Insert and prompts.
 | `,` | Normal-only buffer picker; Enter switches, Escape cancels |
 | Normal Space Space / `:files` | Open files; hold after the first Space for the key menu |
 | Space w h / v / s | Split side by side / above/below / automatically |
-| Space w c | Close the pane, keeping its buffer; keep the last pane open |
+| Space w c | Close the pane, keeping its buffer; the last pane shows an empty unnamed buffer |
 | Space w w | Pick a file, then open it in a new automatic split |
 | Space h/j/k/l or Space + cursor key | Focus the neighbouring pane without wrapping |
 | Ctrl+W | Close the current pane; in the buffer picker, remove the highlighted saved buffer |
@@ -310,9 +310,15 @@ split-pane focus routing.
 **Space Space** in Normal, or **`:files`**, opens a workspace-wide file list
 rooted at the editor's startup folder. It opens immediately while discovery runs
 separately. Type to filter using the buffer picker's Unicode case-insensitive
-ordered subsequence matching, including directory components. Results arrive in
-filesystem traversal order, without fuzzy score sorting. Up/Down and Page Up/Down
-select; Left/Right/Home/End, Backspace and Delete edit the query.
+ordered subsequence matching, including directory components. With a query,
+exact filenames rank first, followed by filename prefixes, contiguous substrings,
+compact fuzzy filename matches and path-only matches. Consecutive characters and
+fewer gaps improve fuzzy matches. Queries containing `/` rank the full path.
+Ties use shorter paths, then alphabetical order. An empty query retains discovery
+order. Up/Down and Page Up/Down select; Left/Right/Home/End, Backspace and Delete
+edit the query. Newly discovered results are ranked too; a deliberately selected
+file stays selected while discovery continues. Changing the query selects its
+best match again.
 
 **Enter** opens the selected existing regular file or focuses its existing buffer,
 including inode aliases, without discarding other work. It dismisses the picker
@@ -357,7 +363,10 @@ independent caret, selection and scroll position. Edits and undo history are sha
 
 **Space h/j/k/l**, or **Space** followed by a cursor key, focuses a neighbour.
 There is no wrapping at an edge. **Space w c** closes the focused pane without
-killing or saving its buffer, even with unsaved work. The final pane stays open.
+killing or saving its buffer, even with unsaved work. Closing the final pane
+keeps the pane open with a fresh unnamed Normal buffer; its previous buffer and
+unsaved edits remain available in the buffer list. Closing an already fresh,
+empty unnamed final pane does nothing.
 
 **Space w w** opens the file picker first. Successful opening creates and focuses
 an automatic split for that file; Escape or an open failure preserves the layout.

@@ -857,3 +857,31 @@ live filtering and command completion). Type checking, reviewed formatting,
 Python compilation, UTF-8 and diff checks passed. Full suites and repeated
 build matrices were deliberately not run under T32. Commit/push and installation
 follow; final revision and installed binary identity are recorded on the panel.
+
+
+### T33 — Rank file-picker matches — done
+
+- Exact basenames, prefixes, substrings and compact fuzzy filename matches
+  precede path-only matches; slash queries rank full paths. Keep Unicode folding,
+  deterministic shorter-path/alphabetical ties and buffer MRU order.
+- Merge ranked discovery batches, follow the best result by default, retain
+  deliberate selected identity and reset it on query edits.
+- Nerd fix ce8cf2af corrects comparison-pattern lookahead consuming a following
+  on statement's arrow. Both parsers are fixed; runtime/formatter regressions and
+  its full gate passed (79 passed, zero failures, two platform skips). Pushed on
+  agent/fix/format-return-comparisons and agent/main; installed directly from
+  ~/nerd on main. Clean merged worktree/local branch removed. No ME workaround.
+
+### T34 — Replace the final pane with an empty buffer — done
+
+- Ctrl+W/Space w c leaves the last pane displaying a fresh unnamed Normal buffer,
+  retaining the previous buffer, unsaved edits and undo history as hidden work.
+- Already fresh empty unnamed panes do not create repeated empty buffers.
+- Add native coverage and update the existing Ctrl+W terminal regression.
+
+T33/T34 verification: three focused native file-ranking tests and two release
+terminal groups (ranking and Ctrl+W panes) passed. Type checking, reviewed
+formatting with installed Nerd ce8cf2af, Python compilation, UTF-8 and diff checks
+passed. Native final-pane regression added for later suite runs. No full ME
+suite or repeated build matrix was run, following T32. Required commit/push and
+installation follow; final revision and binary identity are recorded on the panel.

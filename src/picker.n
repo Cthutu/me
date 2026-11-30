@@ -3,13 +3,108 @@ use native
 use std.text
 use unicode_data
 
--- A generic, owning list/query model: IDs are supplied by the consumer.
--- Matching is an ordered subsequence, never a score sort of the input list.
+-- A generic, owning list/query model: IDs are supplied by the consumer. Buffers
+-- retain source order; file consumers can opt into ranked matches.
+pub FileMatchRank :: plex {
+    tier    usize
+    longest usize
+    runs    usize
+    gaps    usize
+    start   usize
+}
+
+-- KMP over folded UTF-8 bytes finds contiguous matches without quadratic scans.
+substring_start :: fn (text: string, query: string, failure: []usize) -> ?usize {
+    on query.count == 0 => return nil
+    matched : usize = 0
+    for index, byte in text {
+        for matched > 0 && byte^ != query[matched] {
+            matched = failure[matched - 1]
+        }
+        on byte^ == query[matched] => matched += 1
+        on matched == query.count => return index + 1 - query.count
+    }
+    return nil
+}
+
+file_match_rank :: fn (text    : string,
+                       query   : string,
+                       failure : []usize) -> ?FileMatchRank {
+    on substring_start(text, query, failure) => [position] return FileMatchRank {
+        tier    : on text == query {
+            yes => 0
+
+            else => on position == 0 { yes => 1 else => 2 }
+        }
+        longest : query.count
+        start   : position
+        ...
+    }
+    rank : FileMatchRank
+    rank.tier = 3
+    offset : usize = 0
+    wanted : usize = 0
+    column : usize = 0
+    run    : usize = 0
+
+    for offset < text.count && wanted < query.count {
+        (rune, size) := utf8_decode(text[offset..].as([]u8))
+        (needle, bytes) := utf8_decode(query[wanted..].as([]u8))
+        on rune == needle {
+            yes => {
+                on wanted == 0 => rank.start = column
+                on run == 0 => rank.runs += 1
+                run += 1
+                on run > rank.longest => rank.longest = run
+                wanted += bytes
+            }
+
+            else => {
+                on wanted > 0 => rank.gaps += 1
+                run = 0
+            }
+        }
+        offset += size
+        column += 1
+    }
+    return on wanted == query.count { yes => rank else => nil }
+}
+
+file_rank :: fn (path       : string,
+                 query      : string,
+                 failure    : []usize,
+                 path_query : bool) -> ?FileMatchRank {
+    on path_query => return file_match_rank(path, query, failure)
+    basename : usize = 0
+    for index, byte in path {
+        on byte^ == '/' => basename = index + 1
+    }
+    on file_match_rank(path[basename..], query, failure) => [rank] return rank
+    on file_match_rank(path, query, failure) => [rank] {
+        result := rank
+        result.tier += 4
+        return result
+    }
+    return nil
+}
+
+alphabetical_before :: fn (left: string, right: string) -> bool {
+    count := on left.count < right.count {
+        yes   => left.count
+        else  => right.count
+    }
+    for index in [0.as(usize) .. count] {
+        on left[index] != right[index] => return left[index] < right[index]
+    }
+    return left.count < right.count
+}
+
 pub PickerEntry :: plex {
     id         usize
     label      string
     annotation string
     folded     string
+    rank       FileMatchRank
 }
 
 pub PopupBounds :: plex {
@@ -63,19 +158,24 @@ fuzzy_subsequence :: fn (folded: string, query: string) -> bool {
 }
 
 pub FuzzyPicker :: plex {
-    storage      arena
-    entries      [..]PickerEntry
-    matches      [..]usize
-    query        [..]u8
-    folded_query [..]u8
-    title        string
-    caret        usize
-    selected     usize
-    top          usize
-    rows         usize
-    active       bool
-    incremental  bool
-    scanned      usize
+    storage         arena
+    entries         [..]PickerEntry
+    matches         [..]usize
+    query           [..]u8
+    folded_query    [..]u8
+    title           string
+    caret           usize
+    selected        usize
+    top             usize
+    rows            usize
+    active          bool
+    incremental     bool
+    scanned         usize
+    rank_files      bool
+    path_query      bool
+    selection_moved bool
+    query_failure   [..]usize
+    sort_scratch    [..]usize
 }
 
 impl FuzzyPicker {
@@ -85,6 +185,8 @@ impl FuzzyPicker {
         self.matches.free()
         self.query.free()
         self.folded_query.free()
+        self.query_failure.free()
+        self.sort_scratch.free()
         self.storage.done()
     }
 
@@ -102,6 +204,8 @@ impl FuzzyPicker {
         self.rows = 10
         self.incremental = no
         self.scanned = 0
+        self.rank_files = no
+        self.selection_moved = no
     }
 
     pub add :: fn (self       : ^Self,
@@ -118,6 +222,7 @@ impl FuzzyPicker {
             label      : self.storage.pr(shown)
             annotation : self.storage.pr(annotation)
             folded     : self.storage.pr(bytes_text(folded))
+            ...
         })
     }
 
@@ -133,13 +238,37 @@ impl FuzzyPicker {
         self.top = 0
         self.scanned = 0
         fold_text(^self.folded_query, bytes_text(self.query))
+        self.selection_moved = no
+        self.path_query = no
+        self.query_failure.resize_undefined_to(self.folded_query.count)
+        for index, byte in self.folded_query {
+            on byte^ == '/' => self.path_query = yes
+            matched : usize = 0
+            on index > 0 => {
+                matched = self.query_failure[index - 1]
+                for matched > 0 && byte^ != self.folded_query[matched] {
+                    matched = self.query_failure[matched - 1]
+                }
+                on byte^ == self.folded_query[matched] => matched += 1
+            }
+            self.query_failure[index] = matched
+        }
         on !self.incremental => self.filter_step(self.entries.count, previous = previous)
     }
 
     -- Incremental consumers restart on query edits, dropping old matches before
     -- another frame can accept them. Newly discovered entries join the same scan.
     pub filter_step :: fn (self: ^Self, limit: usize, previous: ?usize = nil) {
-        end := self.scanned + limit
+        ranked          := self.rank_files && self.folded_query.count > 0
+        keep   : ?usize = previous
+
+        on ranked => {
+            keep = nil
+            on self.selection_moved => keep = self.chosen()
+        }
+        start := self.matches.count
+        end   := self.scanned + limit
+
         on end > self.entries.count => end = self.entries.count
         work : usize = 0
         for self.scanned < end {
@@ -148,13 +277,100 @@ impl FuzzyPicker {
 
             self.scanned += 1
             work += entry.folded.count
-            on fuzzy_subsequence(entry.folded, bytes_text(self.folded_query)) => {
+            matched := no
+            on ranked {
+                yes => on file_rank(entry.folded, bytes_text(self.folded_query), self.query_failure[..], self.path_query) {
+                    rank => {
+                        self.entries[index].rank = rank
+                        matched = yes
+                    }
+
+                    else => {
+                    }
+                }
+
+                else => matched = fuzzy_subsequence(entry.folded,
+                                                    bytes_text(self.folded_query))
+            }
+            on matched => {
                 self.matches.push(index)
-                on previous => [id] {
+                on !ranked => on previous => [id] {
                     on entry.id == id => self.selected = self.matches.count - 1
                 }
             }
             on self.incremental && work >= 65536 => break
+        }
+        on ranked && self.matches.count > start => self.sort_ranked(start, keep)
+    }
+
+    ranked_before :: fn (self: ^Self, left: usize, right: usize) -> bool {
+        a := self.entries[left]
+        b := self.entries[right]
+
+        on a.rank.tier != b.rank.tier => return a.rank.tier < b.rank.tier
+        on a.rank.longest != b.rank.longest => return a.rank.longest > b.rank.longest
+        on a.rank.runs != b.rank.runs => return a.rank.runs < b.rank.runs
+        on a.rank.gaps != b.rank.gaps => return a.rank.gaps < b.rank.gaps
+        on a.rank.start != b.rank.start => return a.rank.start < b.rank.start
+        on a.folded.count != b.folded.count => return a.folded.count < b.folded.count
+        on a.folded != b.folded => return alphabetical_before(a.folded, b.folded)
+        on a.label != b.label => return alphabetical_before(a.label, b.label)
+        return a.id < b.id
+    }
+
+    merge_ranked :: fn (self: ^Self, start: usize, middle: usize, end: usize) {
+        left  := start
+        right := middle
+
+        for output in [start .. end] {
+            on left < middle && (right >= end || !self.ranked_before(self.matches[right], self.matches[left])) {
+                yes => {
+                    self.sort_scratch[output] = self.matches[left]
+                    left += 1
+                }
+
+                else => {
+                    self.sort_scratch[output] = self.matches[right]
+                    right += 1
+                }
+            }
+        }
+    }
+
+    sort_ranked :: fn (self: ^Self, start: usize, keep: ?usize) {
+        -- Sort only the new bounded batch, then merge it with the sorted prefix.
+        count := self.matches.count
+        self.sort_scratch.resize_undefined_to(count)
+        width : usize = 1
+        for width < count - start {
+            base := start
+            for base < count {
+                middle := base + width
+                on middle > count => middle = count
+                end := middle + width
+                on end > count => end = count
+                self.merge_ranked(base, middle, end)
+                base = end
+            }
+            for index in [start .. count] {
+                self.matches[index] = self.sort_scratch[index]
+            }
+            width *= 2
+        }
+        on start > 0 => {
+            self.merge_ranked(0, start, count)
+            for index in [0.as(usize) .. count] {
+                self.matches[index] = self.sort_scratch[index]
+            }
+        }
+        self.selected = 0
+        on keep => [id] {
+            for index, matched in self.matches {
+                on self.entries[matched^].id == id => {
+                    self.selected = index
+                    break
+                }
+            }
         }
     }
 
@@ -197,6 +413,7 @@ impl FuzzyPicker {
 
     pub move_selection :: fn (self: ^Self, backwards: bool, count: usize = 1) {
         on self.matches.count == 0 => return
+        self.selection_moved = yes
         on backwards {
             yes => self.selected = on self.selected > count {
                 yes   => self.selected - count
@@ -312,4 +529,91 @@ test "incremental filtering drops stale matches and scans appended candidates in
     }
     list.filter_step(512)
     assert list.scanned > 0 && list.scanned < list.entries.count
+}
+
+test "file ranking puts exact filenames before prefixes substrings fuzzy names and path matches" {
+    list : FuzzyPicker
+    defer list.release()
+    list.start("Files")
+    list.rank_files = yes
+    paths := ["m/a/i/n.c/other.txt", "src/m_a_i_n.c", "src/old_main.c", "src/main.cpp", "b/main.c", "a/main.c", "main.c"]
+    for id, path in paths {
+        list.add(id, path^)
+    }
+    list.insert("main.c")
+    assert list.matches.count == 7
+    for index in [0.as(usize) .. 7] {
+        assert list.entries[list.matches[index]].id == 6 - index
+    }
+    assert list.chosen() == 6
+    list.start("Buffers")
+    assert !list.rank_files
+    for id, path in paths {
+        list.add(id, path^)
+    }
+    list.insert("main.c")
+    assert list.chosen() == 0 && list.entries[list.matches[6]].id == 6
+    list.start("Compact matches")
+    list.rank_files = yes
+    list.add(0, "long_a_bc")
+    list.add(1, "a_b_c")
+    list.insert("abc")
+    assert list.chosen() == 0
+    list.start("Contiguous matches")
+    list.rank_files = yes
+    list.add(0, "mxxmain.c")
+    list.add(1, "ma_in.c")
+    list.insert("main.c")
+    assert list.chosen() == 0
+}
+
+test "file ranking weights slash queries as paths and keeps Unicode case folding" {
+    list : FuzzyPicker
+    defer list.release()
+    list.start("Files")
+    list.rank_files = yes
+    list.add(0, "src/m_a_i_n.c")
+    list.add(1, "src/main.cpp")
+    list.add(2, "src/main.c")
+    list.add(3, "tests/src/main.c")
+    list.add(4, "srcx/main.c")
+    list.insert("src/main.c")
+    assert list.chosen() == 2
+    assert list.entries[list.matches[1]].id == 1
+    assert list.entries[list.matches[2]].id == 3
+    list.start("Unicode")
+    list.rank_files = yes
+    list.add(0, "Straße.n.backup")
+    list.add(1, "deep/STRASSE.n")
+    list.insert("straße.n")
+    assert list.chosen() == 1 && list.matches.count == 2
+}
+
+test "file ranking merges late results and retains deliberate selection until the query changes" {
+    list : FuzzyPicker
+    defer list.release()
+    list.start("Files")
+    list.rank_files = yes
+    list.incremental = yes
+    list.add(0, "old_main.c")
+    list.add(1, "m_a_i_n.c")
+    list.insert("main.c")
+    list.filter_step(1)
+    assert list.chosen() == 0
+    list.add(2, "src/main.c")
+    list.filter_step(1)
+    list.filter_step(1)
+    assert list.chosen() == 2
+    list.move_selection(no)
+    assert list.chosen() == 0
+    list.add(3, "main.c")
+    list.filter_step(1)
+    assert list.chosen() == 0 && list.selected == 2
+    list.erase(yes)
+    assert list.chosen() == nil
+    list.filter_step(64)
+    assert list.chosen() == 3
+    list.insert("zz")
+    list.filter_step(64)
+    assert list.matches.count == 0 && list.chosen() == nil
 }

@@ -6,6 +6,8 @@ library. Runtime code uses Nerd/Linux syscalls, without added external libraries
 
 | Facility | Investigated gap | Local implementation and verification |
 | --- | --- | --- |
+| Linear substring search | No general substring-find API found in the inspected `std.text` surface | `src/picker.n:substring_start` uses a query-level KMP failure table over folded UTF-8 bytes; file-ranking regressions include repeated prefixes and Unicode folding. Local first; generic API evaluation deferred |
+| Comparator sorting and merging | No general comparator sort/merge API found in the inspected standard modules | `FuzzyPicker.sort_ranked`/`merge_ranked` in `src/picker.n` sort newly scanned index batches and merge with the sorted prefix, retaining cached scores. Local application-specific prototype; generic upstream interface not yet evaluated |
 | Extended grapheme segmentation | `std.text` exposes UTF-8/scalar operations, not UAX #29 cluster traversal | `src/characters.n`, generated Unicode 16 tables; all 1,093 official vectors, reverse traversal tests |
 | Unicode display-cell measurement | `Rune.display_width()` has a small wide-range table and no complete combining/emoji treatment | Unicode 16 East Asian width, zero-width and emoji properties; cluster width, tab/flag/keycap/VS16 tests colocated in `src/characters.n` and `src/view.n` |
 | Unicode word/whitespace classification | No general letter/digit/whitespace predicates found in `std.text` | Generated category/White_Space tables; local word runs and paragraph/indentation boundaries |

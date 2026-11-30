@@ -1018,6 +1018,7 @@ impl Editor {
         self.splitting_file = no
         self.picking_files = yes
         self.picker.start("Files · scanning")
+        self.picker.rank_files = yes
         self.picker.incremental = yes
         self.message.clear()
         on self.files.start(bytes_text(self.workspace.folder)) {

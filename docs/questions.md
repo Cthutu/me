@@ -613,3 +613,10 @@ The user reported that removing the Nerd preview also removed the agreed
 occurrence highlights. Restore them during name entry using server-confirmed
 ranges, while retaining §46's single-confirmation rename. Design §47 records
 the read-only discovery and cancellation policy.
+
+
+## File-picker relevance (T33) — settled
+
+The user accepted basename-first scored ranking with path fallback, slash-aware
+path queries and deterministic shorter-path/alphabetical ties (design §52).
+Filename-only filtering was considered; path searching remains available.

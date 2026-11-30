@@ -2167,3 +2167,28 @@ remains delivered.
   actual broad results in docs/testing.md; keep formatting, appropriate checks,
   commit/push and installation requirements. This is a manual cadence, not a
   mandatory new gate or a reason to skip adding tests.
+
+
+## 52. File-picker relevance ranking — agreed (T33)
+
+- Keep Unicode case-folded subsequence eligibility and path searching. For a
+  query without `/`, rank exact basenames first, then filename prefixes,
+  contiguous substrings and fuzzy basename matches. Path-only matches follow.
+- A query containing `/` ranks the complete relative path instead. Within fuzzy
+  tiers, favour longer consecutive runs, fewer runs/gaps and earlier matches.
+  Ties use shorter folded paths, alphabetical folded paths, displayed spelling
+  and stable IDs. Empty queries retain discovery order. Buffer-picker MRU/source
+  order is unchanged. This supersedes file traversal ordering in §26.
+- Rank newly discovered batches as well. Follow the best result until the user
+  navigates the list; thereafter preserve the chosen file's identity across
+  merges. Query edits discard old matches and reset selection to the new best
+  result. Keep query, discovery limits and raw-byte opening behaviour.
+
+## 53. Closing the final pane — agreed (T34)
+
+- Ctrl+W and Space w c still close panes without killing their buffers. Closing
+  the final pane mounts a fresh unnamed empty Normal buffer in it, retaining the
+  previous document, unsaved edits and undo history as a hidden buffer.
+- Closing an already fresh empty unnamed final pane is a no-op. Named empty
+  buffers and empty buffers with undo history still get a fresh replacement.
+  This supersedes the earlier final-pane no-op in §§26/28 and Ctrl+W policy.
