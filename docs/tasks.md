@@ -911,6 +911,7 @@ installation follow; final revision and binary identity are recorded on the pane
   `fix/for-body-declaration` worktree. Compiler integration/install requires
   coordination with the agent using `~/nerd`; no changes to that checkout.
 - Windows debug/release builds, ConPTY integration and all 235 native Me tests
-  passed. Nerd full validation, integration and installation remain pending.
+  passed. Nerd's full gate also passed (71 groups, zero failures, eight platform skips).
+  Integration, authorised pushes and installation remain pending.
   The configured PanelCraft
   space returned “Space not found”; this document remains the task record.

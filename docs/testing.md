@@ -43,8 +43,11 @@ preserve UTF-8 arguments and Unicode console input without duplicate key release
 - Complete native Me suite: **235 tests passed**, using an isolated copy of
   matching compiler/modules. An earlier concurrent run collided with Nerd's
   generated standard-library test executable; only the isolated run is counted.
-- Nerd's complete debug/release gate is running after focused regressions passed.
-  No compiler integration, push or installation is claimed yet.
+- Nerd's complete debug/release gate passed: **71 groups passed, zero failures,
+  eight platform skips**, report `_test-results/20261130T122255Z-75aa77df`.
+  Final formatting made no changes. Compiler branch `fix/for-body-declaration`
+  is committed through `e8ddedcf`; integration, pushes and installation remain
+  pending checkout coordination and destination approval.
 - Linux runtime regressions have not been run on this Windows machine.
 
 The ConPTY harness waits for file contents rather than assuming saves finish
