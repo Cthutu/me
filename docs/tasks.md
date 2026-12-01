@@ -982,6 +982,9 @@ installation follow; final revision and binary identity are recorded on the pane
   ConPTY pass. A Nerd required-value bug in dynamic-array push was found and fixed
   in an isolated worktree and pushed to Nerd main as ef8736e4. The full debug gate
   passed; the release gate was stopped at Matt's request to adopt daily testing.
-- Existing installed ME process remains open; installation may remain blocked.
+- Me aea98d2 is committed and pushed to windows-support. `just install` rebuilt
+  successfully but failed with WinError 32 because the installed editor is open.
+  Close ME and rerun `just install`; the installed version remains older.
+- PanelCraft returned Space not found; this document retains the task record.
 - Nerd full validation now runs once daily before the first work, with focussed
   checks during iteration, per Matt's instruction.
