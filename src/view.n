@@ -55,7 +55,7 @@ pub Command :: enum {
     Quit
     BufferPicker
     FilePicker
-    ClosePane
+    CloseBuffer
     NewBuffer
     RecordStart
     RecordStop

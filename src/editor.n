@@ -2003,11 +2003,8 @@ impl Editor {
                 on self.prompt_kind == 0 => self.open_file_picker()?
                 return
             }
-            ClosePane => {
-                on self.prompt_kind != 0 => self.prompt_cancel()
-                self.workspace.active_view().interaction.state = Interaction.Normal
-                self.pane_operation(LeaderOperation.ClosePane)?
-                self.workspace.active_view().interaction.state = Interaction.Normal
+            CloseBuffer => {
+                self.close_buffer(scratch, force = no, normalise = yes)?
                 return
             }
             else => {
@@ -4353,49 +4350,23 @@ test "Space leader waits for help, cancels and leaves Insert and prompts literal
     assert !editor.leader && bytes_text(editor.prompt) == "e "
 }
 
-test "Ctrl W closes only the focused pane and retains shared and unsaved buffers" {
+test "Ctrl W removes empty unnamed buffers and creates a fallback only after the last close" {
     scratch : arena
     defer scratch.done()
     editor : Editor
     editor.workspace.lock_fd = -1
     defer editor.release()
-    editor.workspace.add_empty()
-    editor.workspace.active_view().interaction.state = Interaction.Insert
-    editor.character(^scratch, 'A'.as(u32))
-    editor.workspace.active_view().interaction.state = Interaction.Normal
-    on editor.pane_operation(LeaderOperation.SplitHorizontal) {
-        _success => {
-        }
-
-        _error! => {
-            assert no
-        }
+    for name in ["/alpha.txt", "/beta.txt"] {
+        editor.workspace.add_empty()
+        own(^editor.workspace.active_document().path, name^)
+        editor.workspace.active_document().disk_exists = yes
     }
     editor.workspace.add_empty()
-    editor.workspace.active_view().interaction.state = Interaction.Insert
-    editor.character(^scratch, 'B'.as(u32))
-    editor.workspace.active_view().interaction.state = Interaction.Normal
-    right := editor.workspace.surface.view_id
-    on editor.pane_operation(LeaderOperation.SplitVertical) {
-        _success => {
-        }
-
-        _error! => {
-            assert no
-        }
-    }
+    editor.character(^scratch, 23)
+    assert editor.workspace.documents.count == 2
+    assert bytes_text(editor.workspace.active_document().path) == "/beta.txt"
     editor.workspace.add_empty()
     editor.workspace.active_view().interaction.state = Interaction.Insert
-    editor.character(^scratch, 'C'.as(u32))
-    editor.workspace.active_view().interaction.state = Interaction.Normal
-    editor.key(^scratch,
-               TermKeyEvent {
-        scan_code : W
-        action    : Release
-        modifiers : TERM_MOD_CONTROL
-        ...
-    })
-    assert editor.workspace.active_document().text.text() == "C"
     editor.key(^scratch, TermKeyEvent {
         scan_code : W
         action    : Press
@@ -4404,21 +4375,9 @@ test "Ctrl W closes only the focused pane and retains shared and unsaved buffers
         ...
     })
     editor.character(^scratch, 23)
-    assert editor.workspace.surface.view_id == right
-    assert editor.workspace.active_document().text.text() == "B"
-    assert editor.workspace.panes.mounted(0)
-    assert editor.workspace.documents.count == 3
-    assert editor.workspace.documents[2].text.text() == "C"
-    editor.character(^scratch, 23)
-    assert editor.workspace.surface.view_id == 0
-    assert !editor.workspace.panes.mounted(right)
-    assert editor.workspace.active_document().text.text() == "A"
-    -- Last-pane close mounts an empty buffer while retaining unsaved text.
-    editor.character(^scratch, 23)
-    empty_view := editor.workspace.surface.view_id
-    assert !editor.quit && editor.workspace.active_document().text.text() == ""
-    assert editor.workspace.documents.count == 4
-    assert editor.workspace.documents[0].text.text() == "A"
+    assert editor.workspace.documents.count == 2
+    assert bytes_text(editor.workspace.active_document().path) == "/beta.txt"
+    assert editor.workspace.active_view().interaction.state == Interaction.Normal
     on editor.pane_operation(LeaderOperation.SplitHorizontal) {
         _success => {
         }
@@ -4428,7 +4387,34 @@ test "Ctrl W closes only the focused pane and retains shared and unsaved buffers
         }
     }
     editor.character(^scratch, 23)
-    assert editor.workspace.surface.view_id == empty_view
+    assert editor.workspace.documents.count == 1
+    assert bytes_text(editor.workspace.active_document().path) == "/alpha.txt"
+    for node in editor.workspace.panes.nodes {
+        on node.used &&
+            !node.split => {
+            assert editor.workspace.views[node.view_id].document_id == 0
+        }
+    }
+    editor.character(^scratch, 'i'.as(u32))
+    editor.character(^scratch, 'A'.as(u32))
+    editor.character(^scratch, 23)
+    assert editor.workspace.documents.count == 1
+    assert editor.workspace.active_document().text.text() == "A"
+    assert editor.message.count > 0
+    editor.character(^scratch, 26)
+    editor.character(^scratch, 23)
+    assert editor.workspace.documents.count == 1
+    assert editor.workspace.active_document().path.count == 0
+    assert editor.workspace.active_document().text.text() == ""
+    editor.workspace.add_empty()
+    editor.workspace.add_empty()
+    editor.character(^scratch, 23)
+    assert editor.workspace.documents.count == 2
+    editor.character(^scratch, 23)
+    assert editor.workspace.documents.count == 1
+    editor.character(^scratch, 23)
+    assert editor.workspace.documents.count == 1
+    assert editor.workspace.active_document().path.count == 0
     assert editor.workspace.active_document().text.text() == ""
 }
 

@@ -1790,3 +1790,21 @@ overlay coverage now checks title text, edge backgrounds and contrasting body;
 the focused test and release lsp_issues/nerd_diagnostics PTYs passed. Type check,
 reviewed formatting, Python syntax and diff checks passed. Windows expectations
 updated but not executed. Commit/push and installation recorded on the panel.
+
+
+## T45 — Ctrl+W closes empty unnamed buffers — done
+
+Ctrl+W now removes the active buffer instead of closing its pane. Empty unnamed
+buffers close even when other buffers survive; only removing the final buffer
+creates a fresh unnamed buffer. Keep MRU fallback, unsaved-work refusal, Normal
+state and suppression of paired enhanced keyboard text. Space w c remains pane
+closing; picker Ctrl+W remains selected-buffer removal without dismissal.
+
+The updated release PTY regression fails against the previous installed editor
+at the first empty unnamed close. Four focused native Ctrl W tests and three
+release Linux PTYs passed: pane_ctrl_w, buffer_picker_close_selected and
+pane_controls. Coverage includes shared views, repeated final closes, empty
+survivors, enhanced press/release/text, dirty refusal, picker and pane behaviour.
+Type checking, reviewed formatting, Python syntax and diff checks passed. No
+full suite was repeated; cadence round three. No Nerd changes. Commit/push and
+installation evidence are recorded on the agreed panel.

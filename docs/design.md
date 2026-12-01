@@ -2320,3 +2320,16 @@ exact display bytes only for filename location labels, not the stored rendering.
 Use a full-width title bar with a distinct background and the title Diagnostics
 for the sliding panel. Remove the redundant Nerd diagnostics/UTF-16 heading from
 the report body; cursor conversion still follows the LSP protocol.
+
+
+## Ctrl+W buffer closing — T45
+
+Ctrl+W closes the current buffer, including an empty unnamed buffer, and focuses
+the most recent survivor. Only closing the final buffer creates a fresh empty
+unnamed buffer. Retain the unsaved-work refusal used by :kill and the buffer
+picker; :kill! explicitly discards. Enhanced paired text/releases must not close
+a second buffer. Keep pane geometry and independent surviving views.
+
+This supersedes ordinary Ctrl+W pane closing in §§30/34 and T5b/T34. Space w c
+continues closing panes while retaining buffers; picker Ctrl+W still closes its
+selected buffer without dismissing the picker.

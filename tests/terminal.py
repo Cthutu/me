@@ -2152,43 +2152,35 @@ def pane_controls(binary, folder):
 
 
 def pane_ctrl_w(binary, folder):
-    for name, text in (("alpha.txt", b"ALPHA"), ("beta.txt", b"BETA"),
-                       ("gamma.txt", b"GAMMA")):
-        (folder / name).write_bytes(text)
+    (folder / "alpha.txt").write_bytes(b"ALPHA")
+    (folder / "beta.txt").write_bytes(b"BETA")
     with Session(binary, folder, "-r", "alpha.txt") as session:
-        session.send(" wh")
         session.command("e beta.txt")
-        session.send(" wv")
-        session.command("e gamma.txt")
-        shown = screen(session)
-        assert all(text in shown for text in (b"ALPHA", b"BETA", b"GAMMA")), shown
+        session.send(b"\x0e")
+        assert b"[unnamed]" in screen(session), screen(session)
         session.send(b"\x17")
         shown = screen(session)
-        assert shown.count(b"ALPHA") == 1 and shown.count(b"BETA") == 1, shown
-        assert b"GAMMA" not in shown, "Ctrl W left the current pane open"
-        # Closing the lower pane restores the full-height right-hand pane.
-        assert shown.splitlines()[0].count(b"BETA") == 1, shown
+        assert b"BETA" in shown and b"2/2" in shown, shown
         session.send(b"\x1b[119;5;23u\x1b[119;5:3u")
         shown = screen(session)
-        assert shown.count(b"ALPHA") == 1 and b"BETA" not in shown, shown
+        assert b"ALPHA" in shown and b"1/1" in shown, shown
+        session.send(b"\x17")
+        shown = screen(session)
+        assert b"[unnamed]" in shown and b"1/1" in shown, shown
+        session.send(b"\x0e\x0e")
+        assert b"3/3" in screen(session), screen(session)
+        session.send(b"\x17")
+        assert b"2/2" in screen(session), screen(session)
+        session.send(b"\x17\x17")
+        shown = screen(session)
+        assert b"[unnamed]" in shown and b"1/1" in shown, shown
         session.send("iUNSAVED")
-        session.normal()
-        session.send(" wh")
         session.send(b"\x17")
         shown = screen(session)
-        assert shown.count(b"UNSAVEDALPHA") == 1, shown
-        session.send(b"\x17")  # final pane mounts an empty buffer; old work remains hidden
-        shown = screen(session)
-        assert b"[unnamed]" in shown and b"UNSAVEDALPHA" not in shown, shown
-        assert b"4/4" in shown, shown
-        session.send(b"\x17")
-        assert b"4/4" in screen(session), "closing an empty last pane created another buffer"
-        session.command("buffer 1")
-        assert b"UNSAVEDALPHA" in screen(session), "last-pane close lost unsaved work"
-        session.send(",gamma.txt")
-        session.send("\r")
-        assert b"GAMMA" in screen(session), "closed pane's buffer was removed"
+        assert b"UNSAVED" in shown and b"unsaved work" in shown, shown
         session.quit()
+    assert (folder / "alpha.txt").read_bytes() == b"ALPHA"
+    assert (folder / "beta.txt").read_bytes() == b"BETA"
 
 
 def delete_lines(binary, folder):

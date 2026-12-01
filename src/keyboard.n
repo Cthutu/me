@@ -81,7 +81,7 @@ impl Keyboard {
 
                 W => {
                     self.suppress_text = key.character != nil
-                    return Command.ClosePane
+                    return Command.CloseBuffer
                 }
 
                 S => {
@@ -216,7 +216,7 @@ impl Keyboard {
             }
 
             17  => return Command.Quit
-            23  => return Command.ClosePane
+            23  => return Command.CloseBuffer
             19  => return Command.Save
             26  => return Command.Undo
             18  => return Command.Redo
@@ -341,7 +341,7 @@ test "comma is Normal-only and Ctrl W suppresses associated text without acting 
     }
     on keyboard.key(TermKeyEvent { scan_code: W action: Press modifiers: TERM_MOD_CONTROL character: 23.as(u32) ... }) {
         command => on command {
-            ClosePane => {
+            CloseBuffer => {
             }
 
             else => {
@@ -357,7 +357,7 @@ test "comma is Normal-only and Ctrl W suppresses associated text without acting 
     assert keyboard.character(23, Interaction.Normal) == nil && !keyboard.suppress_text
     on keyboard.character(23, Interaction.Insert) {
         command => on command {
-            ClosePane => {
+            CloseBuffer => {
             }
 
             else => {
