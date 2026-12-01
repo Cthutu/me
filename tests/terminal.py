@@ -2658,6 +2658,10 @@ if sys.argv[1:2] == ["format"]:
     sys.exit(0)  # LSP/indentation scenarios deliberately leave source bytes alone.
 (root / "lsp.pid").write_text(str(os.getpid()))
 documents = {}
+def gate(name):
+    (root / (name + ".waiting")).touch()
+    while not (root / (name + ".release")).exists():
+        time.sleep(0.02)
 def send(message):
     body = json.dumps(message).encode()
     framed = f"Content-Length: {len(body)}\r\n\r\n".encode() + body
@@ -2685,6 +2689,8 @@ while True:
     method = message["method"]
     params = message.get("params")
     if method == "initialize":
+        if mode == "gated":
+            gate("startup")
         send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": 2}}})
     elif method == "initialized" and mode == "malformed":
         sys.stdout.buffer.write(b"Content-Length: 1048577\r\n\r\n")
@@ -2699,12 +2705,16 @@ while True:
     elif method == "textDocument/didClose":
         documents.pop(params["textDocument"]["uri"], None)
     elif method == "textDocument/documentSymbol":
+        if mode == "gated" and not (root / "analysis.release").exists():
+            gate("analysis")
         if mode == "slow":
             time.sleep(0.6)
         for uri, text in documents.items():
             diagnostics = []
             if "BROKEN" in text:
                 diagnostics = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 6}}, "severity": 1, "message": "Unknown BROKEN"}]
+            if mode == "issues":
+                diagnostics = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 6}}, "severity": 1, "message": f"Issue {index:02d} BROKEN"} for index in range(30)]
             send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
         send({"jsonrpc": "2.0", "id": message["id"], "result": []})
     elif method == "textDocument/definition":
@@ -2779,13 +2789,77 @@ def c_highlighting(binary, folder):
     assert path.read_bytes() == source
 
 
+def lsp_issues(binary, folder):
+    path = folder / "main.n"
+    path.write_bytes(b"BROKEN\n")
+    environment = fake_nerd(folder, "issues")
+    with Session(binary, folder, "-r", path.name, environment=environment) as session:
+        await_screen(session, b"E:30 W:0")
+        session.send(" d", 0.3)
+        await_screen(session, b"LSP issues")
+        assert b"Issue 00" in screen(session), screen(session)
+        session.send(b"\x1b[F")  # End
+        assert b"Issue 29" in screen(session), screen(session)
+        session.send("iMUST_NOT_INSERT")
+        session.send(b"\x1b[H")  # Home
+        assert b"Issue 00" in screen(session), screen(session)
+        session.send(b"\x1b[6~\x1b[5~")  # PageDown / PageUp
+        session.send(b"\x1b", 0.2)
+        assert b"LSP issues" not in screen(session), screen(session)
+        session.command("diagnostics")
+        await_screen(session, b"LSP issues")
+        session.send(b"\x1b", 0.2)
+        session.send(b"\x13")
+        assert path.read_bytes() == b"BROKEN\n", path.read_bytes()
+        session.quit()
+    assert_lsp_gone(folder)
+
+
+def lsp_slow_pending(binary, folder):
+    path = folder / "main.n"
+    path.write_bytes(b"value :: 42\n")
+    environment = fake_nerd(folder, "gated")
+
+    def wait_file(session, name):
+        deadline = time.monotonic() + 8
+        while not (folder / name).exists() and time.monotonic() < deadline:
+            session.drain(0.05)
+        assert (folder / name).exists(), (name, screen(session))
+
+    def hold(session, name):
+        wait_file(session, name + ".waiting")
+        deadline = time.monotonic() + 11
+        while time.monotonic() < deadline:
+            session.drain(0.05)
+            assert session.process.poll() is None
+            assert b"LSP!" not in screen(session), screen(session)
+        session.command("diagnostics")
+        expected = b"starting" if name == "startup" else b"analysing"
+        assert expected in screen(session) and b"elapsed" in screen(session), screen(session)
+        session.send(b"\x1b", 0.2)
+
+    with Session(binary, folder, "-r", path.name, environment=environment) as session:
+        hold(session, "startup")
+        (folder / "startup.release").touch()
+        wait_file(session, "analysis.waiting")
+        session.send("i-- edited while waiting\r")
+        session.send(b"\x1b", 0.2)
+        hold(session, "analysis")
+        (folder / "analysis.release").touch()
+        await_screen(session, b"E:0 W:0", seconds=8)
+        session.send(b"\x13")
+        assert path.read_bytes() == b"-- edited while waiting\nvalue :: 42\n", path.read_bytes()
+        session.quit()
+    assert_lsp_gone(folder)
+
+
 def nerd_highlighting(binary, folder):
     source = b'main :: fn() {\n value := "-- literal"\n -- comment\n}\n'
     path = folder / "main.n"
     path.write_bytes(source)
     environment = fake_nerd(folder, "fragment")
     with Session(binary, folder, "-r", path.name, environment=environment) as session:
-        await_screen(session, b"Nerd LF E:0 W:0")
+        await_screen(session, b"Nerd LF LSP E:0 W:0")
         assert b"38;2;199;146;234" in session.output, "keyword colour missing"
         assert b"38;2;169;205;145" in session.output, "string colour missing"
         assert b"38;2;115;130;153" in session.output, "comment colour missing"
@@ -2866,7 +2940,7 @@ def nerd_lsp_real(binary, folder):
     path = folder / "real.n"
     path.write_bytes(b"main :: fn() {}\n")
     with Session(binary, folder, "-r", path.name) as session:
-        await_screen(session, b"Nerd LF E:0 W:0", seconds=10)
+        await_screen(session, b"Nerd LF LSP E:0 W:0", seconds=10)
         session.send("ddimain :: fn() { no_such_symbol() }")
         await_screen(session, b"E:1", seconds=10)
         session.command("diagnostics")
@@ -2891,7 +2965,7 @@ def nerd_definition_real(binary, folder):
         session.send(b"\x1b[1;3C")
         assert b"2/2" in screen(session), screen(session)
         session.send(b"\x1b[1;3D")
-        session.send("gd")
+        session.send(b"\x1b[24~")  # F12 shares gd lookup and cursor history.
         await_screen(session, b"2/2")  # Reuse helper; never a third buffer.
         session.send(b"\x1b[1;3D")
         session.send("g")
@@ -3629,7 +3703,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

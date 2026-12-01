@@ -132,6 +132,11 @@ pub Editor :: plex {
     leader_started      Instant
     leader_revealed     Instant
     leader_prefix       string
+    lsp_issues          bool
+    lsp_issues_revealed Instant
+    lsp_issues_scroll   usize
+    lsp_issues_maximum  usize
+    lsp_issues_page     usize
     picking_files       bool
     splitting_file      bool
     split_origin        usize
@@ -345,7 +350,7 @@ impl Editor {
         expected_prompt := on self.renaming.highlighting {
             yes => 'R'.as(u32) else => 0
         }
-        on !self.renaming.current(^self.workspace) || self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != expected_prompt || self.picker.active || self.leader || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.find.active || self.formatting.active || self.definition_pending || self.language.failed || !self.language.current(^self.workspace) => {
+        on !self.renaming.current(^self.workspace) || self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != expected_prompt || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.find.active || self.formatting.active || self.definition_pending || self.language.failed || !self.language.current(^self.workspace) => {
             self.cancel_rename()
             self.tell("Rename cancelled: buffer, position or language state "
                 +"changed")
@@ -461,6 +466,7 @@ impl Editor {
     }
 
     goto_definition :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on self.workspace.active_view().interaction.state != Interaction.Normal => return "Go-to-definition requires Normal mode"!
         self.cancel_definition()
         entry := self.workspace.active_document()
         on entry.file_mode() != FileMode.Nerd || entry.path.count == 0 => return "Go-to-definition needs a named Nerd buffer"!
@@ -528,7 +534,7 @@ impl Editor {
         on !self.definition_pending => return
         entry := self.workspace.active_document()
         view := ^self.workspace.active_view().interaction
-        on self.workspace.surface.view_id != self.definition_view || entry.language_identity != self.definition_identity || entry.text.storage.revision() != self.definition_revision || bytes_text(entry.path) != bytes_text(self.definition_origin.path) || view.selection.active != self.definition_caret || view.selection.anchor != self.definition_anchor || view.state != Interaction.Normal || self.prompt_kind != 0 || self.picker.active || self.leader || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.language.failed || !self.language.current(^self.workspace) => {
+        on self.workspace.surface.view_id != self.definition_view || entry.language_identity != self.definition_identity || entry.text.storage.revision() != self.definition_revision || bytes_text(entry.path) != bytes_text(self.definition_origin.path) || view.selection.active != self.definition_caret || view.selection.anchor != self.definition_anchor || view.state != Interaction.Normal || self.prompt_kind != 0 || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.language.failed || !self.language.current(^self.workspace) => {
             self.cancel_definition()
             self.tell("Definition request cancelled: buffer, position or "
                 +"language state changed")
@@ -1350,7 +1356,7 @@ impl Editor {
         self.save_all_pending = no
         on self.recording.active && command != "q" && command != "q!" && command != "wq" => return "Command unavailable while recording; use ] to finish or Ctrl+G to cancel"!
         on command == "diagnostics" => {
-            self.tell(self.language.report(scratch, ^self.workspace))
+            self.open_lsp_issues()
             return
         }
         on command == "lsp-restart" => {
@@ -2409,6 +2415,48 @@ impl Editor {
         -- history unit still has an applied/redo state that must be checkpointed.
         on doc.applied != old_applied => self.dirty = yes
     }
+    pub open_lsp_issues :: fn (self: ^Self) {
+        self.cancel_leader()
+        self.cancel_definition()
+        self.lsp_issues = yes
+        self.lsp_issues_revealed = now()
+        self.lsp_issues_scroll = 0
+        self.lsp_issues_maximum = 0
+        self.lsp_issues_page = 1
+        self.workspace.active_view().keyboard.suppress_text = no
+    }
+    pub lsp_issues_key :: fn (self: ^Self, key: TermKeyEvent) {
+        on key.action == TermKeyAction.Release => return
+        self.suppress_character = key.character != nil
+        on key.modifiers != 0 => return
+        on self.lsp_issues_scroll > self.lsp_issues_maximum => self.lsp_issues_scroll = self.lsp_issues_maximum
+        step := on key.scan_code == TermScanCode.PageUp || key.scan_code == TermScanCode.PageDown {
+            yes => self.lsp_issues_page
+            else => 1.as(usize)
+        }
+        on key.scan_code == TermScanCode.ArrowUp || key.scan_code == TermScanCode.PageUp => {
+            self.lsp_issues_scroll = on self.lsp_issues_scroll > step {
+                yes => self.lsp_issues_scroll - step
+                else => 0
+            }
+            return
+        }
+        on key.scan_code == TermScanCode.ArrowDown || key.scan_code == TermScanCode.PageDown => {
+            remaining := self.lsp_issues_maximum - self.lsp_issues_scroll
+            self.lsp_issues_scroll += on remaining > step {
+                yes => step else => remaining
+            }
+            return
+        }
+        on key.scan_code {
+            Escape => self.lsp_issues = no
+            Home => self.lsp_issues_scroll = 0
+            End => self.lsp_issues_scroll = self.lsp_issues_maximum
+            else => {
+            }
+        }
+    }
+
     pub cancel_leader :: fn (self: ^Self) {
         self.leader = no
         self.leader_shown = no
@@ -2452,6 +2500,7 @@ impl Editor {
                         self.leader_revealed = now()
                     }
                 }
+                LspIssues => self.open_lsp_issues()
                 FilePicker => {
                     self.cancel_leader()
                     on self.open_file_picker() {
@@ -2484,6 +2533,10 @@ impl Editor {
         return "Expected d to delete lines; Escape cancels"!
     }
     pub key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
+        on self.lsp_issues => {
+            self.lsp_issues_key(key)
+            return
+        }
         on key.action != TermKeyAction.Release && key.scan_code == TermScanCode.Q && (key.modifiers & TERM_MOD_CONTROL) != 0 => {
             self.suppress_character = key.character != nil
             on self.execute(scratch, Command.Quit) {
@@ -2747,6 +2800,10 @@ impl Editor {
     pub character :: fn (self: ^Self, scratch: ^arena, rune: u32) {
         on self.suppress_character => {
             self.suppress_character = no
+            return
+        }
+        on self.lsp_issues => {
+            on rune == 27 => self.lsp_issues = no
             return
         }
         on rune == 17 => {
@@ -5599,4 +5656,37 @@ test "line change prefix cancels safely and records and replays" {
     repeat_keys(^editor, ^scratch, "j.")
     assert doc.text() == "  X\n\tX"
     assert editor.workspace.active_view().interaction.state == Interaction.Normal
+}
+
+test "LSP issues panel scrolls within bounds and consumes modal input" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    editor.leader = yes
+    editor.leader_character('d'.as(u32))
+    assert editor.lsp_issues && !editor.leader
+    editor.lsp_issues_maximum = 10
+    editor.lsp_issues_page = 4
+    editor.key(^scratch, { scan_code: TermScanCode.PageDown ... })
+    assert editor.lsp_issues_scroll == 4
+    editor.key(^scratch, { scan_code: TermScanCode.End ... })
+    editor.key(^scratch, { scan_code: TermScanCode.ArrowDown ... })
+    assert editor.lsp_issues_scroll == 10
+    editor.key(^scratch,
+               { scan_code: TermScanCode.ArrowUp action: TermKeyAction.Release ... })
+    assert editor.lsp_issues_scroll == 10
+    editor.key(^scratch, { scan_code: TermScanCode.Home ... })
+    editor.key(^scratch, { scan_code: TermScanCode.PageUp ... })
+    assert editor.lsp_issues_scroll == 0
+    editor.character(^scratch, 'i'.as(u32))
+    editor.character(^scratch, 'x'.as(u32))
+    assert editor.workspace.active_view().interaction.state == Interaction.Normal
+    assert editor.workspace.active_document().text.storage.length() == 0
+    editor.key(^scratch, { scan_code: TermScanCode.Escape ... })
+    assert !editor.lsp_issues
+    editor.character(^scratch, 'i'.as(u32))
+    assert editor.workspace.active_view().interaction.state == Interaction.Insert
 }

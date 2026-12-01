@@ -899,3 +899,68 @@ installation follow; final revision and binary identity are recorded on the pane
   checking, reviewed formatting, Python compilation and diff checks passed.
   No full-suite run this round (T32 cadence round three). Commit/push and
   installation evidence are recorded on the sole agreed-task panel.
+
+
+### T36 — Windows port — retained on windows-support
+
+Windows platform integration remains on `origin/windows-support`; it is not
+imported into Linux main by this selective integration. Its own validation
+evidence is retained on that branch.
+
+### T37 — Compact LSP status and F12 definition — done
+
+- Show `LSP…` while starting, `LSP~` while synchronising, `LSP` when current and
+  `LSP!` on failure in named Nerd buffers, including panes at least 24 columns.
+  Narrow Nerd panes use the compact mode badge; wide panes retain diagnostics.
+- F12 aliases Normal-mode `gd`, with the same asynchronous lookup/history;
+  modifiers and release events are ignored, and counts are rejected.
+- Source commit a2c3684; Linux lifecycle/F12 native tests and the real
+  definition/history terminal scenario passed.
+
+
+### T38 — Sliding LSP issues panel — done
+
+- Matt requested a scrolling issues panel sliding up like the Space menu.
+- Manual access through Space d or `:diagnostics`; live server state/failure
+  details and current diagnostics wrap inside an opaque bottom overlay.
+- Up/Down, PageUp/PageDown, Home/End scroll; Escape closes. Input is consumed,
+  existing pane geometry/message/caret retained, and tiny terminals stay bounded.
+- Source commit 31f73da; Linux native input/geometry tests and the scrolling
+  issues terminal scenario passed.
+
+
+### T39 — LSP slow-work handling, stage 1 — done
+
+- Replace fatal ten-second startup/analysis timeout with soft pending status and
+  elapsed time; preserve failures for actual server/transport/protocol errors.
+- Process incoming replies before definition/rename expiry, respecting the
+  four-frame budget and deferring expiry while complete frames remain queued.
+- Ignore late replies after completion/expiry. No server cancellation/progress
+  architecture or Nerd changes in this stage.
+- Source commit f3f60d9; Linux native pending/deadline tests and a gated
+  terminal scenario with startup and analysis each held over ten seconds passed.
+
+### T40 — Synchronise PC changes and import portable features — done
+
+- Fetch Nerd and ME; import the portable ME changes from `windows-support`
+  commits a2c3684, 31f73da and f3f60d9, adapting their tests to Linux PTYs.
+- Retain Windows platform files, Windows harnesses and Windows validation claims
+  on their original branch. T36 is not imported into Linux main.
+- Nerd's newer `fix-impl-target-signatures` diverges from Linux main. Integrate
+  the new fixes from ffc76657/28bd1b51 in a dedicated worktree, preserving the
+  newer Linux compiler/runtime/history and documentation layout. Validate,
+  publish and install directly from the existing ~/nerd checkout on main.
+- Leave the unrelated simple-window example edit on its source branch.
+
+T37–T40 Linux verification: eight focused native tests and six release PTY
+scenarios passed (issues, slow pending work, transport/server failures, real LSP,
+real definition/F12/history and diagnostic staleness). Type checking, reviewed
+formatting with installed Nerd, Python compilation, UTF-8 and diff checks passed.
+No full ME suite or repeated build matrix this round; cadence is four. Nerd
+integration ec35c669 is published to agent/main and agent/integrate/pc-changes,
+installed directly from ~/nerd main and verified against its release binary.
+Compiler matrix: 78 gates passed, two platform skips and one stale definition-line
+fixture, then all six selected debug/release LSP gates passed after correcting
+that expectation. Formatting and installation passed. Clean retained integration
+worktree/local branch removed. ME publication/installation identity is recorded
+on the agreed panel.

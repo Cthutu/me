@@ -751,13 +751,15 @@ impl NerdLsp {
         on reader.integer(id) {
             value => {
                 on value == self.rename_id &&
-                    self.rename_id != 0 => {
+                    self.rename_id != 0 &&
+                    !self.rename_done => {
                     self.rename_done = yes
                     own(^self.rename_reply, reader.source)
                     return
                 }
                 on value == self.definition_id &&
-                    self.definition_id != 0 => {
+                    self.definition_id != 0 &&
+                    !self.definition_done => {
                     self.definition_done = yes
                     on self.definition_result(scratch) {
                         _success => {
@@ -806,6 +808,34 @@ impl NerdLsp {
         }
     }
 
+    process_incoming :: fn (self      : ^Self,
+                            scratch   : ^arena,
+                            workspace : ^Workspace,
+                            current   : Instant) -> void\string {
+        for _index in [0 .. 4] {
+            on !self.frame()? => break
+            text := bytes_text(self.incoming)[self.body_start..self.body_start + self.body_length]
+            self.reader.parse(text)?
+            self.message(scratch, workspace)?
+            consume(^self.incoming, self.body_start + self.body_length)
+        }
+        -- A complete queued frame may be the awaited reply. Keep the per-tick
+        -- parsing budget, but defer expiry until that backlog has been read.
+        on self.frame()? => return
+        on self.rename_id != 0 &&
+            !self.rename_done &&
+            elapsed(self.rename_started, current) > from_ms(10000) => {
+            self.rename_done = yes
+            own(^self.rename_error, "Nerd LSP rename request timed out")
+        }
+        on self.definition_id != 0 &&
+            !self.definition_done &&
+            elapsed(self.definition_started, current) > from_ms(10000) => {
+            self.definition_done = yes
+            own(^self.definition_error, "Nerd LSP definition request timed out")
+        }
+    }
+
     pub poll :: fn (self: ^Self, scratch: ^arena, workspace: ^Workspace) {
         needed := no
         for entry in workspace.documents {
@@ -817,18 +847,6 @@ impl NerdLsp {
             return
         }
         on self.failed => return
-        on self.rename_id != 0 &&
-            !self.rename_done &&
-            elapsed(self.rename_started, now()) > from_ms(10000) => {
-            self.rename_done = yes
-            own(^self.rename_error, "Nerd LSP rename request timed out")
-        }
-        on self.definition_id != 0 &&
-            !self.definition_done &&
-            elapsed(self.definition_started, now()) > from_ms(10000) => {
-            self.definition_done = yes
-            own(^self.definition_error, "Nerd LSP definition request timed out")
-        }
         on self.process == 0 => {
             on self.start(scratch, bytes_text(workspace.folder)) {
                 _success => {
@@ -837,11 +855,6 @@ impl NerdLsp {
                 error! => self.fail(error)
             }
             on self.failed => return
-        }
-        on elapsed(self.started, now()) > from_ms(10000) &&
-            (!self.ready || self.barrier != 0) => {
-            self.fail("Nerd LSP timed out; use :lsp-restart")
-            return
         }
         on self.flush() {
             _success => {
@@ -861,36 +874,14 @@ impl NerdLsp {
                 return
             }
         }
-        for _index in [0 .. 4] {
-            available := on self.frame() {
-                value => value
-
-                error! => {
-                    self.fail(error)
-                    return
-                }
+        on self.process_incoming(scratch, workspace, now()) {
+            _success => {
             }
-            on !available => break
-            text := bytes_text(self.incoming)[self.body_start..self.body_start + self.body_length]
-            on self.reader.parse(text) {
-                _success => {
-                }
 
-                error! => {
-                    self.fail(error)
-                    return
-                }
+            error! => {
+                self.fail(error)
+                return
             }
-            on self.message(scratch, workspace) {
-                _success => {
-                }
-
-                error! => {
-                    self.fail(error)
-                    return
-                }
-            }
-            consume(^self.incoming, self.body_start + self.body_length)
         }
         on self.ready &&
             self.barrier == 0 &&
@@ -939,6 +930,13 @@ impl NerdLsp {
     pub report :: fn (self      : ^Self,
                       scratch   : ^arena,
                       workspace : ^Workspace) -> string {
+        return self.report_at(scratch, workspace, now())
+    }
+
+    report_at :: fn (self      : ^Self,
+                     scratch   : ^arena,
+                     workspace : ^Workspace,
+                     current   : Instant) -> string {
         on self.failed => return scratch.pr($"Nerd LSP: {bytes_text(self.error)} · :lsp-restart retries")
         named := no
         for entry in workspace.documents {
@@ -946,7 +944,12 @@ impl NerdLsp {
                 entry.path.count > 0 => named = yes
         }
         on !named => return "Nerd LSP: no named Nerd buffers open"
-        on !self.current(workspace) => return "Nerd LSP: diagnostics pending"
+        age := lsp_elapsed(scratch, self.started, current)
+        on !self.ready => return scratch.pr($"Nerd LSP: starting ({age} elapsed); diagnostics pending")
+        on !self.current(workspace) => {
+            on self.barrier != 0 => return scratch.pr($"Nerd LSP: analysing ({age} elapsed); diagnostics pending")
+            return "Nerd LSP: waiting to analyse; diagnostics pending"
+        }
         output : [..]u8
         defer output.free()
         append(^output, """
@@ -1293,4 +1296,126 @@ test "definition replies accept locations and links and ignore cancelled IDs" {
         }
         assert !client.definition_done && client.definition_path.count == 0
     }
+}
+
+-- Startup/analysis elapsed time is informational, not a server deadline.
+lsp_elapsed :: fn (scratch : ^arena,
+                   started : Instant,
+                   current : Instant) -> string {
+    seconds := on started == 0 || current < started {
+        yes   => 0.as(u64)
+        else  => elapsed(started, current).to_secs()
+    }
+    on seconds >= 3600 => return scratch.pr($"{seconds / 3600}h {(seconds / 60) % 60}m {seconds % 60}s")
+    on seconds >= 60 => return scratch.pr($"{seconds / 60}m {seconds % 60}s")
+    return scratch.pr($"{seconds}s")
+}
+
+test {
+
+    lsp_test_frame :: fn (client: ^NerdLsp, scratch: ^arena, text: string) {
+        append(^client.incoming,
+               scratch.pr($"Content-Length: {text.count}\r\n\r\n{text}"))
+    }
+
+    lsp_test_drain :: fn (client    : ^NerdLsp,
+                          scratch   : ^arena,
+                          workspace : ^Workspace,
+                          current   : Instant) {
+        on client.process_incoming(scratch, workspace, current) {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+    }
+
+}
+
+test "LSP pending startup and analysis remain informational after ten seconds" {
+    client : NerdLsp
+    defer client.release()
+    workspace : Workspace
+    defer workspace.release()
+    entry : DocumentEntry
+    own(^entry.path, "/tmp/slow.n")
+    workspace.documents.push(entry)
+    scratch : arena
+    defer scratch.done()
+    client.started = from_secs(1)
+    current := from_secs(66)
+    lsp_test_drain(^client, ^scratch, ^workspace, current)
+    assert !client.failed && !client.ready
+    assert client.report_at(^scratch, ^workspace, current) == "Nerd LSP: "
+        +"starting (1m 5s elapsed); diagnostics pending"
+
+    client.ready = yes
+    client.barrier = 2
+    lsp_test_drain(^client, ^scratch, ^workspace, current)
+    assert !client.failed && client.barrier == 2 && !client.valid
+    assert client.report_at(^scratch, ^workspace, current) == "Nerd LSP: "
+        +"analysing (1m 5s elapsed); diagnostics pending"
+
+    assert lsp_elapsed(^scratch, from_secs(1), from_secs(3662)) == "1h 1m 1s"
+    assert lsp_elapsed(^scratch, 0, current) == "0s"
+}
+
+test "LSP pending replies are parsed before expiry across a bounded frame backlog" {
+    client : NerdLsp
+    defer client.release()
+    workspace : Workspace
+    defer workspace.release()
+    scratch : arena
+    defer scratch.done()
+    client.definition_id = 42
+    client.rename_id = 43
+    client.definition_started = from_secs(1)
+    client.rename_started = from_secs(1)
+    for _index in [0 .. 4] {
+        lsp_test_frame(^client,
+                       ^scratch,
+                       "{\"jsonrpc\":\"2.0\",\"method\":\"ignored\"}")
+    }
+    lsp_test_frame(^client, ^scratch, "{\"jsonrpc\":\"2.0\",\"id\":42,\"result\":{\"uri\":\"file:///tmp/a.n\",\"range\":{\"start\":{\"line\":2,\"character\":4}}}}")
+    lsp_test_frame(^client,
+                   ^scratch,
+                   "{\"jsonrpc\":\"2.0\",\"id\":43,\"result\":null}")
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(20))
+    assert !client.definition_done && !client.rename_done && client.incoming.count > 0
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(20))
+    assert client.definition_done && client.definition_error.count == 0
+    assert bytes_text(client.definition_path) == "/tmp/a.n"
+    assert client.rename_done && client.rename_error.count == 0 && client.rename_reply.count > 0
+    assert client.incoming.count == 0 && !client.failed
+}
+
+test "LSP pending request expiry preserves errors when late replies arrive" {
+    client : NerdLsp
+    defer client.release()
+    workspace : Workspace
+    defer workspace.release()
+    scratch : arena
+    defer scratch.done()
+    client.definition_id = 42
+    client.rename_id = 43
+    client.definition_started = from_secs(1)
+    client.rename_started = from_secs(1)
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(11))
+    assert !client.definition_done && !client.rename_done
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(12))
+    assert client.definition_done && client.rename_done && !client.failed
+    definition_error := scratch.pr(bytes_text(client.definition_error))
+    rename_error     := scratch.pr(bytes_text(client.rename_error))
+
+    assert definition_error.count > 0 && rename_error.count > 0
+    lsp_test_frame(^client, ^scratch, "{\"jsonrpc\":\"2.0\",\"id\":42,\"result\":{\"uri\":\"file:///tmp/a.n\",\"range\":{\"start\":{\"line\":2,\"character\":4}}}}")
+    lsp_test_frame(^client,
+                   ^scratch,
+                   "{\"jsonrpc\":\"2.0\",\"id\":43,\"result\":null}")
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(13))
+    assert bytes_text(client.definition_error) == definition_error && client.definition_path.count == 0
+    assert bytes_text(client.rename_error) == rename_error && client.rename_reply.count == 0
+    assert !client.failed
 }

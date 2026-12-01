@@ -2219,3 +2219,40 @@ remains delivered.
   alternative preprocessing directive introducers are outside this delivery.
 - No C LSP or formatter is selected. C saves preserve bytes. Semantic services
   remain future discussion rather than part of this highlighting task.
+
+## LSP visibility and definition shortcut — agreed 30 November 2026
+
+Named Nerd buffers show a compact lifecycle indicator: `LSP…` starting,
+`LSP~` syncing, `LSP` ready and `LSP!` failed. It remains visible in panes at
+least 24 columns wide, using the compact mode badge below 72 columns; wider
+panes retain diagnostic counts. Unnamed and non-Nerd buffers omit it.
+Unmodified F12 aliases Normal-mode `gd`, with the same count rejection and
+existing asynchronous request, cancellation and jump-history behaviour.
+
+
+## LSP issues panel — 30 November 2026
+
+Matt requested a bottom panel that slides in like the Space menu and scrolls LSP
+issues. Implementation choices: manual opening via `:diagnostics` or Space d;
+reuse the menu's 180 ms reveal, about half the screen (all of very short screens),
+opaque over retained cells/composite glyphs without changing pane geometry.
+Show live, sanitised, wrapped server status/failure details or current diagnostics,
+preserving the report's existing staleness rules and size limits. Up/Down,
+PageUp/PageDown and Home/End scroll within bounds; Escape closes. Other input is
+consumed while open. Single-row terminals show the report without a heading.
+No automatic opening policy has been agreed; opening remains manual.
+
+
+## LSP slow-work handling, stage 1 — agreed 30 November 2026
+
+Matt authorised replacing the fatal ten-second startup/analysis deadline with
+soft pending status. The issues panel shows elapsed starting/analysis time;
+`LSP!` remains for actual launch, transport and protocol failures. Existing
+snapshot checks still hide stale diagnostics until the barrier completes.
+
+Definition and rename retain individual ten-second deadlines. Each poll parses
+incoming replies before checking expiry. The four-frame parsing budget remains;
+if another complete frame is queued, request expiry waits for a later poll so
+queued results are not rejected merely because of the budget. Completed or
+expired requests ignore late/duplicate replies. Cancellation and server progress
+reporting belong to a later stage and are not added here.
