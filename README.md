@@ -695,3 +695,8 @@ Windows support uses native Unicode file APIs and `std.term`, with no additional
 runtime dependencies. `just test-terminal` selects the ConPTY suite on Windows
 and the existing PTY suite on Linux. See [testing](docs/testing.md) for current
 validation and prerequisite compiler integration status.
+
+On Windows, Normal `y`/`x`/`v` use the system clipboard for Unicode text. ME's own
+linewise copies retain linewise paste behaviour until the clipboard changes.
+Other clipboard formats are not pasted as text; a busy clipboard reports an
+error. Empty/no-newline buffers display LF as their default.

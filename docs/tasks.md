@@ -953,3 +953,19 @@ installation follow; final revision and binary identity are recorded on the pane
 - Five focused native regressions passed. The delayed Windows fake-server test
   passed slow startup/analysis, editing, stale-batch recovery and actual server
   exit failure; the previous installed build failed its startup-delay baseline.
+
+### T40 — Windows main integration, new-file status and clipboard — done
+
+- Merge main `cecee53` into windows-support, preserving the Windows port and
+  portable LSP behaviour; retain Linux terminal coverage imported by main.
+- New unsaved named buffers no longer acquire a false ?missing warning.
+  Deleted previously saved files still report missing. Empty/no-separator
+  buffers show LF; existing CRLF/mixed contents are preserved.
+- Windows y/x/v copy, cut and paste use Unicode system text. Linewise metadata
+  survives only while the clipboard sequence still matches ME's copy.
+  Busy/non-text clipboards report errors; failed export does not cut text.
+- 226 native tests and release Windows ConPTY pass. Baseline installed build
+  reproduced ?missing/NONE for absent main.n; fixed build passed new-file,
+  LF-save and backing-file-deletion checks. Live clipboard round-trip remains
+  unverified: non-text user formats preserved, private window station denied.
+- PanelCraft returned Space not found; this document is the task record.

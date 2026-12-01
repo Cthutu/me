@@ -1,3 +1,9 @@
+on "windows" {
+
+    use windows_clipboard
+
+}
+
 use buffer
 use characters
 use completion
@@ -148,6 +154,8 @@ pub Editor :: plex {
     split_origin        usize
     suppress_character  bool
     search_decoded      [..]u8
+    system_clipboard    bool
+    clipboard_sequence  u32
     clipboard           Clipboard
     prompt              [..]u8
     prompt_kind         u32
@@ -2324,6 +2332,10 @@ impl Editor {
                         else => return "No selection"!
                     }
                 }
+                on "windows" {
+                    on self.system_clipboard => self.clipboard_sequence = clipboard_write(scratch,
+                    doc.text()[view.selection.start() .. view.selection.end()])?
+                }
                 own(^self.clipboard.bytes, doc.text()[view.selection.start() .. view.selection.end()])
                 self.clipboard.linewise = view.linewise
                 on command {
@@ -2338,6 +2350,16 @@ impl Editor {
                 }
             }
             Paste => {
+                on "windows" {
+                    on self.system_clipboard => {
+                        before := clipboard_sequence()
+                        external := clipboard_read(scratch)?
+                        sequence := clipboard_sequence()
+                        on sequence != self.clipboard_sequence || before != sequence => self.clipboard.linewise = no
+                        own(^self.clipboard.bytes, external)
+                        self.clipboard_sequence = sequence
+                    }
+                }
                 on self.clipboard.bytes.count == 0 => return "Clipboard is "
                     +"empty"!
                 payload := bytes_text(self.clipboard.bytes)

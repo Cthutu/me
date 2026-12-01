@@ -2262,3 +2262,10 @@ if another complete frame is queued, request expiry waits for a later poll so
 queued results are not rejected merely because of the budget. Completed or
 expired requests ignore late/duplicate replies. Cancellation and server progress
 reporting belong to a later stage and are not added here.
+
+### Windows follow-up — 1 December 2026
+
+Matt requests LF as the default line-ending status, including empty buffers and
+files without separators. Existing CRLF/mixed bytes remain unchanged. This
+supersedes the earlier NONE label policy. Windows system clipboard integration
+is also requested, using the existing copy/cut/paste commands.

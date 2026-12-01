@@ -1439,12 +1439,14 @@ test "LSP pending startup and analysis remain informational after ten seconds" {
     assert !client.failed && !client.ready
     assert client.report_at(^scratch, ^workspace, current) == "Nerd LSP: "
         +"starting (1m 5s elapsed); diagnostics pending"
+
     client.ready = yes
     client.barrier = 2
     lsp_test_drain(^client, ^scratch, ^workspace, current)
     assert !client.failed && client.barrier == 2 && !client.valid
     assert client.report_at(^scratch, ^workspace, current) == "Nerd LSP: "
         +"analysing (1m 5s elapsed); diagnostics pending"
+
     assert lsp_elapsed(^scratch, from_secs(1), from_secs(3662)) == "1h 1m 1s"
     assert lsp_elapsed(^scratch, 0, current) == "0s"
 }

@@ -110,7 +110,7 @@ impl Document {
             self.lf_count > 0 && self.crlf_count > 0  => "MIXED"
             self.crlf_count > 0                       => "CRLF"
             self.lf_count > 0                         => "LF"
-            else                                      => "NONE"
+            else                                      => "LF"
         }
     }
 
@@ -438,7 +438,7 @@ test "compound history preserves UTF-8 boundaries BOM CRLF and a navigation-only
 test "line-ending status derives from actual bytes through edits, undo and redo" {
     doc : Document
     defer doc.release()
-    assert doc.ending_label() == "NONE"
+    assert doc.ending_label() == "LF"
     on doc.load("﻿one\r\ntwo\nlast\r") {
         _success => {
         }
@@ -483,5 +483,5 @@ test "line-ending status derives from actual bytes through edits, undo and redo"
             assert no
         }
     }
-    assert doc.ending_label() == "NONE"
+    assert doc.ending_label() == "LF"
 }

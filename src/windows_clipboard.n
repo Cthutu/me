@@ -1,0 +1,81 @@
+on "windows" {
+
+    use os.windows
+    use windows_native
+
+    ffi "user32" {
+        OpenClipboard              (owner: HANDLE) -> i32
+        CloseClipboard             () -> i32
+        EmptyClipboard             () -> i32
+        SetClipboardData           (format: u32, memory: HANDLE) -> HANDLE
+        GetClipboardData           (format: u32) -> HANDLE
+        GetClipboardSequenceNumber () -> u32
+    }
+    ffi "kernel32" {
+        GetConsoleWindow () -> HANDLE
+        GlobalAlloc      (flags: u32, size: usize) -> HANDLE
+        GlobalLock       (memory: HANDLE) -> ^void
+        GlobalUnlock     (memory: HANDLE) -> i32
+        GlobalFree       (memory: HANDLE) -> HANDLE
+        GlobalSize       (memory: HANDLE) -> usize
+    }
+
+    pub clipboard_sequence :: fn () => GetClipboardSequenceNumber()
+
+    pub clipboard_write :: fn (scratch: ^arena, text: string) -> u32\string {
+        -- Allocate before opening/emptying the clipboard. Windows owns the
+        -- movable allocation only after SetClipboardData succeeds.
+        for byte in text {
+            on byte^ == 0 => return "System clipboard cannot represent "
+                +"embedded NUL text"!
+        }
+        source         := wide(scratch, text)
+        count  : usize = 0
+
+        for source[count] != 0 {
+            count += 1
+        }
+        memory := GlobalAlloc(2, (count + 1) * 2)
+        on memory == nil => return "Cannot allocate clipboard text"!
+        transferred := no
+        defer {
+            on !transferred => {
+                _ := GlobalFree(memory)
+            }
+        }
+        target := GlobalLock(memory).as(^u16)
+        on target == nil => return "Cannot lock clipboard text"!
+        for index in [0 .. count + 1] {
+            target[index] = source[index]
+        }
+        _ := GlobalUnlock(memory)
+        on OpenClipboard(GetConsoleWindow()) == 0 => return "System clipboard "
+            +"is busy"!
+        defer _ := CloseClipboard()
+        on EmptyClipboard() == 0 => return "Cannot clear system clipboard"!
+        on SetClipboardData(13, memory) == nil => return "Cannot set system "
+            +"clipboard"!
+        transferred = yes
+        return clipboard_sequence()
+    }
+
+    pub clipboard_read :: fn (scratch: ^arena) -> string\string {
+        on OpenClipboard(GetConsoleWindow()) == 0 => return "System clipboard "
+            +"is busy"!
+        defer _ := CloseClipboard()
+        memory := GetClipboardData(13)
+        on memory == nil => return "System clipboard has no text"!
+        capacity := GlobalSize(memory) / 2
+        source   := GlobalLock(memory).as(^u16)
+
+        on source == nil => return "Cannot read system clipboard"!
+        defer _ := GlobalUnlock(memory)
+        count : usize = 0
+        for count < capacity && source[count] != 0 {
+            count += 1
+        }
+        on count == capacity => return "Invalid system clipboard text"!
+        return narrow(scratch, source, count)
+    }
+
+}

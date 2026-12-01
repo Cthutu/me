@@ -1681,3 +1681,56 @@ Type checking, reviewed source formatting, Python compilation, UTF-8 and diff
 checks passed. No full ME suite or duplicate debug/release/installed matrix was
 run; this is cadence round three. Required commit/push and `just install` follow;
 final revision and installed binary identity are recorded on the agreed panel.
+
+
+## T37–T40 — Portable PC features and Nerd integration
+
+Fetched both repositories. Linux ME main was already at 2c21b67. The portable
+features from origin/windows-support were selectively applied with adapted
+cherry-picks from a2c3684 (compact LSP state/F12), 31f73da (sliding scrollable
+issues overlay) and f3f60d9 (soft pending startup/analysis). Windows platform
+files, build/install helpers, harnesses and validation claims remain on their
+source branch; the existing Linux implementation and task history are retained.
+T36 is recorded as branch-only rather than a Linux main delivery.
+
+Named Nerd panes show LSP starting/synchronising/current/failure state, including
+compact panes. F12 shares Normal gd lookup/history and rejects modifiers/counts.
+Space d and :diagnostics open an opaque animated bottom overlay with wrapped,
+live reports, bounded scrolling and consumed modal input. Startup/analysis show
+elapsed pending time; actual launch/transport/protocol failures remain errors.
+Definition/rename retain individual deadlines, but queued complete replies are
+parsed before expiry and late replies cannot overwrite completed requests.
+
+Nerd's published fix-impl-target-signatures at 28bd1b51 diverged from Linux main,
+with an older base missing 112 commits on the Linux side. In a dedicated
+integration worktree, applied the new fixes from ffc76657/28bd1b51 while retaining
+libc removal, existing parser/sema/backend fixes, documentation and library
+layout. The unrelated simple-window example edit remains on its source branch.
+Net new compiler behaviour covers loop bodies/nested conditions, scoped imports
+and re-exported defaults, type-size versus same-named fields, platform-scope
+formatting, Unicode Windows arguments/input and duplicate key-release text.
+Previously equivalent assertion/string-formatting fixes remain intact.
+
+The first build caught a truncation caused by the conflict-resolution script;
+the affected files were restored from complete three-way inputs and the diff
+reviewed. The subsequent full compiler matrix completed with 78 passed gates,
+two platform skips and one outdated definition-line fixture. The two-line input
+change moved term_init; after adjusting its expected coordinates, all six
+selected debug/release LSP gates passed. Formatting made no additional changes.
+Integration ec35c669 is backed up on agent/integrate/pc-changes and published on
+agent/main. Installed directly with just install from ~/nerd on main; release
+and installed binaries match. The clean merged auxiliary worktree/local branch
+were removed after retention and process checks. No additional compiler fixes
+were introduced beyond resolving this integration.
+
+ME verification with that installed compiler: type checking, eight focused native
+LSP/F12 tests and six release terminal scenarios passed. Native tests cover
+lifecycle rendering at 24/40/80 columns, modal scrolling, small/resized overlays,
+framing and delayed/late/backlogged requests. PTYs cover actual issue scrolling,
+blocked editing, save fidelity, startup and analysis each delayed over ten
+seconds, edits during stale analysis, real server/transport failure and recovery,
+real diagnostics, and F12 with cross-file cursor history including UTF-16 text.
+Reviewed formatting, Python compilation, UTF-8 and diff checks passed. This is
+cadence round four; no full ME suite or duplicate build matrix was run. Required
+ME commit/push and just install follow; final commit and installed identity are
+recorded on the agreed-task panel.

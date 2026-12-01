@@ -83,6 +83,9 @@ main :: fn (args: []string) -> i32 {
     }
 
     terminal : Terminal
+    on "windows" {
+        terminal.editor.system_clipboard = yes
+    }
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     on terminal.editor.workspace.initialise(^terminal.scratch, reset) {

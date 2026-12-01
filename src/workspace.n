@@ -990,7 +990,7 @@ impl Workspace {
 
                 else => {
                     on last_error() == ENOENT {
-                        yes => entry.missing = yes
+                        yes => entry.missing = entry.disk_exists
 
                         else => return "Cannot inspect backing file; content "
                             +"retained"!

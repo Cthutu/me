@@ -164,6 +164,18 @@ def run(binary):
             session.send(b'\x13', 0.5)
             await_bytes(path, 'café 文 😀 unsaved original\r\n'.encode(), session)
             session.quit()
+        fresh = folder / 'new.txt'
+        with Session(binary, folder, 'new.txt') as session:
+            session.drain(2)
+            assert b'?missing' not in session.output, 'unsaved new files are not missing backing files'
+            assert b'NONE' not in session.output and b'LF' in session.output
+            session.send('ifirst\rsecond')
+            session.send(b'\x13', 0.5)
+            await_bytes(fresh, b'first\nsecond', session)
+            fresh.unlink()
+            session.drain(2)
+            assert b'?missing' in session.output, 'deleting a saved file must still be reported'
+            session.quit()
         source = folder / 'source with spaces.n'
         source.write_bytes(b'value::42\nanswer::value')
         expected = folder / 'expected.n'

@@ -74,3 +74,24 @@ establishing the regression baseline. Python syntax and diff checks passed.
 No full native suite or duplicate build matrix was run for this focused follow-up;
 the recent T38 run remains the latest full suite (223 tests). This is the first
 implementation round since that run.
+
+## Windows follow-up — 1 December 2026
+
+Merged main cecee53 into windows-support; resolved overlapping LSP changes
+without removing Windows URI/process code. All 226 native tests passed after
+clipboard/LF integration; the subsequent one-line file-watcher correction was
+validated by release ConPTY regression (new file, LF save, external deletion).
+The release Windows terminal suite also passed existing Unicode/CRLF IO,
+continuation, discovery, formatting, LSP/F12 and diagnostic-panel scenarios.
+Old installed binary reproduced ?missing and NONE for absent main.n.
+
+`tests/windows_clipboard.py` adds Unicode system copy/paste checks and preserves
+text-only clipboard contents. It deliberately skips non-text formats; that was
+the result in this session. Attempted private window-station validation was
+denied by Windows and was removed from the harness. System clipboard behaviour
+therefore still needs an interactive check. Native tests retain internal
+clipboard isolation and do not change the desktop clipboard.
+
+Python syntax, release build, reviewed Nerd formatting and diff checks passed.
+Linux terminal expectations now use LF for empty buffers; Linux suite not run
+on this PC.

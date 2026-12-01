@@ -144,3 +144,12 @@ job-controlled child lifetimes without a shell or external libraries. Discovery,
 formatter and LSP share that transport. These fill gaps needed by the Windows
 port; no automatic standard-library changes are proposed. Native tests and
 ConPTY integration are being used to evaluate the implementations.
+
+## Windows system clipboard — local evaluation
+
+`windows_clipboard.n` uses Windows Unicode clipboard text and movable global
+allocation, transferring ownership only on successful publication. The editor
+uses sequence numbers to preserve its own linewise metadata and discards that
+metadata after an external change. Missing/busy text reports errors, embedded
+NUL exports are rejected, and cuts wait for successful export. This is local
+Windows integration pending interactive validation, not a Nerd library change.
