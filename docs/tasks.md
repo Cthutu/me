@@ -969,3 +969,19 @@ installation follow; final revision and binary identity are recorded on the pane
   LF-save and backing-file-deletion checks. Live clipboard round-trip remains
   unverified: non-text user formats preserved, private window station denied.
 - PanelCraft returned Space not found; this document is the task record.
+
+
+### T41 — Rich diagnostics and inline summaries — done (installation pending)
+
+- Preserve full multiline LSP messages and related notes/help in the scrolling
+  issues panel; decode ANSI colours into display cells.
+- Red error triangle (amber for other severities), with the highest-severity
+  short message after each affected line. Inline text is provisionally always
+  visible; Alt-only display remains Matt's open preference.
+- Five focused diagnostic tests, two ANSI parser tests, release build and Windows
+  ConPTY pass. A Nerd required-value bug in dynamic-array push was found and fixed
+  in an isolated worktree and pushed to Nerd main as ef8736e4. The full debug gate
+  passed; the release gate was stopped at Matt's request to adopt daily testing.
+- Existing installed ME process remains open; installation may remain blocked.
+- Nerd full validation now runs once daily before the first work, with focussed
+  checks during iteration, per Matt's instruction.

@@ -1,3 +1,4 @@
+use ansi
 use buffer
 use characters
 use document
@@ -707,7 +708,10 @@ impl Terminal {
         }
         padding := on self.width >= 8 { yes => 2.as(usize) else => 0 }
         inner   := self.width - padding * 2
-        rows    := message_rows(display_text(^self.scratch, self.editor.language.report(^self.scratch, ^self.editor.workspace)), inner)
+        styled  := ansi_text(self.editor.language.report(^self.scratch, ^self.editor.workspace), INK, MENU_PAPER)
+
+        defer styled.release()
+        rows := message_rows(bytes_text(styled.bytes), inner)
 
         defer rows.free()
         page    := on full > 2 { yes => full - 2 else => 1.as(usize) }
@@ -720,7 +724,28 @@ impl Terminal {
         content_top := top + (on full > 1 { yes => 1.as(usize) else => 0 })
         for row in [0.as(usize) .. page] {
             index := self.editor.lsp_issues_scroll + row
-            on index < rows.count => self.text(padding, content_top + row, rows[index], INK, MENU_PAPER, inner)
+            on index < rows.count => {
+                text           := rows[index]
+                base           := text.data.as(usize) - styled.bytes.data.as(usize)
+                offset : usize = 0
+                column : usize = 0
+
+                for offset < text.count && column < inner {
+                    next  := next_character(text, offset)
+                    cells := character_width(text, offset, column)
+
+                    on cells == 0 => cells = 1
+                    on column + cells > inner => break
+                    self.character(padding + column,
+                                   content_top + row,
+                                   text[offset..next],
+                                   cells,
+                                   styled.inks[base + offset],
+                                   styled.papers[base + offset])
+                    column += cells
+                    offset = next
+                }
+            }
         }
         on full > 2 => self.text(padding, top + full - 1, self.scratch.pr($"Esc close · ↑↓/PgUp/PgDn scroll · {self.editor.lsp_issues_scroll + 1}/{maximum + 1}"), MUTED, MENU_PAPER, inner)
     }
@@ -970,7 +995,7 @@ impl Terminal {
                     language_current => {
                     severity := editor.language.line_severity(bytes_text(entry.path),
                                                               line)
-                    on severity > 0 => self.set(gutter - 1, row, '!'.as(u32), on severity == 1 { yes => INSERT_CARET else => GUTTER_INK }, paper)
+                    on severity > 0 => self.set(gutter - 1, row, 0x25b2.as(u32), on severity == 1 { yes => INSERT_CARET else => GUTTER_INK }, paper)
                 }
             }
             horizontal := on line == caret_line {
@@ -1062,6 +1087,18 @@ impl Terminal {
                 column   += cells
                 position = next
                 on column >= horizontal + view.columns => break
+            }
+            on !finding &&
+                language_current &&
+                entry.file_mode() == FileMode.Nerd &&
+                position >= end &&
+                column + 2 >= horizontal &&
+                column + 2 - horizontal < view.columns => {
+                message  := editor.language.line_message(bytes_text(entry.path), line)
+                severity := editor.language.line_severity(bytes_text(entry.path), line)
+                left     := gutter + column + 2 - horizontal
+
+                on message.count > 0 => self.text(left, row, message, on severity == 1 { yes => INSERT_CARET else => GUTTER_INK }, base_paper, width - left)
             }
             on !finding &&
                 active &&
@@ -2224,4 +2261,53 @@ test "LSP issues overlay wraps failures and preserves pane geometry across resiz
         }
     }
     terminal.paint(0, 0)
+}
+
+test "diagnostic panel renders ANSI colours and inline summaries without changing source" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    own(^entry.path, "/demo.n")
+    on entry.text.load("bad") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.editor.language.documents.push({ revision: entry.text.storage.revision() identity: entry.language_identity ... })
+    own(^terminal.editor.language.documents[0].path, "/demo.n")
+    terminal.editor.language.ready = yes
+    terminal.editor.language.valid = yes
+    group : DiagnosticGroup
+    own(^group.path, "/demo.n")
+    item : LanguageDiagnostic
+    item.severity = 1
+    own(^item.message, "Short error")
+    own(^item.full, "\x1b[31mRED\x1b[0m\n\x1b[38;2;1;2;3mRGB\x1b[0m\x1b[2J")
+    group.items.push(item)
+    terminal.editor.language.groups.push(group)
+    terminal.paint(40, 16)
+    assert terminal.cells[2].rune == 0x25b2 && terminal.cells[2].ink == INSERT_CARET
+    assert terminal.cells[8].rune == 'S'.as(u32) && terminal.cells[8].ink == INSERT_CARET
+    terminal.editor.open_lsp_issues()
+    terminal.editor.lsp_issues_revealed = 0
+    terminal.paint(40, 16)
+    red := no
+    rgb := no
+
+    for cell in terminal.cells {
+        on cell.rune == 'R'.as(u32) && cell.ink == 0xaa0000 => red = yes
+        on cell.rune == 'R'.as(u32) && cell.ink == 0x010203 => rgb = yes
+        assert cell.rune != 27
+    }
+    assert red && rgb
+    assert entry.text.text() == "bad"
+    terminal.editor.lsp_issues = no
+    terminal.editor.language.valid = no
+    terminal.paint(40, 16)
+    assert terminal.cells[2].rune != 0x25b2 && terminal.cells[8].rune != 'S'.as(u32)
 }

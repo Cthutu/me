@@ -95,3 +95,21 @@ clipboard isolation and do not change the desktop clipboard.
 Python syntax, release build, reviewed Nerd formatting and diff checks passed.
 Linux terminal expectations now use LF for empty buffers; Linux suite not run
 on this PC.
+
+
+## Rich diagnostics — 1 December 2026
+
+Five focused `diagnostic` native tests passed with the corrected Nerd compiler,
+covering colour cells, full multiline/related text, inline summaries, unchanged
+source and stale-data hiding. Two ANSI parser tests passed for palette/RGB/indexed
+colours, resets, dim/inverse, malformed input and discarded terminal commands.
+Release build and Windows ConPTY passed. The initial full native attempt stopped
+on an unused binder in the new terminal test; that was corrected before the
+focused run. This is not a claim of another full native pass.
+
+The compiler regression is fixed in Nerd main `ef8736e4` (also pushed on
+`fix/dynamic-array-on-value`). Its complete debug gate passed; release validation
+was stopped on Matt's new instruction to run the full suite only once daily.
+Me uses the original value-producing `on` arguments; no compiler workaround was
+introduced into its source. Final install still depends on closing the running
+installed editor.

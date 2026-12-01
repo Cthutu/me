@@ -153,3 +153,12 @@ uses sequence numbers to preserve its own linewise metadata and discards that
 metadata after an external change. Missing/busy text reports errors, embedded
 NUL exports are rejected, and cuts wait for successful export. This is local
 Windows integration pending interactive validation, not a Nerd library change.
+
+
+## ANSI diagnostic text — local evaluation
+
+`src/ansi.n` decodes bounded SGR parameters into plain UTF-8 bytes and per-byte
+foreground/background colours. The diagnostics renderer combines those colours
+with existing grapheme wrapping. Cursor, screen and OSC commands are discarded.
+This is a candidate for a reusable styled-text decoder after evaluation; it is
+not a change to Nerd's terminal API.

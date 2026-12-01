@@ -1,0 +1,285 @@
+use native
+use std.term
+
+pub AnsiText :: plex {
+    bytes  [..]u8
+    inks   [..]Colour
+    papers [..]Colour
+}
+
+impl AnsiText {
+
+    pub release :: fn (self: ^Self) {
+        self.bytes.free()
+        self.inks.free()
+        self.papers.free()
+    }
+
+}
+
+ansi_colour :: fn (index: usize) -> Colour {
+    palette := [
+        0x000000.as(Colour),
+        0xaa0000,
+        0x00aa00,
+        0xaa5500,
+        0x0000aa,
+        0xaa00aa,
+        0x00aaaa,
+        0xaaaaaa,
+        0x555555,
+        0xff5555,
+        0x55ff55,
+        0xffff55,
+        0x5555ff,
+        0xff55ff,
+        0x55ffff,
+        0xffffff,
+    ]
+    on index < 16 => return palette[index]
+    on index >= 232 {
+        yes => {
+            value := (8 + (index - 232) * 10).as(Colour)
+            return (value << 16) | (value << 8) | value
+        }
+
+        else => {
+        }
+    }
+    value := index - 16
+    red   := value / 36
+    green := (value / 6) % 6
+    blue  := value % 6
+
+    red   = on red == 0 { yes => 0 else => 55 + red * 40 }
+    green = on green == 0 { yes => 0 else => 55 + green * 40 }
+    blue  = on blue == 0 { yes => 0 else => 55 + blue * 40 }
+    return ((red << 16) | (green << 8) | blue).as(Colour)
+}
+
+-- Decode SGR into display colours, never forward escape sequences to a
+-- terminal. Other CSI commands and OSC/DCS strings are discarded, including OSC
+-- 52. SGR parameters use the standard semicolon form; unsupported forms are
+-- discarded rather than misinterpreted as colours.
+pub ansi_text :: fn (text          : string,
+                     default_ink   : Colour,
+                     default_paper : Colour) -> AnsiText {
+    result  : AnsiText
+    ink                := default_ink
+    paper              := default_paper
+    fg      : usize    = 256
+    bold               := no
+    dim                := no
+    inverse            := no
+    offset  : usize    = 0
+
+    for offset < text.count {
+        on text[offset] == 27 => {
+            offset += 1
+            on offset >= text.count => break
+            kind := text[offset]
+
+            offset += 1
+            on kind == '[' => {
+                parameters : [32]usize
+                used       : usize     = 0
+                number     : usize     = 0
+                valid                  := yes
+                final      : u8        = 0
+
+                for offset < text.count {
+                    ch := text[offset]
+
+                    offset += 1
+                    on ch >= 0x40 &&
+                        ch <= 0x7e => {
+                        final = ch
+                        break
+                    }
+                    on ch >= '0' && ch <= '9' {
+                        yes => {
+                            number = number * 10 + (ch - '0').as(usize)
+                            on number > 65535 => {
+                                valid  = no
+                                number = 0
+                            }
+                        }
+
+                        else => on ch == ';' {
+                            yes => {
+                                on used < 32 {
+                                    yes => {
+                                        parameters[used] = number
+                                        used += 1
+                                    }
+
+                                    else => valid = no
+                                }
+                                number = 0
+                            }
+
+                            else => valid = no
+                        }
+                    }
+                }
+                on used < 32 {
+                    yes => {
+                        parameters[used] = number
+                        used += 1
+                    }
+
+                    else => valid = no
+                }
+                on final != 'm' || !valid => again
+                i : usize = 0
+                for i < used {
+                    code := parameters[i]
+
+                    i += 1
+                    on {
+                        code == 0 => {
+                            ink     = default_ink
+                            paper   = default_paper
+                            fg      = 256
+                            bold    = no
+                            dim     = no
+                            inverse = no
+                        }
+                        code == 1  => bold = yes
+                        code == 2  => dim = yes
+                        code == 22 => {
+                            bold = no
+                            dim  = no
+                        }
+                        code == 7   => inverse = yes
+                        code == 27  => inverse = no
+                        code == 39 => {
+                            ink = default_ink
+                            fg  = 256
+                        }
+                        code == 49 => paper = default_paper
+                        code >= 30 && code <= 37 => {
+                            fg  = code - 30
+                            ink = ansi_colour(fg)
+                        }
+                        code >= 90 && code <= 97 => {
+                            fg  = code - 90 + 8
+                            ink = ansi_colour(fg)
+                        }
+                        code >= 40 && code <= 47    => paper = ansi_colour(code - 40)
+                        code >= 100 && code <= 107  => paper = ansi_colour(code - 100 + 8)
+                        (code == 38 || code == 48) && i < used => {
+                            mode := parameters[i]
+
+                            i += 1
+                            colour : Colour = 0
+                            found           := no
+
+                            on mode == 5 && i < used {
+                                yes => {
+                                    on parameters[i] <= 255 => {
+                                        colour = ansi_colour(parameters[i])
+                                        found  = yes
+                                    }
+                                    i += 1
+                                }
+
+                                else => on mode == 2 &&
+                                    i + 2 < used => {
+                                    on parameters[i] <= 255 &&
+                                        parameters[i + 1] <= 255 &&
+                                        parameters[i + 2] <= 255 => {
+                                        colour = ((parameters[i] << 16) | (parameters[i + 1] << 8) | parameters[i + 2]).as(Colour)
+                                        found  = yes
+                                    }
+                                    i += 3
+                                }
+                            }
+                            on found => {
+                                on code == 38 {
+                                    yes => {
+                                        ink = colour
+                                        fg  = 256
+                                    }
+
+                                    else => paper = colour
+                                }
+                            }
+                        }
+                        else => {
+                        }
+                    }
+                }
+                again
+            }
+            on kind == ']' ||
+                kind == 'P' ||
+                kind == '_' ||
+                kind == '^' => {
+                for offset < text.count {
+                    ch := text[offset]
+
+                    offset += 1
+                    on ch == 7 => break
+                    on ch == 27 &&
+                        offset < text.count &&
+                        text[offset] == '\\' => {
+                        offset += 1
+                        break
+                    }
+                }
+            }
+            again
+        }
+        byte := text[offset]
+
+        offset += 1
+        on byte < 32 && byte != '\n' && byte != '\t' => again
+        on byte == 127 => again
+        actual := on bold && fg < 8 {
+            yes   => ansi_colour(fg + 8)
+            else  => ink
+        }
+        on dim => actual = ((actual & 0xfefefe) >> 1)
+        result.bytes.push(byte)
+        result.inks.push(on inverse {
+            yes   => paper
+            else  => actual
+        })
+        result.papers.push(on inverse {
+            yes   => actual
+            else  => paper
+        })
+    }
+    return result
+}
+
+test "ANSI colours reset and unsafe terminal controls never reach text" {
+    parsed := ansi_text("a\x1b[1;31mred\x1b[0mz\x1b[2J\x1b]52;c;secret\a!",
+                        0x123456,
+                        0x654321)
+    defer parsed.release()
+    assert bytes_text(parsed.bytes) == "aredz!"
+    assert parsed.inks[1] == 0xff5555 && parsed.inks[4] == 0x123456
+    rgb := ansi_text("\x1b[38;2;12;34;56mX\x1b[48;5;196mY", 0, 0)
+    defer rgb.release()
+    assert rgb.inks[0] == 0x0c2238 && rgb.papers[1] == 0xff0000
+    broken := ansi_text("safe\x1b[999999999999999999999999999m!\x1b[", 1, 2)
+    defer broken.release()
+    assert bytes_text(broken.bytes) == "safe!"
+}
+
+test "ANSI defaults, dim, inverse and unsupported forms stay bounded" {
+    parsed := ansi_text("\x1b[38;5;255;48;5;16mA\x1b[7mB\x1b[27;39;49mC\x1b[2mD\x1b[22mE",
+                        0x123456,
+                        0x654321)
+    defer parsed.release()
+    assert bytes_text(parsed.bytes) == "ABCDE"
+    assert parsed.inks[0] == 0xeeeeee && parsed.papers[0] == 0
+    assert parsed.inks[1] == 0 && parsed.papers[1] == 0xeeeeee
+    assert parsed.inks[2] == 0x123456 && parsed.papers[2] == 0x654321
+    assert parsed.inks[3] == 0x091a2b && parsed.inks[4] == 0x123456
+    unsupported := ansi_text("\x1b[38:2::1:2:3mX\x1bPignored\x1b\\Y", 1, 2)
+    defer unsupported.release()
+    assert bytes_text(unsupported.bytes) == "XY" && unsupported.inks[0] == 1
+}

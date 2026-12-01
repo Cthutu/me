@@ -2269,3 +2269,21 @@ Matt requests LF as the default line-ending status, including empty buffers and
 files without separators. Existing CRLF/mixed bytes remain unchanged. This
 supersedes the earlier NONE label policy. Windows system clipboard integration
 is also requested, using the existing copy/cut/paste commands.
+
+
+## Rich diagnostics (1 December 2026)
+
+The issues panel retains full LSP message lines and related information,
+including note/help text and referenced locations. ANSI SGR colours are rendered
+as terminal cell colours: normal/bright palettes, 256-colour and RGB foregrounds
+and backgrounds, reset/default colours, dim and inverse. Bold basic colours use
+the bright palette. Semicolon parameter syntax is supported; other controls and
+unsupported escape sequences are discarded, never sent to the terminal.
+This displays the details supplied by LSP, not a captured compiler CLI transcript.
+
+Fresh diagnostics use a red triangle in the error gutter (amber for other
+severities). The highest-severity short message appears after the source line,
+clipped to its pane; it does not affect text, selection or saved content.
+Inline text is provisionally always visible: Matt suggested holding Alt, but
+modifier-only press/release reporting is not portable across supported terminals.
+That interaction remains a preference to confirm. Stale diagnostics remain hidden.

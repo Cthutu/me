@@ -36,6 +36,11 @@ and verification evidence in repository documents.
 
 ## Compiler bugs
 
+Nerd's full test suite runs once per day, before the first development work
+(Matt's instruction, 1 December 2026). Do not repeat the full gate for each
+compiler fix; use focussed regression checks during iteration and record the
+daily validation result. This overrides older per-task full-gate instructions.
+
 Confirmed compiler bugs take priority over ME development. Do not work around
 compiler bugs here. **Use a dedicated Git worktree of `~/nerd` for all compiler
 changes**: another agent is actively changing the main checkout. Do not edit,
