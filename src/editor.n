@@ -2443,6 +2443,30 @@ impl Editor {
         -- history unit still has an applied/redo state that must be checkpointed.
         on doc.applied != old_applied => self.dirty = yes
     }
+    next_diagnostic :: fn (self: ^Self, scratch: ^arena, backwards: bool) -> void\string {
+        self.cancel_definition()
+        on self.language.failed => return "Nerd LSP failed; :lsp-restart "
+            +"retries"!
+        on !self.language.current(^self.workspace) => return "Diagnostics are "
+            +"synchronising; try again when LSP is ready"!
+        origin := self.current_location()
+        defer origin.release()
+        destination := on self.language.diagnostic_target(bytes_text(origin.path), origin.line, origin.character, backwards) {
+            target => target
+            else => return "No diagnostics"!
+        }
+        target := JumpLocation {
+            line: destination.line character: destination.character ...
+        }
+        defer target.release()
+        own(^target.path, destination.path)
+        self.visit_location(scratch, ^target, strict = no)?
+        actual := self.current_location()
+        defer actual.release()
+        on !origin.same(^actual) => self.jumps.record(^origin, ^actual)
+        self.tell(destination.message)
+    }
+
     pub open_lsp_issues :: fn (self: ^Self) {
         self.cancel_leader()
         self.cancel_definition()
@@ -2529,6 +2553,16 @@ impl Editor {
                     }
                 }
                 LspIssues => self.open_lsp_issues()
+                NextDiagnostic, PreviousDiagnostic => {
+                    self.cancel_leader()
+                    scratch: arena
+                    defer scratch.done()
+                    on self.next_diagnostic(^scratch, entry.operation == LeaderOperation.PreviousDiagnostic) {
+                        _success => {
+                        }
+                        error! => self.tell(error)
+                    }
+                }
                 FilePicker => {
                     self.cancel_leader()
                     on self.open_file_picker() {
@@ -5706,7 +5740,7 @@ test "line change prefix cancels safely and records and replays" {
     assert editor.workspace.active_view().interaction.state == Interaction.Normal
 }
 
-test "LSP issues panel scrolls within bounds and consumes modal input" {
+test "diagnostic issues panel scrolls within bounds and consumes modal input" {
     editor : Editor
     editor.workspace.lock_fd = -1
     defer editor.release()
@@ -5714,6 +5748,8 @@ test "LSP issues panel scrolls within bounds and consumes modal input" {
     defer scratch.done()
     editor.workspace.add_empty()
     editor.leader = yes
+    editor.leader_character('d'.as(u32))
+    assert !editor.lsp_issues && editor.leader_prefix == "d"
     editor.leader_character('d'.as(u32))
     assert editor.lsp_issues && !editor.leader
     editor.lsp_issues_maximum = 10

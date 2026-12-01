@@ -628,3 +628,10 @@ line metadata, `.c`/`.h` recognition and brace matching that skips strings and
 comments. Ordinary identifiers remain neutral pending semantic information.
 C LSP and formatting are later work, with providers unchosen. Design §54 records
 the delivery defaults and lexical limits.
+
+
+## Diagnostic filenames and bindings (T43) — settled
+
+Use local filenames for diagnostic locations; Space d is a Diagnostics submenu,
+with d for the panel, n next and p previous. Initial navigation defaults and
+presentation details are recorded in design.md under T43.

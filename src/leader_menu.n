@@ -5,6 +5,8 @@ pub LeaderOperation :: enum {
     Group
     FilePicker
     LspIssues
+    NextDiagnostic
+    PreviousDiagnostic
     SplitHorizontal
     SplitVertical
     SplitAutomatic
@@ -23,7 +25,10 @@ pub LeaderEntry :: plex {
 }
 
 pub LEADER_ENTRIES :: [
-    LeaderEntry { sequence : "d"  label : "LSP issues"          operation : LspIssues },
+    LeaderEntry { sequence : "d"  label : "Diagnostics"         operation : Group },
+    LeaderEntry { sequence : "dd" label : "Show diagnostics"    operation : LspIssues },
+    LeaderEntry { sequence : "dn" label : "Next diagnostic"     operation : NextDiagnostic },
+    LeaderEntry { sequence : "dp" label : "Previous diagnostic" operation : PreviousDiagnostic },
     LeaderEntry { sequence : " "  label : "Open file"           operation : FilePicker },
     LeaderEntry { sequence : "w"  label : "Windows"             operation : Group },
     LeaderEntry { sequence : "wh" label : "Side by side"        operation : SplitHorizontal },

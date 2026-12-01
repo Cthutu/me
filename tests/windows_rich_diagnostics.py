@@ -20,7 +20,7 @@ def run(binary, source=None):
                 session.drain(0.1)
             assert b"E:1 W:0" in session.output, bytes(session.output[-3000:])
             start = len(session.output)
-            session.send(" d", 0.5)
+            session.send(" dd", 0.5)
             session.send(b"\x1b[F", 0.3)
             session.send(b"\x1b[H", 0.3)
             shown = bytes(session.output[start:])

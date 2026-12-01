@@ -12,7 +12,7 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **0**.
+- Completed rounds since the latest broad Linux validation: **1** (T43).
 - Latest full native run: 2026-12-01 Linux office integration, **254 tests passed**.
 - Latest full Linux terminal coverage: 2026-12-01 office integration, **88
   scenarios passed** across the initial run and the resumed checks after the
@@ -153,3 +153,22 @@ skips; the compiler, matching installed modules and editor integrations were
 installed directly from `~/nerd`. Evidence:
 `/home/matt/nerd/_test-results/20261201T173152Z-25ef4d0b/summary.json`.
 This Linux validation does not constitute a new Windows test run.
+
+
+## T43 — Diagnostic locations and navigation
+
+Nine focused native diagnostic tests passed with installed Nerd 81da4101. Three
+release Linux PTY scenarios passed: diagnostic_navigation, lsp_issues and
+nerd_lsp_real. The new scenario covers percent-encoded/Unicode names, local
+location labels, d/dd submenu behaviour, unordered locations, UTF-16 cursor
+positions, cross-file next/previous, wrapping, Alt+Left history and byte fidelity.
+Existing panel input/scrolling and real diagnostics remain covered. Python
+syntax checks include the updated Windows rich-diagnostics shortcut; Windows
+execution was not repeated. No full ME suite or duplicate build matrix this round.
+
+Nerd's nested-branch regression passed with debug/release compilers; generated C
+passed with both compilers and both target modes. Existing loop and generic
+fixture groups also passed. Reviewed full formatting and direct ~/nerd main
+installation passed. Today's prior complete gate (81 passed, two skips) was
+checked and retained under the once-daily policy. The dedicated clean merged
+worktree/local branch was removed after retention/process checks.

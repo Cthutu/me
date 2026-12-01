@@ -1734,3 +1734,49 @@ Reviewed formatting, Python compilation, UTF-8 and diff checks passed. This is
 cadence round four; no full ME suite or duplicate build matrix was run. Required
 ME commit/push and just install follow; final commit and installed identity are
 recorded on the agreed-task panel.
+
+
+## T43 — Local diagnostic filenames and navigation submenu
+
+Diagnostic locations now display local filenames, including percent-decoded
+spaces and UTF-8. Structured related-information filenames are decoded when
+building fallback details. For compiler-rendered details, convert only file URI
+location labels at presentation time; retain the original payload, ANSI colours
+and surrounding source/layout bytes. Ordinary URLs and malformed/unsupported
+URIs remain intact; decoded path bytes use safe single-line display.
+
+Space d is a Diagnostics group. Space d d opens the existing scrolling panel;
+:diagnostics remains available. Space d n and Space d p navigate current groups
+in deterministic filename/line/UTF-16 position order, wrapping and skipping the
+current position when another location exists. Shared definition preflight and
+caret placement preserve unsaved open buffers and pane geometry. Successful
+moves enter Alt+Left/Right history and show the short diagnostic message. Stale
+or failed batches refuse navigation; no diagnostics leaves the view in place.
+
+This exposed Nerd's false unused-binder error for a valid value-form on inside a
+loop nested in an on branch. A minimal reproduction confirmed that repeated
+reference resolution made a new branch scope while reusing binder indices in
+the old scope; shadowing references then resolved to the outer variable.
+Fix 81da4101 retains/reparents branch scopes in semantic side tables and carries
+them through generic snapshots/instantiations and cleanup. ME retains its
+original expression, without a compiler workaround. The new runtime regression
+passes debug/release compiler builds; generated C passes both compilers and
+both target modes. Existing loop and generic fixture groups passed too.
+Today's already successful daily gate (81 passed, two skips) was checked rather
+than repeated. Formatting was reviewed, the fix pushed on agent/fix/diagnostic-binder
+and agent/main, and just install ran directly in ~/nerd on main at 81da4101.
+Installed and release compiler binaries match. Clean retained development
+worktree/local branch removed after process checks.
+
+With the installed compiler, nine focused native diagnostic tests and three
+release Linux PTY scenarios passed. New coverage checks local/Unicode locations,
+ANSI and payload preservation, related information, invalid URI handling, sorted
+unordered targets, both wrapping directions, d/dd dispatch, cross-file movement,
+UTF-16 caret coordinates, Alt+Left history and unchanged files. Existing scrolling
+panel and real installed Nerd diagnostics passed; the real check explicitly
+rejects file URI presentation. Type checking, reviewed Nerd formatting, Python
+compilation, UTF-8 and diff checks passed. Windows rich-diagnostic harness binding
+was updated and syntax-checked, without a Windows runtime claim. This is cadence
+round one since today's broad Linux validation; no full ME suite was repeated.
+Required ME commit/push and installation follow; final commit and binary identity
+are recorded on the sole agreed-task panel.

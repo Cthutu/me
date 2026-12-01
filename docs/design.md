@@ -2292,3 +2292,24 @@ key-release reporting (Windows native input or an enhanced Linux terminal such
 as one supporting the requested Kitty protocol); legacy terminals keep inline
 messages hidden. The issues panel remains available independently of Alt.
 Stale diagnostics remain hidden.
+
+
+## Diagnostic filenames and navigation — T43
+
+Matt requested local filenames in diagnostic locations, Space d d for the panel,
+and Space d n / Space d p for next/previous diagnostics. Space d is now a
+Diagnostics group, superseding the single-key panel binding. :diagnostics stays
+available. Update the shared menu declaration so dispatch and hints agree.
+
+Delivery defaults: order current diagnostics by local filename bytes, then
+zero-based line/UTF-16 character; wrap at either end and skip the current source
+position when another one exists. Navigate across reported files through the
+same preflight/open/caret logic as definitions; preserve unsaved open contents
+and pane geometry, add successful moves to Alt+Left/Right history and show the
+short diagnostic message. Refuse stale/failed batches; no diagnostics is a message.
+
+Decode file URI location labels in compiler-rendered presentation, retaining the
+stored payload and ANSI/source layout. Decode structured related-information
+locations too; leave unsupported/malformed URIs and ordinary URLs alone. Decoded
+filenames use the existing safe single-line path presentation. This supersedes
+exact display bytes only for filename location labels, not the stored rendering.

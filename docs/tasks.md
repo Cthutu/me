@@ -1007,3 +1007,26 @@ installation follow; final revision and binary identity are recorded on the pane
 - Me 1db0dd7 is pushed to windows-support and installed successfully; release and
   installed executable hashes match. This also clears the earlier running-editor
   install block from T40/T41. PanelCraft space remains unavailable.
+
+
+### T43 — Local diagnostic filenames and navigation submenu — done
+
+- Decode file URI location labels for display, preserving stored rendering,
+  ANSI colours and source text; decode structured related filenames as well.
+- Space d d opens the panel, Space d n / Space d p navigate current diagnostics
+  across files with deterministic position ordering, wrapping and cursor history.
+- Fix confirmed Nerd nested-loop branch-scope reuse bug first: 81da4101 is pushed
+  on agent/main and agent/fix/diagnostic-binder and installed directly from
+  ~/nerd main. Focused LLVM/C, loop and generic checks passed; today's existing
+  full gate (81 passed, two platform skips) was not repeated. Worktree cleaned.
+- Add focused native and Linux PTY regressions; update the Windows harness binding.
+
+T43 verification: nine focused native diagnostic tests and three release Linux
+PTY scenarios passed (new Unicode/cross-file navigation, existing scrolling
+issues panel with dd, and real Nerd diagnostics with local location labels).
+Tests cover decoding/ANSI retention, related information, malformed URI handling,
+unordered targets, forward/backward wrapping, submenu dispatch and cursor history.
+Type checking, reviewed formatting, Python syntax, UTF-8 and diff checks passed.
+Windows harness binding updated and syntax-checked; no new Windows execution.
+This is the first round since the latest broad Linux validation. Commit/push and
+ME installation evidence are recorded on the agreed panel.

@@ -2717,6 +2717,9 @@ while True:
                 diagnostics = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 6}}, "severity": 1, "message": "Unknown BROKEN"}]
             if mode == "issues":
                 diagnostics = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 6}}, "severity": 1, "message": f"Issue {index:02d} BROKEN"} for index in range(30)]
+            if mode == "navigation":
+                points = [(1, 0)] if uri.endswith("z.n") else [(2, 0), (0, 2)]
+                diagnostics = [{"range": {"start": {"line": row, "character": col}, "end": {"line": row, "character": col}}, "severity": 1, "message": "Navigation issue", "data": {"nerdRendered": f"\x1b[31m{uri}:{row + 1}:{col + 1}\x1b[0m\nNavigation issue"}} for row, col in points]
             send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
         send({"jsonrpc": "2.0", "id": message["id"], "result": []})
     elif method == "textDocument/definition":
@@ -2791,13 +2794,51 @@ def c_highlighting(binary, folder):
     assert path.read_bytes() == source
 
 
+def diagnostic_navigation(binary, folder):
+    primary = folder / "a space #é.n"
+    helper = folder / "z.n"
+    original = "😀one\nsecond\nthird\n".encode()
+    primary.write_bytes(original)
+    helper.write_bytes(b"helper\nsecond\n")
+    environment = fake_nerd(folder, "navigation")
+    with Session(binary, folder, "-r", primary.name, helper.name, environment=environment) as session:
+        await_screen(session, b"E:2 W:0")
+        session.send(" d", 0.3)
+        assert b"LSP issues" not in screen(session), screen(session)
+        session.send("d", 0.3)
+        await_screen(session, b"LSP issues")
+        assert b"file:///" not in screen(session), screen(session)
+        assert b"%20" not in screen(session), screen(session)
+        assert primary.name.encode() in screen(session), screen(session)
+        session.send(b"\x1b", 0.2)
+        session.send(" dn")
+        await_screen(session, b"1:3")
+        session.send(" dn")
+        await_screen(session, b"3:1")
+        session.send(" dn")
+        await_screen(session, b"2:1")
+        assert b"z.n" in screen(session), screen(session)
+        session.send(" dn")
+        await_screen(session, b"1:3")
+        assert primary.name.encode() in screen(session), screen(session)
+        session.send(" dp")
+        await_screen(session, b"2:1")
+        assert b"z.n" in screen(session), screen(session)
+        session.send(b"\x1b[1;3D")
+        await_screen(session, b"1:3")
+        session.quit()
+    assert primary.read_bytes() == original
+    assert helper.read_bytes() == b"helper\nsecond\n"
+    assert_lsp_gone(folder)
+
+
 def lsp_issues(binary, folder):
     path = folder / "main.n"
     path.write_bytes(b"BROKEN\n")
     environment = fake_nerd(folder, "issues")
     with Session(binary, folder, "-r", path.name, environment=environment) as session:
         await_screen(session, b"E:30 W:0")
-        session.send(" d", 0.3)
+        session.send(" dd", 0.3)
         await_screen(session, b"LSP issues")
         assert b"Issue 00" in screen(session), screen(session)
         session.send(b"\x1b[F")  # End
@@ -2947,6 +2988,7 @@ def nerd_lsp_real(binary, folder):
         await_screen(session, b"E:1", seconds=10)
         session.command("diagnostics")
         assert b"no_such_symbol" in screen(session)
+        assert b"file:///" not in screen(session), screen(session)
         session.quit()
     assert path.read_bytes() == b"main :: fn() {}\n"
 
@@ -3705,7 +3747,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

@@ -108,6 +108,99 @@ pub uri_path :: fn (scratch: ^arena, uri: string) -> string\string {
     return bytes[..used].as(string)
 }
 
+-- Only location labels are decoded; ordinary URLs in messages/source remain
+-- intact. Keep the stored compiler payload unchanged, including ANSI styling.
+diagnostic_paths :: fn (scratch: ^arena, text: string) -> string {
+    output : [..]u8
+    defer output.free()
+    copied   : usize = 0
+    position : usize = 0
+
+    for position + 8 <= text.count {
+        on text[position..position + 8] != "file:///" {
+            yes => {
+                position += 1
+                again
+            }
+
+            else => {
+            }
+        }
+        end   := position + 8
+        found := no
+
+        for end < text.count && text[end] > 32 && text[end] != 127 {
+            on text[end] == ':' &&
+                end + 1 < text.count &&
+                text[end + 1] >= '0' &&
+                text[end + 1] <= '9' => {
+                point := end + 1
+                for point < text.count &&
+                    text[point] >= '0' &&
+                    text[point] <= '9' {
+                    point += 1
+                }
+                on point < text.count &&
+                    text[point] == ':' => {
+                    point += 1
+                    start := point
+                    for point < text.count &&
+                        text[point] >= '0' &&
+                        text[point] <= '9' {
+                        point += 1
+                    }
+                    on point > start &&
+                        (point == text.count || text[point] <= 32 || text[point] == ':') => {
+                        found = yes
+                        break
+                    }
+                }
+            }
+            end += 1
+        }
+        on found => {
+            on uri_path(scratch, text[position..end]) {
+                path => {
+                    append(^output, text[copied..position])
+                    append(^output,
+                           display_text(scratch, path, single_line = yes))
+                    copied = end
+                }
+
+                _error! => {
+                }
+            }
+        }
+        position = end
+    }
+    on copied == 0 => return text
+    append(^output, text[copied..])
+    return scratch.pr(bytes_text(output))
+}
+
+pub DiagnosticTarget :: plex {
+    path      string
+    line      usize
+    character usize
+    message   string
+}
+
+impl DiagnosticTarget {
+
+    before :: fn (self: Self, other: Self) -> bool {
+        on self.path != other.path => {
+            for index, byte in self.path {
+                on index >= other.path.count => return no
+                on byte^ != other.path[index] => return byte^ < other.path[index]
+            }
+            return self.path.count < other.path.count
+        }
+        on self.line != other.line => return self.line < other.line
+        return self.character < other.character
+    }
+
+}
+
 pub LanguageDiagnostic :: plex {
     line      usize
     character usize
@@ -818,7 +911,12 @@ impl NerdLsp {
                     note := reader.text(reader.field(info, "message"))
                     on note.count > 8192 ||
                         details.count + note.count + uri.count > 65536 => return "Nerd LSP diagnostic details limit exceeded"!
-                    details = scratch.pr($"{details}\n\x1b[36m{display_text(scratch, uri, single_line = yes)}:{row}:{col}\x1b[0m\n{note}\x1b[0m")
+                    local_path := on uri_path(scratch, uri) {
+                        path     => path
+                        _error!  => uri
+                    }
+
+                    details = scratch.pr($"{details}\n\x1b[36m{display_text(scratch, local_path, single_line = yes)}:{row}:{col}\x1b[0m\n{note}\x1b[0m")
                     count   += 1
                     info    = reader.nodes[info].after
                 }
@@ -1021,6 +1119,42 @@ impl NerdLsp {
         }
     }
 
+    pub diagnostic_target :: fn (self      : ^Self,
+                                 path      : string,
+                                 line      : usize,
+                                 character : usize,
+                                 backwards : bool) -> ?DiagnosticTarget {
+        origin                      := DiagnosticTarget { path line character ... }
+        nearest : ?DiagnosticTarget
+        wrap    : ?DiagnosticTarget
+
+        for group in self.groups {
+            for item in group.items {
+                target := DiagnosticTarget { path: bytes_text(group.path) line: item.line character: item.character message: bytes_text(item.message) }
+                on wrap {
+                    previous => {
+                        on (on backwards { yes => previous.before(target) else => target.before(previous) }) => wrap = target
+                    }
+
+                    else => wrap = target
+                }
+                eligible := on backwards {
+                    yes   => target.before(origin)
+                    else  => origin.before(target)
+                }
+                on !eligible => again
+                on nearest {
+                    previous => {
+                        on (on backwards { yes => previous.before(target) else => target.before(previous) }) => nearest = target
+                    }
+
+                    else => nearest = target
+                }
+            }
+        }
+        return on nearest { target => target else => wrap }
+    }
+
     pub line_severity :: fn (self: ^Self, path: string, line: usize) -> usize {
         severity : usize = 0
         for group in self.groups {
@@ -1118,7 +1252,7 @@ impl NerdLsp {
                     else  => bytes_text(item.message)
                 }
                 on item.rendered {
-                    yes => append(^output, scratch.pr($"{details}\x1b[0m\n"))
+                    yes => append(^output, scratch.pr($"{diagnostic_paths(scratch, details)}\x1b[0m\n"))
 
                     else => {
                         append(^output,
@@ -1630,7 +1764,7 @@ test "LSP keeps multiline colour diagnostics and related help with a plain short
     assert bytes_text(item.message) == "Short error"
     parsed := ansi_text(bytes_text(item.full), 0, 0)
     defer parsed.release()
-    assert bytes_text(parsed.bytes) == "Short error\nMore detail\nfile:///tmp/test.n:3:4\nhelp: Try a declaration"
+    assert bytes_text(parsed.bytes) == "Short error\nMore detail\n/tmp/test.n:3:4\nhelp: Try a declaration"
     assert parsed.inks[0] == 0xaa0000
 }
 
@@ -1673,4 +1807,90 @@ test "LSP diagnostic retains exact compiler rendering and separate inline summar
     item := ^client.pending[0].items[0]
     assert bytes_text(item.message) == "Short error"
     assert item.rendered && bytes_text(item.full) == full
+}
+
+test "diagnostic location labels decode file URIs and retain ANSI and ordinary URLs" {
+    scratch : arena
+    defer scratch.done()
+    source   := "\x1b[36mfile:///tmp/caf%C3%A9%20%23.n:12:3\x1b[0m\nfile:///tmp/helper.n:1:2: help\nSee file:///tmp/example.n and https://example.org/a:1:2"
+    expected := "\x1b[36m/tmp/café #.n:12:3\x1b[0m\n/tmp/helper.n:1:2: help\nSee file:///tmp/example.n and https://example.org/a:1:2"
+
+    assert diagnostic_paths(^scratch, source) == expected
+    assert diagnostic_paths(^scratch, "file:///tmp/bad%ZZ.n:1:2") == "file:///t"
+        +"mp/bad%ZZ.n:1:2"
+
+    assert diagnostic_paths(^scratch, "file:///tmp/a%1B.n:1:2") == "/tmp/a�.n"
+        +":1:2"
+    on "windows" {
+        assert diagnostic_paths(^scratch, "file:///C%3A/work/a%20b.n:1:2") == "C:/work/a b.n:1:2"
+    }
+}
+
+test "diagnostic navigation sorts unordered files and positions and wraps both ways" {
+    client : NerdLsp
+    defer client.release()
+    assert client.diagnostic_target("/a.n", 0, 0, no) == nil
+    second : DiagnosticGroup
+    own(^second.path, "/b.n")
+    second.items.push({ line: 1 character: 0 ... })
+    client.groups.push(second)
+    first : DiagnosticGroup
+    own(^first.path, "/a.n")
+    first.items.push({ line: 3 character: 1 ... })
+    first.items.push({ line: 0 character: 2 ... })
+    client.groups.push(first)
+    on client.diagnostic_target("/a.n", 0, 0, no) {
+        target => {
+            assert target.path == "/a.n" && target.line == 0 && target.character == 2
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on client.diagnostic_target("/a.n", 0, 2, no) {
+        target => {
+            assert target.path == "/a.n" && target.line == 3
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on client.diagnostic_target("/a.n", 3, 1, no) {
+        target => {
+            assert target.path == "/b.n" && target.line == 1
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on client.diagnostic_target("/b.n", 1, 0, no) {
+        target => {
+            assert target.path == "/a.n" && target.line == 0
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on client.diagnostic_target("/a.n", 0, 2, yes) {
+        target => {
+            assert target.path == "/b.n" && target.line == 1
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on client.diagnostic_target("/b.n", 1, 0, yes) {
+        target => {
+            assert target.path == "/a.n" && target.line == 3
+        }
+
+        else => {
+            assert no
+        }
+    }
 }
