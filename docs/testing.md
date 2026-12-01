@@ -12,17 +12,16 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest full native run: **1** (T39).
-- Latest full native run: T38, **223 tests passed** on Windows. This broader run
-  covers the new modal input handling and overlay geometry.
+- Completed rounds since the latest broad Linux validation: **0**.
+- Latest full native run: 2026-12-01 Linux office integration, **254 tests passed**.
+- Latest full Linux terminal coverage: 2026-12-01 office integration, **88
+  scenarios passed** across the initial run and the resumed checks after the
+  stale pane expectation was corrected. See the integration entry below.
+- Latest Windows full native run remains T38, **223 tests passed**; later focused
+  Windows results are recorded below.
 - Latest Windows terminal run: release ConPTY passed Unicode/CRLF saves,
   continuation, discovery, formatting, real LSP/F12 navigation and the LSP panel.
   The panel scenario verifies file integrity after process exit.
-- The previous full Linux terminal run was T25 (79 scenarios at `868efdb`);
-  later changes have focused or Windows coverage, not a new Linux-suite claim.
-- T38 initially failed an old Space-menu title-row expectation after adding its
-  new entry. The corrected geometry expectation and full rerun passed.
-- Formatter and diff review passed. No compiler changes were needed for T38.
 
 ## Windows port validation — 30 November 2026
 
