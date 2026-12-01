@@ -12,7 +12,7 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **1** (T43).
+- Completed rounds since the latest broad Linux validation: **2** (T43, T44).
 - Latest full native run: 2026-12-01 Linux office integration, **254 tests passed**.
 - Latest full Linux terminal coverage: 2026-12-01 office integration, **88
   scenarios passed** across the initial run and the resumed checks after the
@@ -172,3 +172,13 @@ fixture groups also passed. Reviewed full formatting and direct ~/nerd main
 installation passed. Today's prior complete gate (81 passed, two skips) was
 checked and retained under the once-daily policy. The dedicated clean merged
 worktree/local branch was removed after retention/process checks.
+
+
+## T44 — Diagnostics title bar — done
+
+The sliding panel has a full-width, distinct-background Diagnostics title bar.
+The redundant Nerd diagnostics/UTF-16 report heading is removed. Existing native
+overlay coverage now checks title text, edge backgrounds and contrasting body;
+the focused test and release lsp_issues/nerd_diagnostics PTYs passed. Type check,
+reviewed formatting, Python syntax and diff checks passed. Windows expectations
+updated but not executed. Commit/push and installation recorded on the panel.

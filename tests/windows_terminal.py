@@ -199,7 +199,7 @@ def run(binary):
             await_bytes(source, expected.read_bytes(), session)
             panel_start = len(session.output)
             session.send(' d', 0.4)
-            assert b'LSP issues' in session.output[panel_start:], bytes(session.output[-3000:])
+            assert b'Diagnostics' in session.output[panel_start:], bytes(session.output[-3000:])
             session.send('iTHIS MUST NOT EDIT')
             session.send(b'\x1b[6~\x1b[5~\x1b[B\x1b[A\x1b[F\x1b[H')
             session.send(b'\x1b', 0.2)

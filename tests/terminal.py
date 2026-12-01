@@ -2804,9 +2804,9 @@ def diagnostic_navigation(binary, folder):
     with Session(binary, folder, "-r", primary.name, helper.name, environment=environment) as session:
         await_screen(session, b"E:2 W:0")
         session.send(" d", 0.3)
-        assert b"LSP issues" not in screen(session), screen(session)
+        assert b"Esc close" not in screen(session), screen(session)
         session.send("d", 0.3)
-        await_screen(session, b"LSP issues")
+        await_screen(session, b"Diagnostics")
         assert b"file:///" not in screen(session), screen(session)
         assert b"%20" not in screen(session), screen(session)
         assert primary.name.encode() in screen(session), screen(session)
@@ -2839,7 +2839,7 @@ def lsp_issues(binary, folder):
     with Session(binary, folder, "-r", path.name, environment=environment) as session:
         await_screen(session, b"E:30 W:0")
         session.send(" dd", 0.3)
-        await_screen(session, b"LSP issues")
+        await_screen(session, b"Diagnostics")
         assert b"Issue 00" in screen(session), screen(session)
         session.send(b"\x1b[F")  # End
         assert b"Issue 29" in screen(session), screen(session)
@@ -2848,9 +2848,9 @@ def lsp_issues(binary, folder):
         assert b"Issue 00" in screen(session), screen(session)
         session.send(b"\x1b[6~\x1b[5~")  # PageDown / PageUp
         session.send(b"\x1b", 0.2)
-        assert b"LSP issues" not in screen(session), screen(session)
+        assert b"Diagnostics" not in screen(session), screen(session)
         session.command("diagnostics")
-        await_screen(session, b"LSP issues")
+        await_screen(session, b"Diagnostics")
         session.send(b"\x1b", 0.2)
         session.send(b"\x13")
         assert path.read_bytes() == b"BROKEN\n", path.read_bytes()
@@ -2937,7 +2937,9 @@ def nerd_diagnostics(binary, folder):
         await_screen(session, b"E:1 W:0")
         session.command("diagnostics")
         assert b"Unknown BROKEN" in screen(session)
-        assert b"UTF-16" in screen(session)
+        assert b"Diagnostics" in screen(session)
+        assert b"columns use UTF-16" not in screen(session)
+        assert b"Nerd diagnostics" not in screen(session)
         session.normal()
         session.send(b"\x1a" * 6)
         await_screen(session, b"E:0 W:0")

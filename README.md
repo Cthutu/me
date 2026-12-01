@@ -94,7 +94,7 @@ these letters remain literal text in Insert and prompts.
 | --- | --- |
 | Cursor keys | Grapheme/line navigation |
 | `h` / `j` / `k` / `l` | Normal-only left / down / up / right; same movement as arrows |
-| Normal Space d d | Open the scrolling LSP issues panel |
+| Normal Space d d | Open the scrolling Diagnostics panel |
 | Normal Space d n / Space d p | Jump to the next / previous diagnostic |
 | Normal `gd` / F12 | Go to definition through Nerd LSP; `g` waits for a suffix |
 | Alt+Left/Right | Backwards/forwards through jump cursor positions |
@@ -142,7 +142,7 @@ reuse open buffers and appear in the current pane. Escape cancels a pending `g`.
 The compact status indicator shows `LSP…` while starting, `LSP~` while syncing,
 `LSP` when ready and `LSP!` after failure. Narrow panes use a shorter mode badge;
 wide panes also show diagnostic counts. Retry `gd` or F12 once `LSP` is ready.
-Use `Space d d` or `:diagnostics` to open the LSP issues panel. It slides up from
+Use `Space d d` or `:diagnostics` to open the Diagnostics panel. It slides up from
 the bottom and shows server state, failure details or current diagnostics.
 Up/Down, PageUp/PageDown and Home/End scroll; Escape closes it. Long messages
 wrap, and the panel updates as diagnostics arrive. Opening is manual.

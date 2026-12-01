@@ -721,7 +721,12 @@ impl Terminal {
         self.editor.lsp_issues_maximum = maximum
         self.editor.lsp_issues_page = page
         on self.editor.lsp_issues_scroll > maximum => self.editor.lsp_issues_scroll = maximum
-        on full > 1 => self.text(padding, top, "LSP issues", MENU_KEY, MENU_PAPER, inner)
+        on full > 1 => {
+            for x in [0.as(usize) .. self.width] {
+                self.set(x, top, ' '.as(u32), MENU_KEY, MENU_CAP)
+            }
+            self.text(padding, top, "Diagnostics", MENU_KEY, MENU_CAP, inner)
+        }
         content_top := top + (on full > 1 { yes => 1.as(usize) else => 0 })
         for row in [0.as(usize) .. page] {
             index := self.editor.lsp_issues_scroll + row
@@ -2265,7 +2270,11 @@ test "LSP issues overlay wraps failures and preserves pane geometry across resiz
     assert view.rows == original_rows && view.selection.active == original_caret
     assert bytes_text(terminal.editor.message) == "Keep this message"
     assert terminal.editor.lsp_issues_maximum > 0
-    assert terminal.cells[8 * 40 + 2].rune == 'L'.as(u32)
+    assert terminal.cells[8 * 40 + 2].rune == 'D'.as(u32)
+    assert terminal.cells[8 * 40].paper == MENU_CAP
+    assert terminal.cells[8 * 40 + 2].paper == MENU_CAP
+    assert terminal.cells[8 * 40 + 39].paper == MENU_CAP
+    assert terminal.cells[9 * 40].paper == MENU_PAPER
     terminal.editor.lsp_issues_scroll = terminal.editor.lsp_issues_maximum
     terminal.paint(80, 30)
     assert terminal.editor.lsp_issues_scroll <= terminal.editor.lsp_issues_maximum

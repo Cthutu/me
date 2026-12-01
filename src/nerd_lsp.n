@@ -1223,9 +1223,6 @@ impl NerdLsp {
         }
         output : [..]u8
         defer output.free()
-        append(^output, """
-            Nerd diagnostics (columns use UTF-16 units)
-            """)
         count : usize = 0
         for group in self.groups {
             for item in group.items {
@@ -1821,6 +1818,7 @@ test "diagnostic location labels decode file URIs and retain ANSI and ordinary U
 
     assert diagnostic_paths(^scratch, "file:///tmp/a%1B.n:1:2") == "/tmp/a�.n"
         +":1:2"
+
     on "windows" {
         assert diagnostic_paths(^scratch, "file:///C%3A/work/a%20b.n:1:2") == "C:/work/a b.n:1:2"
     }

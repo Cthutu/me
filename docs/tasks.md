@@ -1030,3 +1030,13 @@ Type checking, reviewed formatting, Python syntax, UTF-8 and diff checks passed.
 Windows harness binding updated and syntax-checked; no new Windows execution.
 This is the first round since the latest broad Linux validation. Commit/push and
 ME installation evidence are recorded on the agreed panel.
+
+
+### T44 — Diagnostics title bar — done
+
+The sliding panel has a full-width, distinct-background Diagnostics title bar.
+The redundant Nerd diagnostics/UTF-16 report heading is removed. Existing native
+overlay coverage now checks title text, edge backgrounds and contrasting body;
+the focused test and release lsp_issues/nerd_diagnostics PTYs passed. Type check,
+reviewed formatting, Python syntax and diff checks passed. Windows expectations
+updated but not executed. Commit/push and installation recorded on the panel.

@@ -2313,3 +2313,10 @@ stored payload and ANSI/source layout. Decode structured related-information
 locations too; leave unsupported/malformed URIs and ordinary URLs alone. Decoded
 filenames use the existing safe single-line path presentation. This supersedes
 exact display bytes only for filename location labels, not the stored rendering.
+
+
+## Diagnostics panel title — T44
+
+Use a full-width title bar with a distinct background and the title Diagnostics
+for the sliding panel. Remove the redundant Nerd diagnostics/UTF-16 heading from
+the report body; cursor conversion still follows the LSP protocol.

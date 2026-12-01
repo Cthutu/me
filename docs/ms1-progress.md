@@ -1780,3 +1780,13 @@ was updated and syntax-checked, without a Windows runtime claim. This is cadence
 round one since today's broad Linux validation; no full ME suite was repeated.
 Required ME commit/push and installation follow; final commit and binary identity
 are recorded on the sole agreed-task panel.
+
+
+## T44 — Diagnostics title bar — done
+
+The sliding panel has a full-width, distinct-background Diagnostics title bar.
+The redundant Nerd diagnostics/UTF-16 report heading is removed. Existing native
+overlay coverage now checks title text, edge backgrounds and contrasting body;
+the focused test and release lsp_issues/nerd_diagnostics PTYs passed. Type check,
+reviewed formatting, Python syntax and diff checks passed. Windows expectations
+updated but not executed. Commit/push and installation recorded on the panel.
