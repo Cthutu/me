@@ -1003,3 +1003,7 @@ installation follow; final revision and binary identity are recorded on the pane
   isolated worktree. Main integration/install awaits coordination with concurrent
   compiler/hash/map edits in ~/nerd. Pull this Nerd fix alongside the Me change
   until it lands on main.
+
+- Me 1db0dd7 is pushed to windows-support and installed successfully; release and
+  installed executable hashes match. This also clears the earlier running-editor
+  install block from T40/T41. PanelCraft space remains unavailable.
