@@ -113,3 +113,19 @@ was stopped on Matt's new instruction to run the full suite only once daily.
 Me uses the original value-producing `on` arguments; no compiler workaround was
 introduced into its source. Final install still depends on closing the running
 installed editor.
+
+
+## Refined diagnostics — 1 December 2026
+
+Six focused diagnostic tests pass, including exact rendered-payload retention,
+right-edge alignment, narrow-pane clipping, Alt press/release hiding, permanent
+error triangles and hiding on terminals without key-release support. Release
+build passed. `tests/windows_rich_diagnostics.py` passed against Matt's actual
+Day 01 source without modifying it, exercising the installed Nerd LSP and the
+real issues panel. The harness accounts for ConPTY's cursor-forward compression.
+
+Nerd's new payload matches `check` and `build` stderr for two fixtures and the
+Day 01 file after normalising the LSP URI to the CLI path. All 24 structured LSP
+fixtures and six Unicode-sync cases pass. Nerd's full suite was not repeated;
+today's earlier gate remains the daily validation record. Linux terminal
+behaviour has native snapshot coverage but was not run interactively on this PC.

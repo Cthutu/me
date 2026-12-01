@@ -65,6 +65,7 @@ pub Terminal :: plex {
     rename_y        usize
     watcher         ShutdownWatcher
     signals_active  bool
+    alt_held        bool
 }
 
 INK          :: 0xd8dee9.as(Colour)
@@ -1089,16 +1090,28 @@ impl Terminal {
                 on column >= horizontal + view.columns => break
             }
             on !finding &&
+                self.alt_held &&
                 language_current &&
                 entry.file_mode() == FileMode.Nerd &&
                 position >= end &&
                 column + 2 >= horizontal &&
                 column + 2 - horizontal < view.columns => {
-                message  := editor.language.line_message(bytes_text(entry.path), line)
-                severity := editor.language.line_severity(bytes_text(entry.path), line)
-                left     := gutter + column + 2 - horizontal
+                message           := editor.language.line_message(bytes_text(entry.path), line)
+                severity          := editor.language.line_severity(bytes_text(entry.path), line)
+                first             := gutter + column + 2 - horizontal
+                available         := width - first
+                offset    : usize = 0
+                cells     : usize = 0
 
-                on message.count > 0 => self.text(left, row, message, on severity == 1 { yes => INSERT_CARET else => GUTTER_INK }, base_paper, width - left)
+                for offset < message.count {
+                    next   := next_character(message, offset)
+                    amount := character_width(message, offset, cells)
+
+                    on cells + amount > available => break
+                    cells  += amount
+                    offset = next
+                }
+                on offset > 0 => self.text(width - cells, row, message[..offset], on severity == 1 { yes => INSERT_CARET else => GUTTER_INK }, base_paper, cells)
             }
             on !finding &&
                 active &&
@@ -1527,6 +1540,9 @@ pub input_hook :: fn (input: TermInput) {
     terminal := input.user_data.as(^Terminal)
     terminal.scratch.reset()
     terminal.editor.diagnostics.capabilities = input.keyboard.capabilities
+    -- Without key releases a terminal cannot reliably report a held modifier.
+    terminal.alt_held = input.keyboard.capabilities.key_releases && (input.keyboard.modifiers & TERM_MOD_ALT) != 0
+
     for event in input.events {
         on event^ {
             Key(key)         => terminal.editor.key(^terminal.scratch, key)
@@ -2286,13 +2302,26 @@ test "diagnostic panel renders ANSI colours and inline summaries without changin
     own(^group.path, "/demo.n")
     item : LanguageDiagnostic
     item.severity = 1
+    item.rendered = yes
     own(^item.message, "Short error")
     own(^item.full, "\x1b[31mRED\x1b[0m\n\x1b[38;2;1;2;3mRGB\x1b[0m\x1b[2J")
     group.items.push(item)
     terminal.editor.language.groups.push(group)
     terminal.paint(40, 16)
     assert terminal.cells[2].rune == 0x25b2 && terminal.cells[2].ink == INSERT_CARET
-    assert terminal.cells[8].rune == 'S'.as(u32) && terminal.cells[8].ink == INSERT_CARET
+    assert terminal.cells[29].rune != 'S'.as(u32)
+    input_hook({ user_data: (^terminal).as(^void) keyboard: { modifiers: TERM_MOD_ALT capabilities: { key_releases: yes ... } ... } ... })
+    terminal.paint(40, 16)
+    assert terminal.cells[29].rune == 'S'.as(u32) && terminal.cells[29].ink == INSERT_CARET
+    assert terminal.cells[39].rune == 'r'.as(u32)
+    terminal.paint(12, 16)
+    assert terminal.cells[8].rune == 'S'.as(u32) && terminal.cells[11].rune == 'r'.as(u32)
+    terminal.paint(40, 16)
+    input_hook({ user_data: (^terminal).as(^void) keyboard: { capabilities: { key_releases: yes ... } ... } ... })
+    terminal.paint(40, 16)
+    assert terminal.cells[29].rune != 'S'.as(u32) && terminal.cells[2].rune == 0x25b2
+    input_hook({ user_data: (^terminal).as(^void) keyboard: { modifiers: TERM_MOD_ALT ... } ... })
+    assert !terminal.alt_held
     terminal.editor.open_lsp_issues()
     terminal.editor.lsp_issues_revealed = 0
     terminal.paint(40, 16)

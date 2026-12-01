@@ -988,3 +988,18 @@ installation follow; final revision and binary identity are recorded on the pane
 - PanelCraft returned Space not found; this document retains the task record.
 - Nerd full validation now runs once daily before the first work, with focussed
   checks during iteration, per Matt's instruction.
+
+
+### T42 — Compiler diagnostics and Alt-only right-aligned summaries — implemented
+
+- Right-align inline messages within each pane; show them only while Alt is held,
+  preserving the gutter triangle. Unsupported key-release input keeps them hidden.
+- Display the exact ANSI diagnostic produced by Nerd's CLI renderer via the new
+  optional LSP data payload, retaining older-server fallback.
+- Six focused diagnostic tests and release build pass. Windows ConPTY on Matt's
+  actual Day 01 file verifies the excerpt, primary annotation, note and help;
+  source bytes remain unchanged. No full Nerd suite repeated.
+- Nerd d87e035b is pushed on fix/lsp-rendered-diagnostics and installed from the
+  isolated worktree. Main integration/install awaits coordination with concurrent
+  compiler/hash/map edits in ~/nerd. Pull this Nerd fix alongside the Me change
+  until it lands on main.

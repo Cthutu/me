@@ -2279,11 +2279,16 @@ as terminal cell colours: normal/bright palettes, 256-colour and RGB foregrounds
 and backgrounds, reset/default colours, dim and inverse. Bold basic colours use
 the bright palette. Semicolon parameter syntax is supported; other controls and
 unsupported escape sequences are discarded, never sent to the terminal.
-This displays the details supplied by LSP, not a captured compiler CLI transcript.
+Nerd now supplies `data.nerdRendered` using the CLI renderer itself. Me displays
+that payload verbatim with its colours, source excerpt, primary annotation, notes
+and help. Older servers fall back to structured LSP messages/related information.
 
 Fresh diagnostics use a red triangle in the error gutter (amber for other
-severities). The highest-severity short message appears after the source line,
-clipped to its pane; it does not affect text, selection or saved content.
-Inline text is provisionally always visible: Matt suggested holding Alt, but
-modifier-only press/release reporting is not portable across supported terminals.
-That interaction remains a preference to confirm. Stale diagnostics remain hidden.
+severities). The highest-severity short message appears right-aligned at the pane's right edge only while Alt is
+held. It is clipped to the space remaining after the source and a two-cell gap;
+it never overwrites source text or affects selection/saved content. The triangle
+remains visible when Alt is released. Held-modifier display requires reliable
+key-release reporting (Windows native input or an enhanced Linux terminal such
+as one supporting the requested Kitty protocol); legacy terminals keep inline
+messages hidden. The issues panel remains available independently of Alt.
+Stale diagnostics remain hidden.

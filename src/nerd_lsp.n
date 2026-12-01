@@ -114,6 +114,7 @@ pub LanguageDiagnostic :: plex {
     severity  usize
     message   [..]u8
     full      [..]u8
+    rendered  bool
 }
 
 pub DiagnosticGroup :: plex {
@@ -822,6 +823,12 @@ impl NerdLsp {
                     info    = reader.nodes[info].after
                 }
             }
+            rendered := reader.text(reader.field(reader.field(child, "data"), "nerdRendered"))
+            on rendered.count > 0 &&
+                rendered.count <= 65536 => {
+                details = rendered
+                diagnostic.rendered = yes
+            }
             short              := ansi_text(message, 0, 0)
             short_text         := bytes_text(short.bytes)
             end        : usize = 0
@@ -1110,8 +1117,14 @@ impl NerdLsp {
                     yes   => bytes_text(item.full)
                     else  => bytes_text(item.message)
                 }
-                append(^output,
-                       scratch.pr($"{colour}{label}\x1b[0m {display_text(scratch, bytes_text(group.path), single_line = yes)}:{item.line + 1}:{item.character + 1}\n{details}\x1b[0m\n\n"))
+                on item.rendered {
+                    yes => append(^output, scratch.pr($"{details}\x1b[0m\n"))
+
+                    else => {
+                        append(^output,
+                               scratch.pr($"{colour}{label}\x1b[0m {display_text(scratch, bytes_text(group.path), single_line = yes)}:{item.line + 1}:{item.character + 1}\n{details}\x1b[0m\n\n"))
+                    }
+                }
                 count += 1
             }
         }
@@ -1619,4 +1632,45 @@ test "LSP keeps multiline colour diagnostics and related help with a plain short
     defer parsed.release()
     assert bytes_text(parsed.bytes) == "Short error\nMore detail\nfile:///tmp/test.n:3:4\nhelp: Try a declaration"
     assert parsed.inks[0] == 0xaa0000
+}
+
+test "LSP diagnostic retains exact compiler rendering and separate inline summary" {
+    client : NerdLsp
+    defer client.release()
+    scratch : arena
+    defer scratch.done()
+    client.barrier = 1
+    wire : [..]u8
+    defer wire.free()
+    full :=
+        """
+        \x1b[31merror: Short error\x1b[0m
+          ^ This local variable is never read
+        help: Remove it
+        """
+    append(^wire, "{\"uri\":\"file:///tmp/test.n\",\"diagnostics\":[{")
+    append(^wire,
+           "\"range\":{\"start\":{\"line\":0,\"character\":2}},\"severity\":1,")
+    append(^wire, "\"message\":\"Short error\",\"data\":{\"nerdRendered\":")
+    append(^wire, json_quote(^scratch, full))
+    append(^wire, "}}]}")
+    on client.reader.parse(bytes_text(wire)) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on client.diagnostics(^scratch, 0) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    item := ^client.pending[0].items[0]
+    assert bytes_text(item.message) == "Short error"
+    assert item.rendered && bytes_text(item.full) == full
 }
