@@ -129,3 +129,28 @@ Day 01 file after normalising the LSP URI to the CLI path. All 24 structured LSP
 fixtures and six Unicode-sync cases pass. Nerd's full suite was not repeated;
 today's earlier gate remains the daily validation record. Linux terminal
 behaviour has native snapshot coverage but was not run interactively on this PC.
+
+
+## Linux office integration — 1 December 2026
+
+Integrated `origin/windows-support` at `d79bbd7` into `main` by fast-forward.
+Restored the private `os.linux` import in `native` to avoid duplicate syscall
+bindings in callers. The shared LSP parent process ID now uses `i64`, matching
+Linux syscall results and an explicit Windows process-ID conversion.
+
+With Nerd `38bc6b34`, the Linux type check, all 254 native tests, reviewed
+formatting and editor build passed. The Linux PTY suite initially passed 47
+scenarios, then exposed an old expectation that closing the last pane preserves
+its mounted document. T34 intentionally opens an empty buffer instead. The test
+now closes only two of the three restored panes before checking the remaining
+shared document, and includes the reconstructed screen in its failure output.
+All 41 scenarios from that corrected test to the suite's end passed: 88 total.
+Passed scenarios were not repeated. Logs: `/tmp/me-update-check.log`,
+`/tmp/me-update-tests.log`, `/tmp/me-update-terminal.log` and
+`/tmp/me-update-terminal-remaining.log`.
+
+Nerd's complete gate passed with 81 checks passed, zero failures and two platform
+skips; the compiler, matching installed modules and editor integrations were
+installed directly from `~/nerd`. Evidence:
+`/home/matt/nerd/_test-results/20261201T173152Z-25ef4d0b/summary.json`.
+This Linux validation does not constitute a new Windows test run.

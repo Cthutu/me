@@ -2136,10 +2136,12 @@ def pane_controls(binary, folder):
         fcntl.ioctl(session.master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
         session.drain(0.15)
         assert screen(session).count(path.read_bytes().splitlines()[0]) >= 3
-        for _ in range(4):
+        # Collapse three restored panes to one. Closing the final pane now
+        # intentionally mounts an empty buffer (T34), rather than doing nothing.
+        for _ in range(2):
             session.send(" wc")
         assert session.process.poll() is None
-        assert screen(session).count(path.read_bytes().splitlines()[0]) == 1
+        assert screen(session).count(path.read_bytes().splitlines()[0]) == 1, screen(session)
         session.send("iUNSAVED")
         session.normal()
         session.send(" wh wc")

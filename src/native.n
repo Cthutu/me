@@ -1,6 +1,6 @@
 on "linux" {
 
-    pub use os.linux
+    use os.linux
 
 }
 

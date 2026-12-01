@@ -353,7 +353,7 @@ impl NerdLsp {
 
     start :: fn (self: ^Self, scratch: ^arena, root: string) -> void\string {
         executable       := installed_nerd(scratch)?
-        parent     : u64 = 0
+        parent     : i64 = 0
 
         on "linux" {
             environment           := read_file(scratch, "/proc/self/environ")?
@@ -414,7 +414,7 @@ impl NerdLsp {
         }
 
         on "windows" {
-            parent = GetCurrentProcessId().as(u64)
+            parent = GetCurrentProcessId().as(i64)
             self.child.start(scratch, executable, ["lsp"])?
             self.process = 1
         }
