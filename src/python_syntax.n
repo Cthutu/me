@@ -1,0 +1,271 @@
+use syntax
+
+pub PythonState :: plex {
+    quote  u8
+    triple bool
+}
+
+pub PythonLine :: plex {
+    input  PythonState
+    output PythonState
+    length usize
+    spans  [..]SyntaxSpan
+}
+
+impl PythonLine {
+
+    pub release :: fn (self: ^Self) {
+        self.spans.free()
+    }
+
+    add :: fn (self: ^Self, start: usize, end: usize, style: SyntaxStyle) {
+        on end > start => self.spans.push(SyntaxSpan { start end style })
+    }
+
+}
+
+identifier_start :: fn (byte: u8) => (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || byte == '_' || byte >= 128
+
+identifier_byte :: fn (byte: u8) => identifier_start(byte) || (byte >= '0' && byte <= '9')
+
+word_style :: fn (word: string) -> SyntaxStyle {
+    return on word {
+        "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield", "match", "case", "type"  => SyntaxStyle.Keyword
+        "True", "False", "None"                                                                                                                                                                                                                                                                                => SyntaxStyle.Literal
+        "str", "int", "float", "bool", "bytes", "list", "dict", "tuple", "set", "object"                                                                                                                                                                                                                       => SyntaxStyle.Type
+        else                                                                                                                                                                                                                                                                                                   => SyntaxStyle.Text
+    }
+}
+
+lex_line :: fn (text: string, input: PythonState) -> PythonLine {
+    line : PythonLine
+    line.input = input
+    line.output = input
+    line.length = text.count
+    on line.length > 0 && text[line.length - 1] == '\r' => line.length -= 1
+    position : usize = 0
+    for position < line.length {
+        start := position
+        on line.output.quote != 0 => {
+            continued := no
+            for position < line.length {
+                byte := text[position]
+                on byte == '\\' => {
+                    position += 1
+                    on position == line.length {
+                        yes   => continued = yes
+                        else  => position += 1
+                    }
+                    again
+                }
+                on byte == line.output.quote => {
+                    on !line.output.triple {
+                        yes => {
+                            position += 1
+                            line.output.quote = 0
+                            break
+                        }
+
+                        else => on position + 2 < line.length &&
+                            text[position + 1] == byte &&
+                            text[position + 2] == byte => {
+                            position += 3
+                            line.output = PythonState { ... }
+                            break
+                        }
+                    }
+                }
+                position += 1
+            }
+            line.add(start, position, SyntaxStyle.String)
+            on !line.output.triple && !continued => line.output.quote = 0
+            again
+        }
+        byte := text[position]
+        on byte == '#' => {
+            line.add(position, line.length, SyntaxStyle.Comment)
+            break
+        }
+        on byte == '\'' ||
+            byte == '"' => {
+            line.output.quote = byte
+            line.output.triple = position + 2 < line.length && text[position + 1] == byte && text[position + 2] == byte
+            position += on line.output.triple {
+                yes   => 3.as(usize)
+                else  => 1.as(usize)
+            }
+            line.add(start, position, SyntaxStyle.String)
+            again
+        }
+        on identifier_start(byte) => {
+            position += 1
+            for position < line.length &&
+                identifier_byte(text[position]) {
+                position += 1
+            }
+            word   := text[start..position]
+            prefix := no
+
+            on word {
+                "r", "R", "u", "U", "b", "B", "f", "F", "fr", "Fr", "fR", "FR", "rf", "rF", "Rf", "RF", "br", "bR", "Br", "BR", "rb", "rB", "Rb", "RB" => prefix = yes
+
+                else => {
+                }
+            }
+            on prefix && position < line.length && (text[position] == '\'' || text[position] == '"') {
+                yes   => line.add(start, position, SyntaxStyle.String)
+                else  => line.add(start, position, word_style(word))
+            }
+            again
+        }
+        on byte >= '0' &&
+            byte <= '9' => {
+            position += 1
+            for position < line.length {
+                next := text[position]
+                on identifier_byte(next) || next == '.' {
+                    yes   => position += 1
+                    else  => break
+                }
+            }
+            line.add(start, position, SyntaxStyle.Number)
+            again
+        }
+        position += 1
+        on byte {
+            '(', ')', '[', ']', '{', '}', ':', ',', '.', '+', '-', '*', '/', '%', '=', '<', '>', '!', '&', '|', '^', '~', '@', ';', '\\' => line.add(start, position, SyntaxStyle.Operator)
+
+            else => {
+            }
+        }
+    }
+    on !line.output.triple &&
+        line.output.quote != 0 &&
+        (line.length == 0 || text[line.length - 1] != '\\') => line.output.quote = 0
+    return line
+}
+
+pub PythonSyntax :: plex {
+    ready    bool
+    revision u64
+    lines    [..]PythonLine
+}
+
+impl PythonSyntax {
+
+    pub release :: fn (self: ^Self) {
+        for line in self.lines {
+            line.release()
+        }
+        self.lines.free()
+    }
+
+    -- Prefix/suffix are known unchanged by edit notifications, never hashes.
+    -- Reuse suffix rows as soon as their entering lexer state matches again.
+    -- Return the number of lines actually analysed (zero on a cached repaint).
+    pub update :: fn (self     : ^Self,
+                      text     : string,
+                      starts   : []usize,
+                      revision : u64,
+                      prefix   : usize,
+                      suffix   : usize) -> usize {
+        on self.ready && self.revision == revision => return 0
+        first := on self.ready {
+            yes   => prefix
+            else  => 0.as(usize)
+        }
+        on first > self.lines.count => first = self.lines.count
+        on first > starts.count => first = starts.count
+        retained := on self.ready {
+            yes   => suffix
+            else  => 0.as(usize)
+        }
+        on retained > self.lines.count - first => retained = self.lines.count - first
+        on retained > starts.count - first => retained = starts.count - first
+        on starts.count == self.lines.count {
+            yes => {
+                -- Ordinary character edits retain the line table allocation.
+                for index in [first .. self.lines.count - retained] {
+                    self.lines[index].release()
+                    self.lines[index] = PythonLine { ... }
+                }
+            }
+
+            else => {
+                next : [..]PythonLine
+                next.resize_to(starts.count)
+                for index in [0.as(usize) .. first] {
+                    next[index] = self.lines[index]
+                }
+                for index in [0.as(usize) .. retained] {
+                    next[starts.count - retained + index] = self.lines[self.lines.count - retained + index]
+                }
+                for index in [first .. self.lines.count - retained] {
+                    self.lines[index].release()
+                }
+                self.lines.free()
+                self.lines = next
+            }
+        }
+        state : PythonState
+        on first > 0 => state = self.lines[first - 1].output
+        analysed : usize = 0
+        for index in [first .. starts.count] {
+            on index >= starts.count - retained &&
+                self.lines[index].input == state => break
+            self.lines[index].release()
+            end := on index + 1 < starts.count {
+                yes   => starts[index + 1] - 1
+                else  => text.count
+            }
+            self.lines[index] = lex_line(text[starts[index]..end], state)
+            state    = self.lines[index].output
+            analysed += 1
+        }
+        self.ready = yes
+        self.revision = revision
+        return analysed
+    }
+
+    pub line_style :: fn (self     : ^Self,
+                          line     : usize,
+                          position : usize) -> SyntaxStyle {
+        on line >= self.lines.count ||
+            position >= self.lines[line].length => return SyntaxStyle.Text
+        spans         := self.lines[line].spans[..]
+        lower : usize = 0
+        upper         := spans.count
+
+        for lower < upper {
+            middle := lower + (upper - lower) / 2
+            on spans[middle].end <= position {
+                yes   => lower = middle + 1
+                else  => upper = middle
+            }
+        }
+        on lower < spans.count &&
+            spans[lower].start <= position => return spans[lower].style
+        return SyntaxStyle.Text
+    }
+
+}
+
+test "Python lexer retains triple-string state and separates comments and source" {
+    first := lex_line("def greet(value: str): # hello", PythonState { ... })
+    defer first.release()
+    assert first.spans[0].style == SyntaxStyle.Keyword
+    assert first.spans[first.spans.count - 1].style == SyntaxStyle.Comment
+    triple := lex_line("text = f\"\"\"# literal", PythonState { ... })
+    defer triple.release()
+    assert triple.output.triple
+    middle := lex_line("def not_source # still string", triple.output)
+    defer middle.release()
+    assert middle.spans.count == 1 && middle.spans[0].style == SyntaxStyle.String
+    closing := lex_line("end\"\"\"; return None", middle.output)
+    defer closing.release()
+    assert closing.output == PythonState { ... }
+    assert closing.spans[closing.spans.count - 1].style == SyntaxStyle.Literal
+    unfinished := lex_line("'unfinished", PythonState { ... })
+    defer unfinished.release()
+    assert unfinished.output == PythonState { ... }
+}

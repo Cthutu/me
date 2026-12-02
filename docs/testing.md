@@ -12,11 +12,11 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **5** (T43–T47).
-- Latest full native run: 2026-12-01 Linux office integration, **254 tests passed**.
-- Latest full Linux terminal coverage: 2026-12-01 office integration, **88
-  scenarios passed** across the initial run and the resumed checks after the
-  stale pane expectation was corrected. See the integration entry below.
+- Completed rounds since the latest broad Linux validation: **0** (T48 full validation).
+- Latest full native run: 2026-12-02 T48, **261 tests passed**.
+- Latest full Linux terminal coverage: 2026-12-02 T48, **92 scenarios passed**
+  across the initial two passed scenarios and all 90 resumed scenarios after the
+  legacy Output Ctrl+G fix. See the T48 entry below.
 - Latest Windows full native run remains T38, **223 tests passed**; later focused
   Windows results are recorded below.
 - Latest Windows terminal run: release ConPTY passed Unicode/CRLF saves,
@@ -214,3 +214,36 @@ Ten focused native diagnostic tests and release diagnostic_navigation/lsp_issues
 PTYs passed on 2 December 2026. Covers placement, colours, notes/help, input and
 stale dismissal, tiny terminals, source fidelity and existing panel behaviour.
 No full suite repeated; cadence round five.
+
+
+## T48 — Full Linux validation and Python mode — 2 December 2026
+
+At Matt's explicit request, ran full suites instead of the usual focused cadence.
+All **261 native tests** and **92 Linux terminal scenarios** passed. Native
+completion tests needed a new command count and the unambiguous `buf` prefix now
+that `build` exists. The Output panel swallowed legacy Ctrl+G through paired-text
+suppression; it now recognises both the control character and physical key event.
+The initial Python-mode/real-command scenarios passed, followed by all 90
+remaining scenarios from cancellation onwards. Earlier passed scenarios were
+not repeated. The revised completion scenario additionally passes on release.
+
+New tests cover optional Python syntax state/cache convergence, mode actions,
+function-key safeguards, Ruff pull diagnostic batch revisions, actual Ruff
+configuration/format undo/live linting, Python indentation, uv execution, actual
+Nerd run/build, filenames with spaces, dirty refusal and process cancellation.
+Type checking, release build, reviewed formatting, Python syntax and diff checks
+pass. Windows code was kept compatible but not executed on this Linux machine.
+
+Logs: `_tmp/t48-native-final.log`, `_tmp/t48-terminal.log` (initial attempt),
+`_tmp/t48-terminal-remaining.log`, `_tmp/t48-completion-final.log`,
+`_tmp/t48-check-final.log` and `_tmp/t48-release-final.log`.
+
+Nerd's daily complete gate passes **81 checks, zero failures, two platform
+skips**. Fixed-debug fallback-format fixtures (36 groups), fixed-release
+regression and five release Nexus gates also pass. The daily gate began before
+compiler changes, as Nerd's workflow requires; its release build includes the
+fix and focused debug checks validate the final change. See the T48 compiler
+record in `ms1-progress.md` for retained gate paths and commits. Nerd main
+`82f8fc8e` is pushed and installed directly from ~/nerd; the formatter fix is
+`ee20010f`. Completed merged branches/worktrees were removed. No second full
+compiler gate was run, following Nerd's once-daily rule.

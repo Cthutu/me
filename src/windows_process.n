@@ -224,6 +224,13 @@ on "windows" {
             return code
         }
 
+        pub finish_input :: fn (self: ^Self) {
+            on self.input != nil => {
+                _ := CloseHandle(self.input)
+                self.input = nil
+            }
+        }
+
         pub read :: fn (self: ^Self, buffer: []u8) -> usize\string {
             available : u32
             on PeekNamedPipe(self.output, nil, 0, nil, ^available, nil) == 0 => return "Child output closed"!

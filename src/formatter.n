@@ -1,4 +1,5 @@
 use characters
+use modes
 use native
 use os.linux
 use std.text
@@ -9,10 +10,12 @@ on "linux" {
     -- Only the temporary copy belongs to the child. Polling never waits for it; the
     -- editor revalidates its document revision before committing the result.
     pub NerdFormatter :: plex {
+        python    bool
         process   i32
         started   Instant
         directory [..]u8
         path      [..]u8
+        input     [..]u8
     }
 
     impl NerdFormatter {
@@ -30,6 +33,16 @@ on "linux" {
                 }
             }
             self.process = 0
+            on self.input.count > 0 => {
+                _ := syscall(SYS_UNLINK,
+                             bytes_text(self.input).c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
+                self.input.clear()
+            }
             on self.path.count > 0 => {
                 _ := syscall(SYS_UNLINK,
                              bytes_text(self.path).c_string().as(usize).as(u64),
@@ -55,14 +68,18 @@ on "linux" {
         pub release :: fn (self: ^Self) {
             self.cancel()
             self.path.free()
+            self.input.free()
             self.directory.free()
         }
 
-        pub start :: fn (self    : ^Self,
-                         scratch : ^arena,
-                         text    : string) -> void\string {
+        pub start :: fn (self     : ^Self,
+                         scratch  : ^arena,
+                         text     : string,
+                         mode     : FileMode = FileMode.Nerd,
+                         filename : string = "") -> void\string {
             self.cancel()
-            executable := installed_nerd(scratch)?
+            self.python = mode == FileMode.Python
+            executable := installed_tool(scratch, formatter_tool(mode))?
             pid        := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
             directory  := ""
             created    := no
@@ -77,13 +94,17 @@ on "linux" {
                     +"formatting "
                     +"temporary"!
             }
-            on !created => return "Cannot create a unique Nerd formatting "
+            on !created => return "Cannot create a unique formatting "
                 +"temporary"!
             own(^self.directory, directory)
             defer on self.process == 0 => self.cancel()
             path := scratch.pr($"{directory}/source.n")
             own(^self.path, path)
             atomic_write(scratch, path, text, no)?
+            on mode == FileMode.Python => {
+                own(^self.input, scratch.pr($"{directory}/input.py"))
+                atomic_write(scratch, bytes_text(self.input), text, no)?
+            }
             environment           := read_file(scratch, "/proc/self/environ")?
             env         : [..]^i8
 
@@ -98,14 +119,40 @@ on "linux" {
                 offset += 1
             }
             env.push(nil)
-            arguments : [4]^i8 =
-                                 [executable.c_string(), "format".c_string(), path.c_string(), nil]
-            quiet              := sys_open("/dev/null".c_string(), O_RDWR | O_CLOEXEC, 0)
+            arguments : [7]^i8 =
+                                 [executable.c_string(), "format".c_string(), path.c_string(), nil, nil, nil, nil]
+            on mode == FileMode.Python => {
+                arguments = [executable.c_string(), "format".c_string(), "--stdin-filename".c_string(), filename.c_string(), "-".c_string(), nil, nil]
+            }
+            source      : i32 = -1
+            destination : i32 = -1
 
-            on quiet < 0 => return "Cannot isolate Nerd formatter from terminal"!
+            on mode == FileMode.Python => {
+                source      = sys_open(bytes_text(self.input).c_string(), O_RDONLY | O_CLOEXEC, 0)
+                destination = sys_open(path.c_string(), O_WRONLY | O_TRUNC | O_CLOEXEC, 0)
+                on source < 0 ||
+                    destination < 0 => {
+                    on source >= 0 => {
+                        _ := sys_close(source)
+                    }
+                    on destination >= 0 => {
+                        _ := sys_close(destination)
+                    }
+                    return "Cannot prepare Ruff formatter input/output"!
+                }
+            }
+            defer on source >= 0 => {
+                _ := sys_close(source)
+            }
+            defer on destination >= 0 => {
+                _ := sys_close(destination)
+            }
+            quiet := sys_open("/dev/null".c_string(), O_RDWR | O_CLOEXEC, 0)
+
+            on quiet < 0 => return "Cannot isolate formatter from terminal"!
             defer _ := sys_close(quiet)
             process := sys_fork()
-            on process < 0 => return "Cannot start Nerd formatter"!
+            on process < 0 => return "Cannot start formatter"!
             on process == 0 => {
                 _ := syscall(SYS_SETPGID, 0, 0, 0, 0, 0, 0)
                 _ := syscall(SYS_PRCTL, 1, 9, 0, 0, 0, 0)
@@ -120,18 +167,29 @@ on "linux" {
                 for descriptor in [0 .. 3] {
                     on sys_dup2(quiet, descriptor) < 0 => {
                         sys_exit(127)
-                        return "Cannot isolate Nerd formatter"!
+                        return "Cannot isolate formatter"!
+                    }
+                }
+                on mode == FileMode.Python => {
+                    on sys_dup2(source, 0) < 0 ||
+                        sys_dup2(destination, 1) < 0 => {
+                        sys_exit(127)
+                        return "Cannot redirect Ruff formatter"!
                     }
                 }
                 _ := sys_execve(arguments[0], arguments.data, env.data)
                 sys_exit(127)
-                return "Cannot execute Nerd formatter"!
+                return "Cannot execute formatter"!
             }
             self.process = process
             self.started = now()
         }
 
         pub poll :: fn (self: ^Self, scratch: ^arena) -> ?string\string {
+            provider := on self.python {
+                yes   => "Ruff"
+                else  => "Nerd"
+            }
             on self.process <= 0 => return nil
             status : i32 = 0
             waited       := sys_waitpid(self.process, ^status, 1)
@@ -140,28 +198,28 @@ on "linux" {
                 on waited < 0 &&
                     last_error() != EINTR => {
                     self.cancel()
-                    return "Cannot wait for Nerd formatter"!
+                    return "Cannot wait for formatter"!
                 }
                 on elapsed(self.started, now()) >= from_ms(30000) => {
                     self.cancel()
-                    return "Nerd format timed out; file not saved"!
+                    return scratch.pr($"{provider} format timed out; file not saved")!
                 }
                 return nil
             }
             self.process = 0
             defer self.cancel()
-            on status != 0 => return "Nerd format failed; file not saved"!
+            on status != 0 => return scratch.pr($"{provider} format failed; file not saved")!
             info := on metadata(scratch, bytes_text(self.path)) {
                 value => value
 
-                else => return "Nerd formatter removed its output; file not "
+                else => return "formatter removed its output; file not "
                     +"saved"!
             }
-            on (info.mode & 0xf000) != 0x8000 => return "Nerd formatter output "
+            on (info.mode & 0xf000) != 0x8000 => return "formatter output "
                 +"is "
                 +"not "
                 +"a regular file; file not saved"!
-            on info.size > 67108864 => return "Nerd formatter output exceeds "
+            on info.size > 67108864 => return "formatter output exceeds "
                 +"64 "
                 +"MiB; "
                 +"file not saved"!
@@ -169,7 +227,7 @@ on "linux" {
             on formatted.utf8_validate() {
                 _valid => return formatted
 
-                _invalid! => return "Nerd formatter produced invalid UTF-8; "
+                _invalid! => return "formatter produced invalid UTF-8; "
                     +"file "
                     +"not "
                     +"saved"!
@@ -188,15 +246,22 @@ on "windows" {
 
 -- Headless workspace saves share the same implementation; the interactive
 -- editor uses start/poll and keeps processing input and terminal events.
-pub format_nerd :: fn (scratch: ^arena, text: string) -> string\string {
+pub format_source :: fn (scratch  : ^arena,
+                         text     : string,
+                         mode     : FileMode,
+                         filename : string) -> string\string {
     formatter : NerdFormatter
     defer formatter.release()
-    formatter.start(scratch, text)?
+    formatter.start(scratch, text, mode = mode, filename = filename)?
     for formatter.process > 0 {
         on formatter.poll(scratch)? => [formatted] return formatted
         sleep_ms(2)
     }
-    return "Nerd formatter ended without output"!
+    return "formatter ended without output"!
+}
+
+pub format_nerd :: fn (scratch: ^arena, text: string) -> string\string {
+    return format_source(scratch, text, FileMode.Nerd, "")
 }
 
 -- Formatting changes whitespace throughout a document. Keep selections near the

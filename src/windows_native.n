@@ -171,6 +171,10 @@ on "windows" {
     }
 
     pub installed_nerd :: fn (scratch: ^arena) -> string\string {
+        return installed_tool(scratch, "nerd")
+    }
+
+    pub installed_tool :: fn (scratch: ^arena, tool: string) -> string\string {
         path          := environment(scratch, "PATH")
         start : usize = 0
 
@@ -186,7 +190,7 @@ on "windows" {
             on directory.count >= 2 &&
                 directory[0] == '"' &&
                 directory[directory.count - 1] == '"' => directory = directory[1..directory.count - 1]
-            candidate := scratch.pr($"{directory}/nerd.exe")
+            candidate := scratch.pr($"{directory}/{tool}.exe")
             on metadata(scratch, candidate) => [info] {
                 on (info.mode & 0xf000) == 0x8000 => return candidate
             }

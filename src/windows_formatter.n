@@ -1,5 +1,6 @@
 on "windows" {
 
+    use modes
     use native
     use os.windows
     use std.text
@@ -7,17 +8,24 @@ on "windows" {
     use windows_process
 
     pub NerdFormatter :: plex {
-        process   i32
-        started   Instant
-        directory [..]u8
-        path      [..]u8
-        child     Child
+        process      i32
+        started      Instant
+        directory    [..]u8
+        path         [..]u8
+        child        Child
+        python       bool
+        input_text   [..]u8
+        input_offset usize
+        result       [..]u8
     }
     pub impl NerdFormatter {
 
         pub cancel :: fn (self: ^Self) {
             self.child.close()
             self.process = 0
+            self.input_text.clear()
+            self.input_offset = 0
+            self.result.clear()
             scratch : arena
             defer scratch.done()
             on self.path.count > 0 => {
@@ -34,13 +42,18 @@ on "windows" {
             self.cancel()
             self.path.free()
             self.directory.free()
+            self.input_text.free()
+            self.result.free()
         }
 
-        pub start :: fn (self    : ^Self,
-                         scratch : ^arena,
-                         text    : string) -> void\string {
+        pub start :: fn (self     : ^Self,
+                         scratch  : ^arena,
+                         text     : string,
+                         mode     : FileMode = FileMode.Nerd,
+                         filename : string = "") -> void\string {
             self.cancel()
-            executable := installed_nerd(scratch)?
+            self.python = mode == FileMode.Python
+            executable := installed_tool(scratch, formatter_tool(mode))?
             root       := environment(scratch, "TEMP")
 
             on root.count == 0 => return "TEMP is unset; cannot format"!
@@ -60,50 +73,83 @@ on "windows" {
             own(^self.path,
                 scratch.pr($"{bytes_text(self.directory)}/source.n"))
             atomic_write(scratch, bytes_text(self.path), text, no)?
-            self.child.start(scratch, executable, ["format", bytes_text(self.path)])?
+            on self.python {
+                yes => {
+                    self.child.start(scratch, executable, ["format", "--stdin-filename", filename, "-"])?
+                    own(^self.input_text, text)
+                }
+
+                else => self.child.start(scratch, executable, ["format", bytes_text(self.path)])?
+            }
             self.process = 1
             self.started = now()
         }
 
         pub poll :: fn (self: ^Self, scratch: ^arena) -> ?string\string {
             on self.process == 0 => return nil
-            buffer : [8192]u8
-            -- Drain output so the formatter cannot block on its own diagnostics.
-            on self.child.read(buffer[..]) {
-                _count => {
+            provider := on self.python {
+                yes   => "Ruff"
+                else  => "Nerd"
+            }
+            on self.python &&
+                self.child.input != nil => {
+                on self.input_offset < self.input_text.count => {
+                    count := self.child.write(self.input_text[self.input_offset..])?
+                    self.input_offset += count
                 }
+                on self.input_offset == self.input_text.count => self.child.finish_input()
+            }
+            buffer  : [8192]u8
+            drained            := no
 
-                _error! => {
+            for _batch in [0 .. 16] {
+                count := on self.child.read(buffer[..]) {
+                    value    => value
+                    _error!  => 0.as(usize)
+                }
+                on count == 0 => {
+                    drained = yes
+                    break
+                }
+                on self.python => {
+                    start := self.result.count
+                    on start + count > 67108864 => {
+                        self.cancel()
+                        return "Ruff formatter output exceeds 64 MiB"!
+                    }
+                    self.result.resize_undefined_to(start + count)
+                    self.result[start..] = buffer[..count]
                 }
             }
             on self.child.poll()? {
                 code => {
+                    on !drained => return nil
                     defer self.cancel()
-                    on code != 0 => return "Nerd format failed; file not saved"!
-                    info := on metadata(scratch, bytes_text(self.path)) {
-                        value  => value
-                        else   => return "Nerd formatter removed its output"!
+                    on code != 0 => return scratch.pr($"{provider} format failed; file not saved")!
+                    on !self.python => {
+                        info := metadata(scratch, bytes_text(self.path))?
+                        on info.size > 67108864 ||
+                            (info.mode & 0xf000) != 0x8000 => return "Invalid "
+                            +"Nerd formatter output"!
                     }
-                    on info.size > 67108864 ||
-                        (info.mode & 0xf000) != 0x8000 => return "Invalid Nerd "
-                        +"formatter output"!
-                    text := read_file(scratch, bytes_text(self.path))?
+                    text := on self.python {
+                        yes   => scratch.pr(bytes_text(self.result))
+                        else  => read_file(scratch, bytes_text(self.path))?
+                    }
                     on text.utf8_validate() {
-                        _valid => return text
-
-                        _error! => return "Nerd formatter produced invalid "
-                            +"UTF-8"!
+                        _valid   => return text
+                        _error!  => return "Formatter produced invalid UTF-8"!
                     }
                 }
 
                 else => {
-                    on elapsed(self.started, now()) >= from_ms(30000) => {
+                    on elapsed(self.started, now()) > from_ms(30000) => {
                         self.cancel()
-                        return "Nerd format timed out; file not saved"!
+                        return scratch.pr($"{provider} format timed out; file not saved")!
                     }
-                    return nil
                 }
             }
+            return nil
         }
 
     }

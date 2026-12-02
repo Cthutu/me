@@ -1087,3 +1087,34 @@ checks full notes/help, F8/dn/dp cycling, movement dismissal and cursor history.
 Type check, reviewed formatting, Python syntax and diff checks passed. No full
 suite repeated; cadence round five. No Nerd changes. Commit/push and installation
 evidence are recorded on the agreed panel.
+
+
+### T48 — Python mode and mode Run/Build hooks — done
+
+Add `.py`/`.pyi` recognition, optional incremental lexical highlighting,
+four-space fallback and colon-suite indentation. Ruff provides undoable
+asynchronous formatting on save, using the destination filename for project
+configuration, and live `ruff server` lint diagnostics with existing panels,
+gutters, counts and navigation. Python semantic navigation/rename is deferred;
+Ruff is a lint/format server and ty is not automatically enabled.
+
+F5/`:run` invokes `nerd run` or `uv run`; F7/`:build` invokes `nerd build` or
+`ruff check`. Mode hooks require a saved named buffer. An asynchronous Output
+panel captures both streams and exit status; Escape hides it, `:output` reopens
+it and Ctrl+G stops it. Literal arguments, inherited environment/working folder,
+EOF input, one running job and a 4 MiB capture limit are initial delivery choices.
+
+The full native suite passes 261 tests and all 92 Linux terminal scenarios pass.
+Type checking, release build, reviewed source formatting, Python syntax and diff
+checks pass. Windows execution was not repeated here. The new terminal scenarios exercise real Ruff configuration, linting,
+format undo, Python indentation, real Nerd/uv execution, filenames with spaces,
+dirty-file refusal, output hiding/reopening and cancellation. Full-suite findings
+corrected stale command-completion expectations and legacy Ctrl+G suppression.
+
+Nerd formatter regression `ee20010f` preserves quoted values in fallback
+interpolation expressions, including nested interpolations. Fixed in a dedicated
+worktree, backed up, merged/pushed to main and installed directly from ~/nerd.
+Existing Nexus formatting was separately validated and committed as `82f8fc8e`.
+Unused merged remote branches and the completed compiler worktree were removed;
+only main checkouts remain. Commit/push and installation evidence are recorded
+on the agreed panel.

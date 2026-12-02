@@ -9,6 +9,7 @@ use markdown
 use modes
 use native
 use nerd_syntax
+use python_syntax
 
 on "linux" {
 
@@ -49,6 +50,7 @@ pub DocumentEntry :: plex {
     syntax            ?MarkdownSyntax
     c_syntax          ?CSyntax
     nerd_syntax       ?NerdSyntax
+    python_syntax     ?PythonSyntax
     language_identity u64  -- Runtime-only provider identity; never persisted.
 }
 
@@ -63,6 +65,10 @@ impl DocumentEntry {
     }
 
     pub release_syntax :: fn (self: ^Self) {
+        on self.python_syntax => [cache] {
+            cache.release()
+        }
+        self.python_syntax = nil
         on self.syntax {
             cache => cache.release()
 
@@ -89,7 +95,8 @@ impl DocumentEntry {
     pub update_syntax :: fn (self: ^Self) -> usize {
         on self.file_mode() == FileMode.C => {
             on self.syntax != nil ||
-                self.nerd_syntax != nil => self.release_syntax()
+                self.nerd_syntax != nil ||
+                self.python_syntax != nil => self.release_syntax()
             cache            := on self.c_syntax { current => current else => CSyntax { ... } }
             observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
             prefix   : usize = 0
@@ -111,9 +118,35 @@ impl DocumentEntry {
             self.c_syntax = cache
             return analysed
         }
+        on self.file_mode() == FileMode.Python => {
+            on self.syntax != nil ||
+                self.c_syntax != nil ||
+                self.nerd_syntax != nil => self.release_syntax()
+            cache            := on self.python_syntax { current => current else => PythonSyntax { ... } }
+            observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
+            prefix   : usize = 0
+            suffix   : usize = 0
+
+            on self.python_syntax != nil &&
+                observed.base_revision == cache.revision &&
+                observed.observed_revision == self.text.storage.revision() => {
+                prefix = observed.prefix
+                suffix = observed.suffix
+            }
+            analysed := cache.update(self.text.text(),
+                                     self.text.lines[..],
+                                     self.text.storage.revision(),
+                                     prefix,
+                                     suffix)
+            observed.reset(self.text.storage.revision(), self.text.lines.count)
+            self.text.line_changes = observed
+            self.python_syntax = cache
+            return analysed
+        }
         on self.file_mode() == FileMode.Nerd => {
             on self.syntax != nil ||
-                self.c_syntax != nil => self.release_syntax()
+                self.c_syntax != nil ||
+                self.python_syntax != nil => self.release_syntax()
             cache            := on self.nerd_syntax { current => current else => NerdSyntax { ... } }
             observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
             prefix   : usize = 0
@@ -140,7 +173,8 @@ impl DocumentEntry {
             return 0
         }
         on self.nerd_syntax != nil ||
-            self.c_syntax != nil => self.release_syntax()
+            self.c_syntax != nil ||
+            self.python_syntax != nil => self.release_syntax()
         cache            := on self.syntax { current => current else => MarkdownSyntax { ... } }
         observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
         prefix   : usize = 0
@@ -166,6 +200,7 @@ impl DocumentEntry {
     pub syntax_style :: fn (self   : ^Self,
                             line   : usize,
                             offset : usize) -> SyntaxStyle {
+        on self.python_syntax => [cache] return cache.line_style(line, offset)
         on self.c_syntax => [cache] return cache.line_style(line, offset)
         on self.nerd_syntax {
             cache => return cache.line_style(line, offset)
@@ -863,7 +898,7 @@ impl Workspace {
         on !reassociate &&
             !force_write &&
             !entry.modified() &&
-            recognise_mode(path) != FileMode.Nerd &&
+            formatter_tool(recognise_mode(path)).count == 0 &&
             existing != nil => return
         expected : ?string = nil
         on same_path &&
@@ -878,7 +913,7 @@ impl Workspace {
         on formatted_text {
             value => formatted = value
 
-            else => on recognise_mode(path) == FileMode.Nerd => formatted = format_nerd(scratch, before)?
+            else => on formatter_tool(recognise_mode(path)).count > 0 => formatted = format_source(scratch, before, recognise_mode(path), path)?
         }
         state := existing
         on approved_state => [value] {
@@ -2115,4 +2150,38 @@ test "C highlighting metadata converges through edits undo and mode changes" {
             assert no, error.show()
         }
     }
+}
+
+test "Python optional metadata converges after edits and is released on mode changes" {
+    entry : DocumentEntry
+    defer entry.release()
+    own(^entry.path, "/demo.py")
+    on entry.text.load("""
+    def f():
+        return True
+    # end
+    """) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert entry.update_syntax() == 4
+    assert entry.update_syntax() == 0
+    assert entry.syntax_style(0, 0) == SyntaxStyle.Keyword
+    assert entry.syntax_style(2, 0) == SyntaxStyle.Comment
+    on entry.text.edit({ start: 23 end: 23 }, " ") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert entry.update_syntax() <= 2
+    own(^entry.path, "/plain.txt")
+    assert entry.update_syntax() == 0
+    assert entry.python_syntax == nil && entry.text.line_changes == nil
 }

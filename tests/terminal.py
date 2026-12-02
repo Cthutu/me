@@ -1722,7 +1722,7 @@ def command_completion(binary, folder):
         session.send("\r")  # accept e; Escape cancels the still-open prompt
         session.send(b"\x1b", 0.15)
         session.normal()
-        session.send(":bu\t")
+        session.send(":buf\t")
         session.send("s")
         session.send("\r")
         session.send("\r")  # execute buffers only after accepting its name
@@ -2786,6 +2786,91 @@ def c_highlighting(binary, folder):
     assert path.read_bytes() == source
 
 
+def python_mode(binary, folder):
+    path = folder / "demo with spaces.py"
+    original = b"import os\nprint( 'PYTHON-RUN' )\n"
+    path.write_bytes(original)
+    (folder / "ruff.toml").write_text("[format]\nquote-style = 'single'\n")
+    expected = subprocess.run(["ruff", "format", "--stdin-filename", str(path), "-"], input=original, capture_output=True, check=True).stdout
+    with Session(binary, folder, "-r", path.name) as session:
+        await_screen(session, b"Python")
+        await_screen(session, b"W:1", seconds=10)
+        session.send(b"\x1b[19~")
+        await_screen(session, b"[F401]")
+        assert b"any key dismisses" in screen(session), screen(session)
+        session.send(b"\x1b", 0.2)
+        session.send(b"\x13", 0.3)
+        finish = time.monotonic() + 5
+        while path.read_bytes() != expected and time.monotonic() < finish:
+            session.drain(0.1)
+        assert path.read_bytes() == expected, (path.read_bytes(), screen(session))
+        session.send(b"\x1a")
+        session.command("w original.txt")
+        assert (folder / "original.txt").read_bytes() == original, "Python formatting was not undoable"
+        session.command("e " + path.name)
+        session.send(b"\x1b[15~")  # F5
+        await_screen(session, b"Output")
+        await_screen(session, b"PYTHON-RUN", seconds=15)
+        await_screen(session, b"Exit 0", seconds=15)
+        assert b"uv run" in screen(session), screen(session)
+        session.send(b"\x1b", 0.2)
+        session.send(b"\x1b[18~")  # F7 -> Ruff check
+        await_screen(session, b"ruff check")
+        await_screen(session, b"Exit 1", seconds=10)
+        assert b"F401" in screen(session), screen(session)
+        session.send(b"\x1b", 0.2)
+        session.command("e indent.py")
+        session.send("idef f():\rreturn 1")
+        session.send(b"\x13", 0.3)
+        indentation = folder / "indent.py"
+        finish = time.monotonic() + 5
+        while (not indentation.exists() or indentation.read_bytes() != b"def f():\n    return 1\n") and time.monotonic() < finish:
+            session.drain(0.1)
+        assert indentation.read_bytes() == b"def f():\n    return 1\n", (indentation.read_bytes(), screen(session))
+        session.quit()
+    assert path.read_bytes() == expected
+
+
+def mode_commands(binary, folder):
+    path = folder / "run with spaces.n"
+    source = b'use std.io\nmain :: fn () { prn("NERD-RUN") }\n'
+    path.write_bytes(source)
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send(b"\x1b[15~")
+        await_screen(session, b"NERD-RUN", seconds=30)
+        await_screen(session, b"Exit 0", seconds=30)
+        assert b"nerd run" in screen(session), screen(session)
+        session.send(b"\x1b", 0.2)
+        session.send(b"\x1b[18~")
+        await_screen(session, b"nerd build")
+        await_screen(session, b"Exit 0", seconds=30)
+        session.send(b"\x1b", 0.2)
+        session.send("iCHANGED")
+        session.send(b"\x1b[15~")
+        await_screen(session, b"Save the current file")
+        session.normal()
+        session.send(b"\x1a")
+        session.quit()
+    assert path.read_bytes() == source
+
+
+def mode_command_cancel(binary, folder):
+    path = folder / "slow.py"
+    path.write_text("import time\nprint('STARTED', flush=True)\ntime.sleep(60)\n")
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send(b"\x1b[15~")
+        await_screen(session, b"STARTED", seconds=15)
+        session.send(b"\x1b", 0.2)
+        assert b"Ctrl+G stops" not in screen(session), screen(session)
+        session.send("l")
+        session.command("output")
+        await_screen(session, b"Running")
+        session.send(b"\x07")
+        await_screen(session, b"Exit 130")
+        session.send(b"\x1b", 0.2)
+        session.quit()
+
+
 def diagnostic_navigation(binary, folder):
     primary = folder / "a space #é.n"
     helper = folder / "z.n"
@@ -3750,7 +3835,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

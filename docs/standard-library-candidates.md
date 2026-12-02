@@ -162,3 +162,12 @@ foreground/background colours. The diagnostics renderer combines those colours
 with existing grapheme wrapping. Cursor, screen and OSC commands are discarded.
 This is a candidate for a reusable styled-text decoder after evaluation; it is
 not a change to Nerd's terminal API.
+
+## Mode command capture — local evaluation
+
+`src/tool_process.n` adds bounded asynchronous stdout/stderr capture, inherited
+environment, literal argument arrays, EOF stdin, cancellation and process-group
+cleanup for mode Run/Build hooks. `std.process.run_array` is synchronous and its
+Linux implementation currently passes a null environment to `execve`; it cannot
+supply the required editor environment/capture contract. Keep this local first,
+alongside the existing formatter/LSP workers, for later standard-library review.

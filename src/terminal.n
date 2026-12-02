@@ -18,6 +18,7 @@ use std.term
 use std.text
 use std.time
 use syntax
+use tool_process
 use unicode_data
 use view
 use workspace
@@ -196,8 +197,11 @@ impl Terminal {
                     +"notification")
             }
         }
+        self.editor.output_job.poll()
         self.editor.poll_format(^self.scratch)
         self.editor.language.poll(^self.scratch, ^self.editor.workspace)
+        self.editor.python_language.python = yes
+        self.editor.python_language.poll(^self.scratch, ^self.editor.workspace)
         self.editor.poll_navigation(^self.scratch)
         self.editor.poll_rename(^self.scratch)
         self.editor.poll_find()
@@ -797,7 +801,12 @@ impl Terminal {
         }
         padding := on self.width >= 8 { yes => 2.as(usize) else => 0 }
         inner   := self.width - padding * 2
-        styled  := ansi_text(self.editor.language.report(^self.scratch, ^self.editor.workspace), INK, MENU_PAPER)
+
+        report := on self.editor.output_visible {
+            yes   => self.editor.output_report(^self.scratch)
+            else  => self.editor.active_language().report(^self.scratch, ^self.editor.workspace)
+        }
+        styled := ansi_text(report, INK, MENU_PAPER)
 
         defer styled.release()
         rows := message_rows(bytes_text(styled.bytes), inner)
@@ -813,7 +822,12 @@ impl Terminal {
             for x in [0.as(usize) .. self.width] {
                 self.set(x, top, ' '.as(u32), MENU_KEY, MENU_CAP)
             }
-            self.text(padding, top, "Diagnostics", MENU_KEY, MENU_CAP, inner)
+            self.text(padding,
+                      top,
+                      on self.editor.output_visible { yes => "Output" else => "Diagnostics" },
+                      MENU_KEY,
+                      MENU_CAP,
+                      inner)
         }
         content_top := top + (on full > 1 { yes => 1.as(usize) else => 0 })
         for row in [0.as(usize) .. page] {
@@ -972,7 +986,8 @@ impl Terminal {
         highlighted := entry.file_mode() != FileMode.PlainText
 
         _                := entry.update_syntax()
-        language_current := editor.language.current(^editor.workspace)
+        client           := editor.language_for(entry.file_mode())
+        language_current := client.current(^editor.workspace)
         caret_line       := doc.line_at(view.selection.active)
 
         rows := on height > 1 {
@@ -1088,10 +1103,10 @@ impl Terminal {
                           ink,
                           paper,
                           label.count)
-                on entry.file_mode() == FileMode.Nerd &&
+                on (entry.file_mode() == FileMode.Nerd || entry.file_mode() == FileMode.Python) &&
                     language_current => {
-                    severity := editor.language.line_severity(bytes_text(entry.path),
-                                                              line)
+                    severity := client.line_severity(bytes_text(entry.path),
+                                                     line)
                     on severity > 0 => self.set(gutter - 1, row, 0x25b2.as(u32), on severity == 1 { yes => INSERT_CARET else => GUTTER_INK }, paper)
                 }
             }
@@ -1188,12 +1203,12 @@ impl Terminal {
             on !finding &&
                 self.alt_held &&
                 language_current &&
-                entry.file_mode() == FileMode.Nerd &&
+                (entry.file_mode() == FileMode.Nerd || entry.file_mode() == FileMode.Python) &&
                 position >= end &&
                 column + 2 >= horizontal &&
                 column + 2 - horizontal < view.columns => {
-                message           := editor.language.line_message(bytes_text(entry.path), line)
-                severity          := editor.language.line_severity(bytes_text(entry.path), line)
+                message           := client.line_message(bytes_text(entry.path), line)
+                severity          := client.line_severity(bytes_text(entry.path), line)
                 first             := gutter + column + 2 - horizontal
                 available         := width - first
                 offset    : usize = 0
@@ -1221,7 +1236,7 @@ impl Terminal {
             for x in [0.as(usize) .. width] {
                 self.set(x, status_y, ' '.as(u32), INK, status_paper)
             }
-            has_language := entry.file_mode() == FileMode.Nerd && entry.path.count > 0
+            has_language := (entry.file_mode() == FileMode.Nerd || entry.file_mode() == FileMode.Python) && entry.path.count > 0
             badge := on width < 32 || (has_language && width < 72) {
                 yes => on inserting { yes => " I " else => " N " }
 
@@ -1289,10 +1304,10 @@ impl Terminal {
             }
             language := ""
             on has_language => {
-                language = on editor.language.failed {
+                language = on client.failed {
                     yes => "LSP!"
 
-                    else => on !editor.language.ready {
+                    else => on !client.ready {
                         yes => "LSP…"
 
                         else => on language_current {
@@ -1303,8 +1318,8 @@ impl Terminal {
                 }
                 on width >= 72 &&
                     language_current &&
-                    !editor.language.failed => {
-                    (errors, warnings) := editor.language.counts(bytes_text(entry.path))
+                    !client.failed => {
+                    (errors, warnings) := client.counts(bytes_text(entry.path))
                     language = self.scratch.pr($"{language} E:{errors} W:{warnings}")
                 }
             }

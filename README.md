@@ -114,6 +114,7 @@ these letters remain literal text in Insert and prompts.
 | `%` | Matching nested `()`, `[]` or `{}` under the cursor, with mode-aware exclusions |
 | `f` then a character | Label visible matches in the focused pane, then type a label to jump |
 | F2 | Prompt for a Nerd symbol rename and apply on Enter |
+| F5 / F7 | Run / build or lint the saved current file using its mode |
 | `q` | Select a line; repeats extend |
 | `y` / `x` / `v` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` / `cc` | Change a selection / current line and enter Insert; line changes retain indentation and the line ending |
@@ -271,6 +272,9 @@ recognised by the Nerd lexer. Existing tab indentation is retained. Markdown
 continues bullet/numbered lists, quotes and task items (new tasks are unchecked);
 Enter on an empty item ends it. Fenced/indented code uses ordinary indentation.
 Each generated newline and its indentation form one undo operation.
+
+Python adds one indentation step after a suite's trailing colon, ignoring
+colons in strings and comments. Its fallback indentation is four spaces.
 
 In document text, Tab inserts four spaces by default, with a small existing-indentation heuristic.
 At leading/trailing whitespace, Backspace removes a matching Tab-sized run of
@@ -469,8 +473,10 @@ capability reporting, not detection of every terminal-specific protocol.
 
 | Command | Behaviour |
 | --- | --- |
-| `:diagnostics` | Show live Nerd diagnostics (UTF-16 columns) |
-| `:lsp-restart` | Restart the installed Nerd language server after failure |
+| `:diagnostics` | Show live diagnostics for the current mode |
+| `:lsp-restart` | Restart the current mode's language server after failure |
+| `:run` / `:build` | Run / build or lint the saved current file (F5 / F7) |
+| `:output` | Reopen the latest command output |
 | `:keys` | Inspect keyboard protocol/capabilities and decoded key events; Escape closes |
 | `:files` | Discover/filter files below the startup folder and open a selection |
 | `:e path` | Open/create a file-backed buffer, or focus its existing buffer without discarding other work |
@@ -559,7 +565,7 @@ C uses a four-space indentation fallback and byte-preserving saves; no C LSP or
 formatter is enabled. This is lexical highlighting without macro expansion,
 conditional-preprocessor evaluation or legacy trigraph translation.
 
-Nerd-mode saves run the installed `nerd format` as described below.
+Nerd-mode saves run the installed `nerd format`; Python uses `ruff format`.
 Intelligent indentation applies when editing.
 Linux byte filenames are retained exactly and sanitised only for display.
 Dot segments are resolved by Linux, not lexically collapsed across symlinks.
@@ -692,11 +698,38 @@ Saving Nerd text again applies formatting again. Overwrite approval comes first.
 buffer edits and the destination. Formatting runs in the background with a
 30-second child-process deadline; formatter output never reaches the terminal.
 Editing its buffer cancels the pending save. Quitting or killing a buffer also
-cancels pending formatting. `:wq` waits for each Nerd buffer before exiting;
+cancels pending formatting. `:wq` waits for each formatted buffer before exiting;
 changing any buffer during its pending save cancels save-and-quit. Plain Text, C
 and Markdown saving remain byte-preserving. See
 [design §35](docs/design.md#35-file-type-modes-m1-t9--in-progress) and
 [agreed tasks](docs/tasks.md).
+
+
+Python mode recognises `.py` and `.pyi`. Its optional incremental lexer colours
+keywords, numbers, comments and quoted/triple-quoted strings; f-string expressions
+currently share the surrounding string colour. Named Python buffers start
+`ruff server` from PATH for live lint diagnostics, gutter/status indicators and
+F8/Space d n/p navigation. Ruff handles linting and formatting; Python definition
+navigation and rename are not yet enabled. Astral's separate `ty` provider is
+not configured automatically.
+
+Python saves use `ruff format --stdin-filename <target> -`, preserving the
+project's Ruff configuration and the same asynchronous save, overwrite protection
+and undo behaviour as Nerd formatting. Install `ruff` on PATH to use this mode's
+formatting and diagnostics. A missing or failed formatter refuses the save and
+retains edits.
+
+F5 runs the current saved file: `nerd run <file>` or `uv run <file>`. F7 invokes
+`nerd build <file>` or `ruff check <file>`. Python execution requires `uv` on PATH.
+Save changes first; these commands do not save automatically. Other modes report
+that the hook is unavailable. Commands inherit ME's working directory and
+environment and receive literal filename arguments, including spaces.
+
+The Output overlay captures both output streams and shows the command and exit
+code. Escape hides it while the command continues; `:output` reopens it. Ctrl+G
+inside Output stops the command. Only one command runs at a time, and captured
+output is limited to 4 MiB. Commands receive EOF on standard input; interactive
+programs need a separate terminal. `:run` and `:build` alias F5 and F7.
 
 
 Development validation follows the [iteration test cadence](docs/testing.md):

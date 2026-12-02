@@ -63,6 +63,8 @@ pub Command :: enum {
     Prompt(u32)
     GotoDefinition
     NextDiagnostic
+    Run
+    Build
     NextWordInstance(usize)
     MatchBrace
     BeginFind

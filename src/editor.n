@@ -21,6 +21,7 @@ use native
 use navigation
 use nerd_lsp
 use nerd_syntax
+use tool_process
 
 on "linux" {
 
@@ -131,6 +132,10 @@ pub Editor :: plex {
     formatting                PendingSave
     save_all_next             usize
     language                  NerdLsp
+    python_language           NerdLsp
+    output_job                ToolProcess
+    output_command            [..]u8
+    output_visible            bool
     workspace                 Workspace
     completion                PromptCompletion
     overwrite                 SaveConfirmation
@@ -185,6 +190,9 @@ impl Editor {
         self.definition_origin.release()
         self.formatting.release()
         self.language.release()
+        self.python_language.release()
+        self.output_job.release()
+        self.output_command.free()
         self.workspace.release()
         self.completion.release()
         self.confirmation.release()
@@ -200,6 +208,41 @@ impl Editor {
         self.message.free()
         self.diagnostic_popup.free()
     }
+    pub language_for :: fn (self: ^Self, mode: FileMode) -> ^NerdLsp {
+        on mode == FileMode.Python => {
+            self.python_language.python = yes
+            return ^self.python_language
+        }
+        return ^self.language
+    }
+    pub active_language :: fn (self: ^Self) -> ^NerdLsp {
+        return self.language_for(self.workspace.active_document().file_mode())
+    }
+    pub run_mode_action :: fn (self: ^Self, scratch: ^arena, build: bool) -> void\string {
+        on self.formatting.active => return "Wait for formatting to finish "
+            +"before running a command"!
+        entry := self.workspace.active_document()
+        action := on mode_action(entry.file_mode(), build) {
+            value => value
+            else => return scratch.pr($"{mode_label(entry.file_mode())} has no {on build { yes => "Build" else => "Run" }} hook")!
+        }
+        on entry.path.count == 0 || entry.modified() => return "Save the "
+            +"current file before Run or Build"!
+        self.output_job.start(scratch, [action.tool, action.verb, bytes_text(entry.path)])?
+        own(^self.output_command, scratch.pr($"{action.tool} {action.verb} {display_text(scratch, bytes_text(entry.path), single_line = yes)}"))
+        self.open_output()
+    }
+    pub open_output :: fn (self: ^Self) {
+        self.open_lsp_issues()
+        self.output_visible = yes
+    }
+    pub output_report :: fn (self: ^Self, scratch: ^arena) -> string {
+        state := on self.output_job.running {
+            yes => "Running · Ctrl+G stops" else => scratch.pr($"Exit {self.output_job.code}")
+        }
+        return scratch.pr($"{bytes_text(self.output_command)}\n{state}\n\n{bytes_text(self.output_job.output)}")
+    }
+
     pub notify_others :: fn (self: ^Self, document_id: usize, invoking_view: usize, change: TextChange) {
         doc := ^self.workspace.documents[document_id].text
         for id, other in self.workspace.views {
@@ -248,6 +291,15 @@ impl Editor {
         excluded: [..]TextRange
         defer excluded.free()
         on entry.nerd_syntax => [cache] {
+            for line, row in cache.lines {
+                for span in row.spans {
+                    on span.style == SyntaxStyle.String || span.style == SyntaxStyle.Comment => excluded.push(TextRange {
+                        start: entry.text.line_start(line) + span.start end: entry.text.line_start(line) + span.end
+                    })
+                }
+            }
+        }
+        on entry.python_syntax => [cache] {
             for line, row in cache.lines {
                 for span in row.spans {
                     on span.style == SyntaxStyle.String || span.style == SyntaxStyle.Comment => excluded.push(TextRange {
@@ -1219,10 +1271,10 @@ impl Editor {
     filename: string, force_write: bool, force_conflict: bool,
     approved_state: ?Stat = nil, approved_text: ?string = nil,
     finish_all: bool = no, next_document: usize = 0) -> void\string {
-        on self.formatting.active => return "A Nerd save is already being "
+        on self.formatting.active => return "A save is already being "
             +"formatted"!
         target := self.workspace.checked_save_target(scratch, document_id, filename, force_conflict)?
-        on recognise_mode(target.path) != FileMode.Nerd => {
+        on formatter_tool(recognise_mode(target.path)).count == 0 => {
             self.workspace.save(scratch, document_id, filename, force_write, force_conflict,
             approved_state = approved_state, approved_text = approved_text)?
             self.changed()
@@ -1253,9 +1305,9 @@ impl Editor {
                 job.revisions.push(entry.text.storage.revision())
             }
         }
-        job.worker.start(scratch, self.workspace.documents[document_id].text.text())?
+        job.worker.start(scratch, self.workspace.documents[document_id].text.text(), mode = recognise_mode(target.path), filename = target.path)?
         job.active = yes
-        self.tell("Formatting Nerd file…")
+        self.tell(scratch.pr($"Formatting {mode_label(recognise_mode(target.path))} file…"))
     }
     pub poll_format :: fn (self: ^Self, scratch: ^arena) {
         job := ^self.formatting
@@ -1272,7 +1324,7 @@ impl Editor {
         }
         on stale => {
             job.cancel()
-            self.tell("Nerd save cancelled: buffer changed during formatting")
+            self.tell("Save cancelled: buffer changed during formatting")
             return
         }
         on job.worker.poll(scratch) {
@@ -1327,11 +1379,11 @@ impl Editor {
         on finish_all => self.save_all(scratch, start = next_document)?
     }
     pub save_all :: fn (self: ^Self, scratch: ^arena, start: usize = 0) -> void\string {
-        on self.formatting.active => return "A Nerd save is already being "
+        on self.formatting.active => return "A save is already being "
             +"formatted"!
         for id, entry in self.workspace.documents {
             on id < start => again
-            on !entry.modified() && entry.file_mode() != FileMode.Nerd => again
+            on !entry.modified() && formatter_tool(entry.file_mode()).count == 0 => again
             on entry.path.count == 0 => {
                 _ := self.workspace.focus_document(id)
                 self.prompt_open(':'.as(u32), initial = "w ")
@@ -1373,13 +1425,19 @@ impl Editor {
         self.prompt.clear()
         self.save_all_pending = no
         on self.recording.active && command != "q" && command != "q!" && command != "wq" => return "Command unavailable while recording; use ] to finish or Ctrl+G to cancel"!
+        on command == "run" || command == "build" => {
+            self.run_mode_action(scratch, command == "build")? return
+        }
+        on command == "output" => {
+            self.open_output() return
+        }
         on command == "diagnostics" => {
             self.open_lsp_issues()
             return
         }
         on command == "lsp-restart" => {
-            self.language.restart()
-            self.tell("Nerd LSP restarting")
+            self.active_language().restart()
+            self.tell("Language server restarting")
             return
         }
         on command == "keys" => {
@@ -1661,6 +1719,17 @@ impl Editor {
                 view.linewise = no
                 return
             }
+        }
+        on mode == FileMode.Python && !above => {
+            last := limit
+            for last > line_start {
+                position := last - 1
+                on whitespace(doc.content[position]) || entry.syntax_style(line, position - line_start) == SyntaxStyle.Comment {
+                    yes => last -= 1
+                    else => break
+                }
+            }
+            on last > line_start && doc.content[last - 1] == ':' && entry.syntax_style(line, last - 1 - line_start) == SyntaxStyle.Operator => prefix = deeper(scratch, base, self.indent_width())
         }
         on mode == FileMode.Nerd => {
             last := limit
@@ -1986,6 +2055,12 @@ impl Editor {
             }
             GotoDefinition => {
                 self.goto_definition(scratch)? return
+            }
+            Run => {
+                self.run_mode_action(scratch, no)? return
+            }
+            Build => {
+                self.run_mode_action(scratch, yes)? return
             }
             NextDiagnostic => {
                 self.next_diagnostic(scratch, no)? return
@@ -2450,13 +2525,15 @@ impl Editor {
     next_diagnostic :: fn (self: ^Self, scratch: ^arena, backwards: bool) -> void\string {
         self.diagnostic_popup.clear()
         self.cancel_definition()
-        on self.language.failed => return "Nerd LSP failed; :lsp-restart "
+        client := self.active_language()
+        on client.failed => return "Language server failed; :lsp-restart "
             +"retries"!
-        on !self.language.current(^self.workspace) => return "Diagnostics are "
+        on !self.active_language().current(^self.workspace) => return "Diagnost"
+            +"ics are "
             +"synchronising; try again when LSP is ready"!
         origin := self.current_location()
         defer origin.release()
-        destination := on self.language.diagnostic_target(bytes_text(origin.path), origin.line, origin.character, backwards) {
+        destination := on client.diagnostic_target(bytes_text(origin.path), origin.line, origin.character, backwards) {
             target => target
             else => return "No diagnostics"!
         }
@@ -2479,10 +2556,11 @@ impl Editor {
         return self.diagnostic_popup.count > 0 &&
         self.workspace.surface.view_id == self.diagnostic_popup_view &&
         self.workspace.active_document().text.storage.revision() == self.diagnostic_popup_revision &&
-        !self.language.failed && self.language.current(^self.workspace)
+        !self.active_language().failed && self.active_language().current(^self.workspace)
     }
 
     pub open_lsp_issues :: fn (self: ^Self) {
+        self.output_visible = no
         self.diagnostic_popup.clear()
         self.cancel_leader()
         self.cancel_definition()
@@ -2494,6 +2572,10 @@ impl Editor {
         self.workspace.active_view().keyboard.suppress_text = no
     }
     pub lsp_issues_key :: fn (self: ^Self, key: TermKeyEvent) {
+        on self.output_visible && key.action != TermKeyAction.Release && (key.character == 7 || (key.scan_code == TermScanCode.G && (key.modifiers & TERM_MOD_CONTROL) != 0)) => {
+            self.suppress_character = key.character != nil
+            self.output_job.cancel() return
+        }
         on key.action == TermKeyAction.Release => return
         self.suppress_character = key.character != nil
         on key.modifiers != 0 => return
@@ -2883,6 +2965,7 @@ impl Editor {
         }
         self.diagnostic_popup.clear()
         on self.lsp_issues => {
+            on self.output_visible && rune == 7 => self.output_job.cancel()
             on rune == 27 => self.lsp_issues = no
             return
         }
@@ -3238,7 +3321,7 @@ test {
         own(^editor.workspace.folder, "/no-such-completion-folder")
         editor.prompt_open(':'.as(u32))
         editor.execute(^scratch, Command.Tab)?
-        assert editor.completion.active && editor.completion.items.count == 16
+        assert editor.completion.active && editor.completion.items.count == 19
         assert bytes_text(editor.prompt) == ""
         editor.prompt_insert("e")
         assert bytes_text(editor.prompt) == "e"
@@ -3258,7 +3341,7 @@ test {
         editor.prompt_open(':'.as(u32), initial = "  wq")
         editor.execute(^scratch, Command.Tab)?
         assert bytes_text(editor.prompt) == "  wq" && !editor.completion.active
-        editor.prompt_open(':'.as(u32), initial = "bu")
+        editor.prompt_open(':'.as(u32), initial = "buf")
         editor.execute(^scratch, Command.Tab)?
         assert bytes_text(editor.prompt) == "buffer" && editor.completion.items.count == 2
         editor.prompt_insert("s")
@@ -3283,7 +3366,7 @@ test {
         editor.execute(^scratch, Command.Tab)?
         assert bytes_text(editor.message) == "No command match"
         assert bytes_text(editor.prompt) == "zzz"
-        editor.prompt_open(':'.as(u32), initial = "bu")
+        editor.prompt_open(':'.as(u32), initial = "buf")
         editor.execute(^scratch, Command.Tab)?
         editor.prompt_insert(" 1")
         assert !editor.completion.active  -- Leave command-name completion for numeric arguments.

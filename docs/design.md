@@ -2358,3 +2358,24 @@ keep the source line and pane status visible, without changing pane geometry.
 Use the other side when the preferred side has no space. Bound oversized details
 to available rows with a Space d d hint for the full scrolling panel. Hide
 outdated popups after edits, view changes or loss of current diagnostics.
+
+## Python mode and per-mode Run/Build hooks — T48
+
+Python `.py`/`.pyi` buffers use optional incremental source highlighting,
+four-space fallback indentation, Ruff formatting on save and the installed
+`ruff server` for live lint diagnostics. Ruff is Astral's own LSP; ty is its
+complementary type checker/navigation server, not installed or enabled here.
+Formatting uses the original target filename for project configuration, validates
+the saved snapshot and remains undoable using the existing formatting history.
+
+F5 invokes the current mode's Run hook; F7 invokes Build. Nerd uses `nerd run`
+and `nerd build`; Python uses `uv run` and `ruff check`. Modes without a hook
+report that explicitly. Initial policy: require a named, saved file; no implicit
+save, shell command expansion or interactive terminal input. Commands receive
+literal filename arguments, the editor environment and its working directory.
+
+Capture stdout/stderr asynchronously in a sliding Output panel with the same
+scrolling and Escape dismissal as Diagnostics. Escape hides a running command;
+Ctrl+G in Output stops its process group. `:run`, `:build` and `:output` expose
+the operations and last output. Only one command runs at once; exit status is
+shown, output is bounded to 4 MiB, and quitting cancels the child process.

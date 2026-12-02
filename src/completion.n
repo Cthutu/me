@@ -31,6 +31,7 @@ pub PathCommand :: plex {
 
 -- Keep this sorted and aligned with Editor.command_line's supported verbs.
 COMMAND_NAMES :: [
+    "build",
     "buffer",
     "buffers",
     "diagnostics",
@@ -40,9 +41,11 @@ COMMAND_NAMES :: [
     "kill",
     "kill!",
     "lsp-restart",
+    "output",
     "q",
     "q!",
     "rename",
+    "run",
     "w",
     "w!",
     "wq",

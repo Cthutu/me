@@ -4,6 +4,7 @@ pub FileMode :: enum {
     Markdown
     Nerd
     C
+    Python
 }
 
 pub recognise_mode :: fn (path: string) -> FileMode {
@@ -19,8 +20,9 @@ pub recognise_mode :: fn (path: string) -> FileMode {
     }
     on dot < start || dot == path.count => return FileMode.PlainText
     suffix := path[dot..]
-    on suffix == ".c" || suffix == ".h" => return FileMode.C
-    on suffix == ".n"                   => return FileMode.Nerd
+    on suffix == ".c" || suffix == ".h"    => return FileMode.C
+    on suffix == ".py" || suffix == ".pyi" => return FileMode.Python
+    on suffix == ".n"                      => return FileMode.Nerd
     for expected in [".md", ".markdown"] {
         on suffix.count != expected.count => again
         matches := yes
@@ -40,6 +42,7 @@ pub mode_label :: fn (mode: FileMode) -> string {
         PlainText  => "Plain Text"
         Nerd       => "Nerd"
         C          => "C"
+        Python     => "Python"
     }
 }
 
@@ -49,6 +52,7 @@ pub default_indent :: fn (mode: FileMode) -> usize {
         PlainText  => 4
         Nerd       => 4
         C          => 4
+        Python     => 4
     }
 }
 
@@ -85,4 +89,64 @@ test "C highlighting mode recognises C sources and headers without claiming C++ 
     assert recognise_mode("main.C") == FileMode.PlainText
     assert mode_label(FileMode.C) == "C"
     assert default_indent(FileMode.C) == 4
+}
+
+pub ModeAction :: plex {
+    tool string
+    verb string
+}
+
+pub mode_action :: fn (mode: FileMode, build: bool) -> ?ModeAction {
+    return on mode {
+        Nerd => ModeAction { tool: "nerd" verb: on build { yes => "build" else => "run" } }
+
+        Python => on build {
+            yes   => ModeAction { tool: "ruff" verb: "check" }
+            else  => ModeAction { tool: "uv" verb: "run" }
+        }
+
+        else => nil
+    }
+}
+
+pub formatter_tool :: fn (mode: FileMode) -> string {
+    return on mode {
+        Nerd    => "nerd"
+        Python  => "ruff"
+        else    => ""
+    }
+}
+
+test "Python mode provides Ruff formatting and mode-specific Run and Build hooks" {
+    assert recognise_mode("src/demo.py") == FileMode.Python
+    assert recognise_mode("types.pyi") == FileMode.Python
+    assert recognise_mode("demo.py.bak") == FileMode.PlainText
+    assert mode_label(FileMode.Python) == "Python"
+    assert default_indent(FileMode.Python) == 4
+    assert formatter_tool(FileMode.Python) == "ruff"
+    for mode in [FileMode.Python, FileMode.Nerd] {
+        for build in [no, yes] {
+            on mode_action(mode^, build^) {
+                action => {
+                    on mode^ == FileMode.Python {
+                        yes => {
+                            assert action.tool == (on build^ { yes => "ruff" else => "uv" })
+                            assert action.verb == (on build^ { yes => "check" else => "run" })
+                        }
+
+                        else => {
+                            assert action.tool == "nerd"
+                            assert action.verb == (on build^ { yes => "build" else => "run" })
+                        }
+                    }
+                }
+
+                else => {
+                    assert no
+                }
+            }
+        }
+    }
+    assert mode_action(FileMode.Markdown, no) == nil
+    assert mode_action(FileMode.C, yes) == nil
 }

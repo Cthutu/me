@@ -514,6 +514,10 @@ on "linux" {
 on "linux" {
 
     pub installed_nerd :: fn (scratch: ^arena) -> string\string {
+        return installed_tool(scratch, "nerd")
+    }
+
+    pub installed_tool :: fn (scratch: ^arena, tool: string) -> string\string {
         path          := environment(scratch, "PATH")
         start : usize = 0
 
@@ -523,7 +527,7 @@ on "linux" {
                 end += 1
             }
             directory := on end == start { yes => "." else => path[start..end] }
-            candidate := scratch.pr($"{directory}/nerd")
+            candidate := scratch.pr($"{directory}/{tool}")
 
             on metadata(scratch, candidate) {
                 info => {
@@ -536,7 +540,7 @@ on "linux" {
             }
             start = end + 1
         }
-        return "Cannot find installed nerd on PATH"!
+        return scratch.pr($"Cannot find installed {tool} on PATH")!
     }
 
 }

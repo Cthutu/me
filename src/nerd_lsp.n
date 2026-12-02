@@ -269,6 +269,8 @@ impl LspDocument {
 }
 
 pub NerdLsp :: plex {
+    python               bool
+    pull_index           usize
     rename_id            u64
     rename_done          bool
     rename_started       Instant
@@ -305,6 +307,14 @@ pub NerdLsp :: plex {
 }
 
 impl NerdLsp {
+
+    pub file_mode :: fn (self: ^Self) -> FileMode {
+        return on self.python { yes => FileMode.Python else => FileMode.Nerd }
+    }
+
+    pub provider_label :: fn (self: ^Self) -> string {
+        return on self.python { yes => "Ruff" else => "Nerd" }
+    }
 
     clear_groups :: fn (self: ^Self, pending: bool) {
         on pending {
@@ -468,7 +478,7 @@ impl NerdLsp {
     }
 
     start :: fn (self: ^Self, scratch: ^arena, root: string) -> void\string {
-        executable       := installed_nerd(scratch)?
+        executable       := installed_tool(scratch, on self.python { yes => "ruff" else => "nerd" })?
         parent     : i64 = 0
 
         on "linux" {
@@ -486,8 +496,12 @@ impl NerdLsp {
                 offset += 1
             }
             env.push(nil)
-            arguments : [3]^i8 = [executable.c_string(), "lsp".c_string(), nil]
-            sockets   : [2]i32
+            arguments: [3]^i8 = [
+                executable.c_string(),
+                (on self.python { yes => "server" else => "lsp" }).c_string(),
+                nil,
+            ]
+            sockets : [2]i32
 
             on syscall(SYS_SOCKETPAIR, 1, 0x80001, 0, sockets.data.as(usize).as(u64), 0, 0).as(i64) < 0 => return "Cannot create Nerd LSP transport"!
             parent = syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
@@ -531,7 +545,7 @@ impl NerdLsp {
 
         on "windows" {
             parent = GetCurrentProcessId().as(i64)
-            self.child.start(scratch, executable, ["lsp"])?
+            self.child.start(scratch, executable, [on self.python { yes => "server" else => "lsp" }])?
             self.process = 1
         }
 
@@ -756,7 +770,7 @@ impl NerdLsp {
         on !self.ready || !self.valid || self.barrier != 0 => return no
         count : usize = 0
         for entry in workspace.documents {
-            on entry.file_mode() != FileMode.Nerd ||
+            on entry.file_mode() != self.file_mode() ||
                 entry.path.count == 0 => again
             count += 1
             found := no
@@ -780,7 +794,7 @@ impl NerdLsp {
         for index < self.documents.count {
             found := no
             for entry in workspace.documents {
-                on entry.file_mode() == FileMode.Nerd &&
+                on entry.file_mode() == self.file_mode() &&
                     bytes_text(entry.path) == bytes_text(self.documents[index].path) => found = yes
             }
             on !found {
@@ -800,7 +814,7 @@ impl NerdLsp {
             }
         }
         for entry in workspace.documents {
-            on entry.file_mode() != FileMode.Nerd ||
+            on entry.file_mode() != self.file_mode() ||
                 entry.path.count == 0 => again
             on entry.language_identity == 0 => {
                 self.identities += 1
@@ -830,8 +844,12 @@ impl NerdLsp {
             uri  := json_quote(scratch, bytes_text(document.uri))
             text := json_quote(scratch, entry.text.text())
 
+            language_id := on self.python {
+                yes   => "python"
+                else  => "nerd"
+            }
             on opening {
-                yes   => self.notify(scratch, "textDocument/didOpen", scratch.pr($"\{\"textDocument\":\{\"uri\":{uri},\"languageId\":\"nerd\",\"version\":{document.version},\"text\":{text}\}\}"))?
+                yes   => self.notify(scratch, "textDocument/didOpen", scratch.pr($"\{\"textDocument\":\{\"uri\":{uri},\"languageId\":\"{language_id}\",\"version\":{document.version},\"text\":{text}\}\}"))?
                 else  => self.notify(scratch, "textDocument/didChange", scratch.pr($"\{\"textDocument\":\{\"uri\":{uri},\"version\":{document.version}\},\"contentChanges\":[\{\"text\":{text}\}]\}"))?
             }
             changed = yes
@@ -846,6 +864,11 @@ impl NerdLsp {
             self.started = now()
             -- Nerd processes messages sequentially and publishes diagnostics
             -- synchronously. A following request acknowledges this exact batch.
+            on self.python => {
+                self.pull_index = 0
+                self.request(scratch, self.barrier, "textDocument/diagnostic", scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, bytes_text(self.documents[0].uri))}\}\}"))?
+                return
+            }
             self.request(scratch, self.barrier, "textDocument/documentSymbol", scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, bytes_text(self.documents[0].uri))}\}\}"))?
         }
     }
@@ -853,11 +876,19 @@ impl NerdLsp {
     diagnostics :: fn (self    : ^Self,
                        scratch : ^arena,
                        params  : usize) -> void\string {
-        on self.barrier == 0 => return
+        on self.python || self.barrier == 0 => return
         self.published = yes
         reader := ^self.reader
         path   := uri_path(scratch, reader.text(reader.field(params, "uri")))?
-        items  := reader.field(params, "diagnostics")
+
+        self.diagnostic_items(scratch, path, reader.field(params, "diagnostics"))?
+    }
+
+    diagnostic_items :: fn (self    : ^Self,
+                            scratch : ^arena,
+                            path    : string,
+                            items   : usize) -> void\string {
+        reader := ^self.reader
 
         on items >= reader.nodes.count ||
             reader.nodes[items].kind != JsonKind.Array => return "Invalid Nerd "
@@ -897,6 +928,10 @@ impl NerdLsp {
                 else   => 1.as(u64)
             }
             message := reader.text(reader.field(child, "message"))
+            on self.python => {
+                code := reader.text(reader.field(child, "code"))
+                on code.count > 0 => message = scratch.pr($"[{code}] {message}")
+            }
             on line > 2147483647 ||
                 character > 2147483647 ||
                 severity < 1 ||
@@ -1030,6 +1065,19 @@ impl NerdLsp {
                 }
                 on value == self.barrier &&
                     self.barrier != 0 => {
+                    on self.python => {
+                        on reader.field(0, "error") < reader.nodes.count => return "Ruff diagnostic request failed"!
+                        result := reader.field(0, "result")
+                        self.diagnostic_items(scratch, bytes_text(self.documents[self.pull_index].path), reader.field(result, "items"))?
+                        self.pull_index += 1
+                        on self.pull_index < self.documents.count => {
+                            self.serial += 1
+                            self.barrier = self.serial
+                            self.request(scratch, self.barrier, "textDocument/diagnostic", scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, bytes_text(self.documents[self.pull_index].uri))}\}\}"))?
+                            return
+                        }
+                        self.published = yes
+                    }
                     on !self.published => return "Nerd LSP did not publish "
                         +"diagnostics"!
                     self.barrier = 0
@@ -1085,7 +1133,7 @@ impl NerdLsp {
     pub poll :: fn (self: ^Self, scratch: ^arena, workspace: ^Workspace) {
         needed := no
         for entry in workspace.documents {
-            on entry.file_mode() == FileMode.Nerd &&
+            on entry.file_mode() == self.file_mode() &&
                 entry.path.count > 0 => needed = yes
         }
         on !needed => {
@@ -1231,18 +1279,19 @@ impl NerdLsp {
                      scratch   : ^arena,
                      workspace : ^Workspace,
                      current   : Instant) -> string {
-        on self.failed => return scratch.pr($"Nerd LSP: {bytes_text(self.error)} · :lsp-restart retries")
+        provider := self.provider_label()
+        on self.failed => return scratch.pr($"{provider} LSP: {bytes_text(self.error)} · :lsp-restart retries")
         named := no
         for entry in workspace.documents {
-            on entry.file_mode() == FileMode.Nerd &&
+            on entry.file_mode() == self.file_mode() &&
                 entry.path.count > 0 => named = yes
         }
-        on !named => return "Nerd LSP: no named Nerd buffers open"
+        on !named => return scratch.pr($"{provider} LSP: no named {provider} buffers open")
         age := lsp_elapsed(scratch, self.started, current)
-        on !self.ready => return scratch.pr($"Nerd LSP: starting ({age} elapsed); diagnostics pending")
+        on !self.ready => return scratch.pr($"{provider} LSP: starting ({age} elapsed); diagnostics pending")
         on !self.current(workspace) => {
-            on self.barrier != 0 => return scratch.pr($"Nerd LSP: analysing ({age} elapsed); diagnostics pending")
-            return "Nerd LSP: waiting to analyse; diagnostics pending"
+            on self.barrier != 0 => return scratch.pr($"{provider} LSP: analysing ({age} elapsed); diagnostics pending")
+            return scratch.pr($"{provider} LSP: waiting to analyse; diagnostics pending")
         }
         output : [..]u8
         defer output.free()
@@ -1893,4 +1942,67 @@ test "diagnostic navigation sorts unordered files and positions and wraps both w
             assert no
         }
     }
+}
+
+test "Python Ruff pull batches retain current snapshots and reject late replies" {
+    scratch : arena
+    defer scratch.done()
+    workspace : Workspace
+    workspace.lock_fd = -1
+    defer workspace.release()
+    for path in ["/one.py", "/two.py"] {
+        workspace.add_empty()
+        own(^workspace.active_document().path, path^)
+    }
+    client : NerdLsp
+    client.python = yes
+    client.ready = yes
+    client.serial = 1
+    defer client.release()
+    on client.sync(^scratch, ^workspace) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    first := client.barrier
+    assert first > 1 && !client.current(^workspace)
+    lsp_test_frame(^client,
+                   ^scratch,
+                   scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{first},\"result\":\{\"kind\":\"full\",\"items\":[\{\"range\":\{\"start\":\{\"line\":0,\"character\":0\}\},\"code\":\"F821\",\"message\":\"Undefined name\",\"severity\":1\}]\}\}"))
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
+    assert client.barrier > first && !client.current(^workspace)
+    lsp_test_frame(^client,
+                   ^scratch,
+                   scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{client.barrier},\"result\":\{\"kind\":\"full\",\"items\":[]\}\}"))
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
+    assert client.current(^workspace) && client.groups.count == 2
+    assert bytes_text(client.groups[0].items[0].message) == "[F821] Undefined "
+        +"name"
+
+    on workspace.documents[0].text.edit({ start: 0 end: 0 }, "x") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert !client.current(^workspace)
+    on client.sync(^scratch, ^workspace) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    pending := client.barrier
+    lsp_test_frame(^client,
+                   ^scratch,
+                   scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{first},\"result\":\{\"kind\":\"full\",\"items\":[]\}\}"))
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
+    assert client.barrier == pending && !client.current(^workspace)
 }

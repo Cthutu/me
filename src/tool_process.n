@@ -1,0 +1,234 @@
+use native
+use std.text
+use windows_process
+
+on "linux" {
+
+    use os.linux
+
+}
+
+on "windows" {
+
+    use os.windows
+
+}
+
+-- Bounded asynchronous capture; commands receive EOF rather than editor input.
+pub ToolProcess :: plex {
+    running bool
+    code    i32
+    output  [..]u8
+    pid     i32
+    socket  i32
+    child   Child
+}
+
+impl ToolProcess {
+
+    pub cancel :: fn (self: ^Self) {
+        on "linux" {
+            on self.pid > 0 => {
+                _            := syscall(SYS_KILL, (-self.pid).as(u64), 9, 0, 0, 0, 0)
+                _            := syscall(SYS_KILL, self.pid.as(u64), 9, 0, 0, 0, 0)
+                status : i32 = 0
+                waited       := sys_waitpid(self.pid, ^status, 0)
+
+                for waited < 0 && last_error() == EINTR {
+                    waited = sys_waitpid(self.pid, ^status, 0)
+                }
+            }
+            on self.socket > 0 => {
+                _ := sys_close(self.socket)
+            }
+        }
+        on "windows" {
+            self.child.close()
+        }
+        self.pid = 0
+        self.socket = 0
+        on self.running => self.code = 130
+        self.running = no
+    }
+
+    pub release :: fn (self: ^Self) {
+        self.cancel()
+        self.output.free()
+    }
+
+    pub start :: fn (self      : ^Self,
+                     scratch   : ^arena,
+                     arguments : []string) -> void\string {
+        on self.running => return "A command is already running; Ctrl+G in "
+            +"Output stops it"!
+        self.cancel()
+        self.output.clear()
+        self.code = 0
+        on arguments.count == 0 => return "No command configured for this mode"!
+        executable := installed_tool(scratch, arguments[0])?
+        on "linux" {
+            sockets : [2]i32
+            on syscall(SYS_SOCKETPAIR, 1, 0x80001, 0, sockets.data.as(usize).as(u64), 0, 0).as(i64) < 0 => return "Cannot create command output pipe"!
+            quiet := sys_open("/dev/null".c_string(), O_RDONLY | O_CLOEXEC, 0)
+            on quiet < 0 => {
+                _ := sys_close(sockets[0])
+                _ := sys_close(sockets[1])
+
+                return "Cannot isolate command input"!
+            }
+            environment           := read_file(scratch, "/proc/self/environ")?
+            env         : [..]^i8
+
+            defer env.free()
+            offset : usize = 0
+            for offset < environment.count {
+                env.push(environment.data.as(^i8) + offset)
+                for offset < environment.count &&
+                    environment[offset] != 0 {
+                    offset += 1
+                }
+                offset += 1
+            }
+            env.push(nil)
+            args : [..]^i8
+            defer args.free()
+            args.push(executable.c_string())
+            for argument in arguments[1..] {
+                args.push(argument.c_string())
+            }
+            args.push(nil)
+            parent := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
+            pid    := sys_fork()
+
+            on pid == 0 => {
+                _ := sys_close(sockets[0])
+                _ := syscall(SYS_SETPGID, 0, 0, 0, 0, 0, 0)
+                _ := syscall(SYS_PRCTL, 1, 9, 0, 0, 0, 0)
+
+                on syscall(SYS_GETPPID, 0, 0, 0, 0, 0, 0) != parent => {
+                    sys_exit(127)
+                    return "Command parent exited"!
+                }
+                empty : u64 = 0
+                _           := syscall(SYS_RT_SIGPROCMASK, 2, (^empty).as(usize).as(u64), 0, 8, 0, 0)
+
+                on sys_dup2(quiet, 0) < 0 ||
+                    sys_dup2(sockets[1], 1) < 0 ||
+                    sys_dup2(sockets[1], 2) < 0 => {
+                    sys_exit(127)
+                    return "Cannot redirect command output"!
+                }
+                _ := sys_close(quiet)
+                _ := sys_close(sockets[1])
+                _ := sys_execve(args[0], args.data, env.data)
+
+                sys_exit(127)
+                return "Command exited"!
+            }
+            _ := sys_close(quiet)
+            _ := sys_close(sockets[1])
+
+            on pid < 0 => {
+                _ := sys_close(sockets[0])
+                return "Cannot start command"!
+            }
+            self.pid = pid
+            self.socket = sockets[0]
+            self.running = yes
+            on sys_fcntl(self.socket, 4, 0x800) < 0 => {
+                self.cancel()
+                return "Cannot make command output non-blocking"!
+            }
+        }
+        on "windows" {
+            self.child.start(scratch, executable, arguments[1..])?
+            self.child.finish_input()
+            self.running = yes
+        }
+    }
+
+    pub poll :: fn (self: ^Self) {
+        on !self.running => return
+        buffer   : [8192]u8
+        _drained            := no
+
+        for _batch in [0 .. 16] {
+            count : usize = 0
+            on "linux" {
+                received := sys_read(self.socket,
+                                     buffer.data.as(^void),
+                                     buffer.count)
+                on received > 0 => count = received.as(usize)
+            }
+            on "windows" {
+                on self.child.read(buffer[..]) {
+                    received => count = received
+
+                    _error! => {
+                    }
+                }
+            }
+            on count == 0 => {
+                _drained = yes
+                break
+            }
+            on self.output.count + count > 4194304 => {
+                self.cancel()
+                self.code = 125
+                own(^self.output, "Output exceeded 4 MiB; command stopped")
+                return
+            }
+            start := self.output.count
+            self.output.resize_undefined_to(start + count)
+            self.output[start..] = buffer[..count]
+        }
+        on "linux" {
+            status : i32 = 0
+            on self.pid > 0 &&
+                sys_waitpid(self.pid, ^status, 1) == self.pid => {
+                self.code = on (status & 127) == 0 {
+                    yes   => (status >> 8) & 255
+                    else  => 128 + (status & 127)
+                }
+                _ := syscall(SYS_KILL, (-self.pid).as(u64), 9, 0, 0, 0, 0)
+                self.pid = 0
+            }
+            -- Drain bytes remaining after exit before marking the job complete.
+            on self.pid == 0 => {
+                available := sys_read(self.socket,
+                                      buffer.data.as(^void),
+                                      buffer.count)
+                on available > 0 {
+                    yes => {
+                        start := self.output.count
+                        on start + available.as(usize) <= 4194304 => {
+                            self.output.resize_undefined_to(start + available.as(usize))
+                            self.output[start..] = buffer[..available.as(usize)]
+                        }
+                    }
+
+                    else => {
+                        _ := sys_close(self.socket)
+                        self.socket = 0
+                        self.running = no
+                    }
+                }
+            }
+        }
+        on "windows" {
+            on self.child.poll() {
+                result => on result => [code] {
+                    on !_drained => return self.code = code.as(i32)
+                    self.running = no
+                    self.child.close()
+                }
+
+                _error! => {
+                    self.cancel()
+                    self.code = 127
+                }
+            }
+        }
+    }
+
+}

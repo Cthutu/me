@@ -1837,3 +1837,57 @@ checks full notes/help, F8/dn/dp cycling, movement dismissal and cursor history.
 Type check, reviewed formatting, Python syntax and diff checks passed. No full
 suite repeated; cadence round five. No Nerd changes. Commit/push and installation
 evidence are recorded on the agreed panel.
+
+
+## T48 — Python mode, Run/Build and full Linux validation — 2 December 2026
+
+Python has an optional incremental lexer/cache alongside Nerd, Markdown and C,
+colon-suite indentation, Ruff configuration-aware format-on-save and a separate
+Ruff LSP session. Pull diagnostics are collected as a revision-checked batch
+across open Python documents. Existing navigation, popups, gutters and panels
+use the current mode's provider. F-string contents currently share string colour;
+Python definition/rename/type checking is not enabled.
+
+Mode Run/Build hooks map F5/F7 and :run/:build to Nerd run/build or Python
+uv run/ruff check. A bounded asynchronous process worker captures stdout/stderr
+in the sliding Output overlay, preserves the environment, isolates terminal
+input and stops its process group on cancellation/quit. Escape hides without
+stopping; :output reopens and Ctrl+G stops. Missing tools and unsaved buffers
+produce actionable errors. Windows process/formatter paths were adapted but
+not executed on this Linux machine.
+
+All 261 native tests and all 92 Linux terminal scenarios passed with the installed
+compiler. The first two PTYs passed before the legacy Ctrl+G fix; all 90 remaining
+scenarios passed after it. The command-completion scenario also passed on release
+after its prefix was updated for the new build command. Type checking, release
+build, reviewed source formatting, Python syntax and diff checks passed. Native additions cover modes/hooks, lexer
+state, optional cache lifecycle/convergence, function keys and Ruff diagnostic
+batch/stale-response handling. PTY coverage includes actual Ruff and uv.
+
+A confirmed Nerd formatter bug removed quotes from string-valued branches
+inside interpolations when the fallback formatter was used. For example,
+`yes => "Build" else => "Run"` became unquoted identifiers. A per-interpolation
+brace-depth stack preserves quoted expression values and nested interpolation
+state. Regression and format documentation are in compiler commit `ee20010f`.
+All 36 format fixture groups pass with the fixed debug compiler; fixed release
+regression and ME format idempotence checks pass. The once-daily complete Nerd
+gate passed 81 checks, zero failures and two platform skips. Its initial debug
+build preceded the fix; the release build included it, with focused fixed-debug
+format validation afterwards. Evidence retained at:
+`/home/matt/nerd/_test-results/20261202T091035Z-ab411815/summary.json`.
+
+The pre-existing Nexus formatting change passes type checking and all five
+release Nexus gates, including LLVM/C and network contracts. It is committed
+separately as `82f8fc8e`; evidence:
+`/home/matt/nerd/_test-results/20261202T092033Z-7c417a7f/summary.json`.
+Both commits are published on Nerd agent/main. Required direct ~/nerd installs
+passed, with the final checkout on main at 82f8fc8e. The merged fix worktree and
+branch, old diagnostic-binder branch and merged ME windows-support remote branch
+were removed after retention checks. User scratch files in ME remain untouched.
+
+
+Full ME logs: `_tmp/t48-native-final.log`, `_tmp/t48-terminal.log` (initial
+pass/failure), `_tmp/t48-terminal-remaining.log` (all 90 remaining passed),
+`_tmp/t48-completion-final.log`, `_tmp/t48-check-final.log` and
+`_tmp/t48-release-final.log`. Broad validation resets the iteration count to zero.
+Commit/push and required installation evidence are recorded on the agreed panel.
