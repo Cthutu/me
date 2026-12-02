@@ -283,3 +283,11 @@ native compile caught a missing test import, corrected before the passing run.
 Final viewport-prefix guards pass three focused regression tests; release
 rebuild passes. Linux execution is not available on this PC. No Nerd full gate repeated.
 Installation remains pending while the installed editor is open.
+
+## Windows mouse reporting — 2 December 2026
+
+Nerd std.term now disables Quick Edit and VT input translation while reading
+native console records. The previous release failed mouse-mode negotiation
+under ConPTY. `tests/windows_wheel.py` checks the real handshake, scrolling both
+ways and typing at the unchanged caret; rebuilt release passes. Included in
+`just test-terminal` on Windows. Full Nerd daily gate was not repeated.
