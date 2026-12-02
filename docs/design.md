@@ -2340,3 +2340,21 @@ selected buffer without dismissing the picker.
 F8 aliases Space d n, using the same next-diagnostic action and cursor history.
 Like F12, modifier combinations and releases do not invoke it, and counts are
 refused. Existing popup input handling continues to take precedence.
+
+
+## Diagnostic navigation popup experiment — T47
+
+F8 and Space d n/p show the selected diagnostic in a temporary overlay beside
+its source line: below in the upper screen half and above in the lower half.
+Retain the full provider rendering, colours, excerpts, related information and
+local filenames, using the same single-diagnostic presentation as the panel.
+Any keypress dismisses the popup and continues normal input processing; another
+diagnostic navigation immediately opens its new popup. Releases and suppressed
+paired character events must not dismiss a newly opened popup.
+
+Delivery defaults for this experiment: fit the overlay to the focused pane, up
+to 100 columns, with a distinct Diagnostic title bar. Wrap by display width;
+keep the source line and pane status visible, without changing pane geometry.
+Use the other side when the preferred side has no space. Bound oversized details
+to available rows with a Space d d hint for the full scrolling panel. Hide
+outdated popups after edits, view changes or loss of current diagnostics.

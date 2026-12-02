@@ -12,7 +12,7 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **4** (T43–T46).
+- Completed rounds since the latest broad Linux validation: **5** (T43–T47).
 - Latest full native run: 2026-12-01 Linux office integration, **254 tests passed**.
 - Latest full Linux terminal coverage: 2026-12-01 office integration, **88
   scenarios passed** across the initial run and the resumed checks after the
@@ -206,3 +206,11 @@ installation evidence are recorded on the agreed panel.
 
 One focused native function-key test and the release diagnostic_navigation PTY
 passed on 2 December 2026. No full suite repeated; cadence round four.
+
+
+## T47 — Diagnostic navigation popup
+
+Ten focused native diagnostic tests and release diagnostic_navigation/lsp_issues
+PTYs passed on 2 December 2026. Covers placement, colours, notes/help, input and
+stale dismissal, tiny terminals, source fidelity and existing panel behaviour.
+No full suite repeated; cadence round five.

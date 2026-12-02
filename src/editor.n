@@ -118,60 +118,63 @@ impl PendingSave {
 }
 
 pub Editor :: plex {
-    renaming            RenameSession
-    find                LabelledFind
-    jumps               JumpHistory
-    definition_origin   JumpLocation
-    definition_pending  bool
-    definition_view     usize
-    definition_identity u64
-    definition_revision u64
-    definition_caret    usize
-    definition_anchor   usize
-    formatting          PendingSave
-    save_all_next       usize
-    language            NerdLsp
-    workspace           Workspace
-    completion          PromptCompletion
-    overwrite           SaveConfirmation
-    confirmation        ReplaceConfirmation
-    diagnostics         KeyDiagnostics
-    recording           RepeatRecording
-    picker              FuzzyPicker
-    files               FileDiscovery
-    leader              bool
-    leader_shown        bool
-    leader_started      Instant
-    leader_revealed     Instant
-    leader_prefix       string
-    lsp_issues          bool
-    lsp_issues_revealed Instant
-    lsp_issues_scroll   usize
-    lsp_issues_maximum  usize
-    lsp_issues_page     usize
-    picking_files       bool
-    splitting_file      bool
-    split_origin        usize
-    suppress_character  bool
-    search_decoded      [..]u8
-    system_clipboard    bool
-    clipboard_sequence  u32
-    clipboard           Clipboard
-    prompt              [..]u8
-    prompt_kind         u32
-    prompt_selected     bool
-    prompt_caret        usize
-    search_saved        View
-    last_search         [..]u8
-    highlights          bool
-    active_match        ?usize
-    message             [..]u8
-    message_scroll      usize
-    dirty               bool
-    changed_at          Instant
-    checkpoint_at       Instant
-    quit                bool
-    save_all_pending    bool
+    renaming                  RenameSession
+    find                      LabelledFind
+    jumps                     JumpHistory
+    definition_origin         JumpLocation
+    definition_pending        bool
+    definition_view           usize
+    definition_identity       u64
+    definition_revision       u64
+    definition_caret          usize
+    definition_anchor         usize
+    formatting                PendingSave
+    save_all_next             usize
+    language                  NerdLsp
+    workspace                 Workspace
+    completion                PromptCompletion
+    overwrite                 SaveConfirmation
+    confirmation              ReplaceConfirmation
+    diagnostics               KeyDiagnostics
+    recording                 RepeatRecording
+    picker                    FuzzyPicker
+    files                     FileDiscovery
+    leader                    bool
+    leader_shown              bool
+    leader_started            Instant
+    leader_revealed           Instant
+    leader_prefix             string
+    diagnostic_popup          [..]u8
+    diagnostic_popup_view     usize
+    diagnostic_popup_revision u64
+    lsp_issues                bool
+    lsp_issues_revealed       Instant
+    lsp_issues_scroll         usize
+    lsp_issues_maximum        usize
+    lsp_issues_page           usize
+    picking_files             bool
+    splitting_file            bool
+    split_origin              usize
+    suppress_character        bool
+    search_decoded            [..]u8
+    system_clipboard          bool
+    clipboard_sequence        u32
+    clipboard                 Clipboard
+    prompt                    [..]u8
+    prompt_kind               u32
+    prompt_selected           bool
+    prompt_caret              usize
+    search_saved              View
+    last_search               [..]u8
+    highlights                bool
+    active_match              ?usize
+    message                   [..]u8
+    message_scroll            usize
+    dirty                     bool
+    changed_at                Instant
+    checkpoint_at             Instant
+    quit                      bool
+    save_all_pending          bool
 }
 
 impl Editor {
@@ -195,6 +198,7 @@ impl Editor {
         self.prompt.free()
         self.last_search.free()
         self.message.free()
+        self.diagnostic_popup.free()
     }
     pub notify_others :: fn (self: ^Self, document_id: usize, invoking_view: usize, change: TextChange) {
         doc := ^self.workspace.documents[document_id].text
@@ -2444,6 +2448,7 @@ impl Editor {
         on doc.applied != old_applied => self.dirty = yes
     }
     next_diagnostic :: fn (self: ^Self, scratch: ^arena, backwards: bool) -> void\string {
+        self.diagnostic_popup.clear()
         self.cancel_definition()
         on self.language.failed => return "Nerd LSP failed; :lsp-restart "
             +"retries"!
@@ -2465,9 +2470,20 @@ impl Editor {
         defer actual.release()
         on !origin.same(^actual) => self.jumps.record(^origin, ^actual)
         self.tell(destination.message)
+        own(^self.diagnostic_popup, destination.report(scratch))
+        self.diagnostic_popup_view = self.workspace.surface.view_id
+        self.diagnostic_popup_revision = self.workspace.active_document().text.storage.revision()
+    }
+
+    pub diagnostic_popup_current :: fn (self: ^Self) -> bool {
+        return self.diagnostic_popup.count > 0 &&
+        self.workspace.surface.view_id == self.diagnostic_popup_view &&
+        self.workspace.active_document().text.storage.revision() == self.diagnostic_popup_revision &&
+        !self.language.failed && self.language.current(^self.workspace)
     }
 
     pub open_lsp_issues :: fn (self: ^Self) {
+        self.diagnostic_popup.clear()
         self.cancel_leader()
         self.cancel_definition()
         self.lsp_issues = yes
@@ -2595,6 +2611,7 @@ impl Editor {
         return "Expected d to delete lines; Escape cancels"!
     }
     pub key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
+        on key.action != TermKeyAction.Release => self.diagnostic_popup.clear()
         on self.lsp_issues => {
             self.lsp_issues_key(key)
             return
@@ -2864,6 +2881,7 @@ impl Editor {
             self.suppress_character = no
             return
         }
+        self.diagnostic_popup.clear()
         on self.lsp_issues => {
             on rune == 27 => self.lsp_issues = no
             return

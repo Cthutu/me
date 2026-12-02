@@ -149,7 +149,12 @@ wrap, and the panel updates as diagnostics arrive. Opening is manual.
 Diagnostic location labels use decoded local filenames. `Space d n` (also F8) / `Space d p`
 jump through current diagnostics in filename/position order, wrapping at the
 ends. These jumps join Alt+Left/Right cursor history; stale diagnostics wait for
-fresh analysis. `Space d` opens the Diagnostics submenu.
+fresh analysis. Each jump also shows a temporary coloured popup with the full
+diagnostic, including excerpts and related notes. It opens below lines in the
+upper half of the screen and above lines in the lower half, within the focused
+pane. Any keypress dismisses it and still performs its normal action; cycling
+opens the next diagnostic. If the details exceed the available space, use
+Space d d for the full scrolling panel. `Space d` opens the Diagnostics submenu.
 Startup and analysis stay pending while the server works; the panel shows elapsed
 time instead of failing after ten seconds. Definition and rename requests retain
 a ten-second response timeout; delayed replies cannot overwrite an expired result.

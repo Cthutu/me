@@ -2711,7 +2711,7 @@ while True:
                 diagnostics = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 6}}, "severity": 1, "message": f"Issue {index:02d} BROKEN"} for index in range(30)]
             if mode == "navigation":
                 points = [(1, 0)] if uri.endswith("z.n") else [(2, 0), (0, 2)]
-                diagnostics = [{"range": {"start": {"line": row, "character": col}, "end": {"line": row, "character": col}}, "severity": 1, "message": "Navigation issue", "data": {"nerdRendered": f"\x1b[31m{uri}:{row + 1}:{col + 1}\x1b[0m\nNavigation issue"}} for row, col in points]
+                diagnostics = [{"range": {"start": {"line": row, "character": col}, "end": {"line": row, "character": col}}, "severity": 1, "message": "Navigation issue", "data": {"nerdRendered": f"\x1b[31m{uri}:{row + 1}:{col + 1}\x1b[0m\nNavigation issue\nNote: detail for {row + 1}\nHelp: try a correction"}} for row, col in points]
             send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
         send({"jsonrpc": "2.0", "id": message["id"], "result": []})
     elif method == "textDocument/definition":
@@ -2805,8 +2805,15 @@ def diagnostic_navigation(binary, folder):
         session.send(b"\x1b", 0.2)
         session.send(" dn")
         await_screen(session, b"1:3")
+        assert b"any key dismisses" in screen(session), screen(session)
+        assert b"Note: detail for 1" in screen(session), screen(session)
+        assert b"Help: try a correction" in screen(session), screen(session)
+        session.send(b"\x1b[C")
+        assert b"any key dismisses" not in screen(session), screen(session)
+        await_screen(session, b"1:4")
         session.send(b"\x1b[19~")  # F8 aliases next diagnostic
         await_screen(session, b"3:1")
+        assert b"Note: detail for 3" in screen(session), screen(session)
         session.send(" dn")
         await_screen(session, b"2:1")
         assert b"z.n" in screen(session), screen(session)
@@ -2816,8 +2823,10 @@ def diagnostic_navigation(binary, folder):
         session.send(" dp")
         await_screen(session, b"2:1")
         assert b"z.n" in screen(session), screen(session)
+        assert b"Note: detail for 2" in screen(session), screen(session)
         session.send(b"\x1b[1;3D")
         await_screen(session, b"1:3")
+        assert b"any key dismisses" not in screen(session), screen(session)
         session.quit()
     assert primary.read_bytes() == original
     assert helper.read_bytes() == b"helper\nsecond\n"

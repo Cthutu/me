@@ -1068,3 +1068,22 @@ and exercise F8 alongside dn/dp in the diagnostic-navigation terminal scenario.
 Focused native test and release Linux PTY passed; type checking, reviewed
 formatting, Python syntax and diff checks passed. No Nerd changes or full-suite
 repeat. Commit/push and installation evidence are recorded on the agreed panel.
+
+
+### T47 — Diagnostic navigation popup experiment — done
+
+F8 and Space d n/p display the selected full diagnostic beside the source line,
+below in the upper screen half and above in the lower half. Reuse panel
+formatting for colours, related notes, excerpts and local filenames. Any keypress
+dismisses and performs its normal action; releases/paired text preserve a newly
+opened popup. Keep pane geometry and source unchanged, hide stale details, wrap
+within the focused pane and show a full-panel hint when space is insufficient.
+
+Ten focused native diagnostic tests and two release Linux PTYs passed
+(diagnostic_navigation and lsp_issues). New coverage checks both placement
+directions, ANSI colours, composite-glyph masking, tiny terminals, input
+continuation, releases, paired text and stale dismissal. Extended navigation PTY
+checks full notes/help, F8/dn/dp cycling, movement dismissal and cursor history.
+Type check, reviewed formatting, Python syntax and diff checks passed. No full
+suite repeated; cadence round five. No Nerd changes. Commit/push and installation
+evidence are recorded on the agreed panel.

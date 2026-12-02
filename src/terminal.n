@@ -687,6 +687,94 @@ impl Terminal {
             +"Esc/N Cancel · ↑↓/PgUp/PgDn scroll", GUTTER_INK, MENU_PAPER, inner)
     }
 
+    paint_diagnostic_popup :: fn (self: ^Self) {
+        bounds := self.rename_bounds
+        on bounds.width == 0 || bounds.height == 0 => return
+        width       := on bounds.width > 100 { yes => 100.as(usize) else => bounds.width }
+        left        := bounds.x
+        padding     := on width >= 8 { yes => 2.as(usize) else => 0 }
+        inner       := width - padding * 2
+        below       := self.rename_y < self.height / 2
+        above_space := self.rename_y - bounds.y
+        below_space := bounds.y + bounds.height - self.rename_y - 1
+        available   := on below { yes => below_space else => above_space }
+
+        on available == 0 => {
+            below     = !below
+            available = on below { yes => below_space else => above_space }
+        }
+        on available == 0 => return
+        styled := ansi_text(bytes_text(self.editor.diagnostic_popup),
+                            INK,
+                            MENU_PAPER)
+        defer styled.release()
+        text := bytes_text(styled.bytes)
+        end  := text.count
+
+        for end > 0 &&
+            (text[end - 1] == '\n' ||
+                text[end - 1] == '\r') {
+            end -= 1
+        }
+        rows := message_rows(text[..end], inner)
+        defer rows.free()
+        title_rows := on available > 1 { yes => 1.as(usize) else => 0 }
+        height     := rows.count + title_rows
+
+        on height > available => height = available
+        clipped := rows.count + title_rows > height && height > 2
+        page    := height - title_rows - (on clipped { yes => 1.as(usize) else => 0 })
+        top     := on below { yes => self.rename_y + 1 else => self.rename_y - height }
+        -- Remove composite glyphs covered by this opaque overlay.
+        kept : usize = 0
+        for glyph in self.glyphs {
+            end_x := glyph.x + display_column(glyph.text, 0, glyph.text.count)
+            on glyph.y < top ||
+                glyph.y >= top + height ||
+                end_x <= left ||
+                glyph.x >= left + width => {
+                self.glyphs[kept] = glyph^
+                kept += 1
+            }
+        }
+        self.glyphs.resize_undefined_to(kept)
+        for y in [top .. top + height] {
+            for x in [left .. left + width] {
+                paper := on y == top && title_rows > 0 {
+                    yes   => MENU_CAP
+                    else  => MENU_PAPER
+                }
+                self.set(x, y, ' '.as(u32), INK, paper)
+            }
+        }
+        on title_rows > 0 => self.text(left + padding, top, "Diagnostic · any "
+            +"key dismisses", MENU_KEY, MENU_CAP, inner)
+        for row in [0.as(usize) .. page] {
+            part           := rows[row]
+            base           := part.data.as(usize) - styled.bytes.data.as(usize)
+            offset : usize = 0
+            column : usize = 0
+
+            for offset < part.count && column < inner {
+                next  := next_character(part, offset)
+                cells := character_width(part, offset, column)
+
+                on cells == 0 => cells = 1
+                on column + cells > inner => break
+                self.character(left + padding + column,
+                               top + title_rows + row,
+                               part[offset..next],
+                               cells,
+                               styled.inks[base + offset],
+                               styled.papers[base + offset])
+                column += cells
+                offset = next
+            }
+        }
+        on clipped => self.text(left + padding, top + height - 1, "… Space d "
+            +"d for full diagnostic", MUTED, MENU_PAPER, inner)
+    }
+
     paint_lsp_issues :: fn (self: ^Self, current: Instant) {
         on self.width == 0 || self.height == 0 => return
         full := self.height / 2
@@ -930,7 +1018,7 @@ impl Terminal {
             view.reveal = no
         }
         on active &&
-            editor.prompt_kind == 'R'.as(u32) => {
+            (editor.prompt_kind == 'R'.as(u32) || editor.diagnostic_popup.count > 0) => {
             self.rename_bounds = PaneRect { x: rect.x y: rect.y width height: on height > 1 { yes => height - 1 else => height } }
             column         := display_column(doc.text(), doc.line_start(caret_line), view.selection.active)
             visible_column := on column >= view.horizontal { yes => column - view.horizontal else => 0 }
@@ -944,7 +1032,10 @@ impl Terminal {
                 yes   => caret_line - view.top
                 else  => 0
             }
-            on row >= view.rows => row = view.rows - 1
+            on row >= view.rows => row = on view.rows > 0 {
+                yes   => view.rows - 1
+                else  => 0
+            }
             self.rename_y = rect.y + row
         }
         query := on editor.prompt_kind != 0 && editor.prompt_kind != ':'.as(u32) && editor.prompt_kind != 'R'.as(u32) {
@@ -1279,6 +1370,8 @@ impl Terminal {
             cell^ = Cell { rune: ' '.as(u32) ink: INK paper: PAPER ... }
         }
         editor := ^self.editor
+        on editor.diagnostic_popup.count > 0 &&
+            !editor.diagnostic_popup_current() => editor.diagnostic_popup.clear()
         caret_paper := on editor.workspace.active_view().interaction.state == Interaction.Insert {
             yes   => INSERT_CARET
             else  => NORMAL_CARET
@@ -1478,6 +1571,7 @@ impl Terminal {
                 }
             }
         }
+        on editor.diagnostic_popup_current() => self.paint_diagnostic_popup()
         on editor.picker.active => {
             preview : ?^Document = nil
             on !editor.picking_files => {
@@ -2348,4 +2442,83 @@ test "diagnostic panel renders ANSI colours and inline summaries without changin
     terminal.editor.language.valid = no
     terminal.paint(40, 16)
     assert terminal.cells[2].rune != 0x25b2 && terminal.cells[8].rune != 'S'.as(u32)
+}
+
+test "diagnostic popup fits above and below the caret and dismisses without swallowing input" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    on entry.text.load("top\n👩‍💻 covered\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.editor.language.ready = yes
+    terminal.editor.language.valid = yes
+    terminal.paint(80, 24)
+    original_rows := terminal.editor.workspace.active_view().interaction.rows
+    revision      := entry.text.storage.revision()
+
+    popup :=
+        """
+        \x1b[31mRED\x1b[0m
+        note: full detail
+        help: explanation
+        """
+    own(^terminal.editor.diagnostic_popup, popup)
+    terminal.editor.diagnostic_popup_view = terminal.editor.workspace.surface.view_id
+    terminal.editor.diagnostic_popup_revision = revision
+    terminal.paint(80, 24)
+    assert terminal.rename_y == 0
+    assert terminal.cells[80 + 2].rune == 'D'.as(u32)
+    assert terminal.cells[80].paper == MENU_CAP
+    assert terminal.cells[2 * 80 + 2].rune == 'R'.as(u32)
+    assert terminal.cells[2 * 80 + 2].ink == 0xaa0000
+    assert terminal.cells[4 * 80 + 2].rune == 'h'.as(u32)
+    assert terminal.glyphs.count == 0
+    assert terminal.editor.workspace.active_view().interaction.rows == original_rows
+    view     := ^terminal.editor.workspace.active_view().interaction
+    position := entry.text.line_start(18)
+
+    view.selection = { anchor: position active: position }
+    view.reveal = yes
+    terminal.paint(80, 24)
+    assert terminal.rename_y >= 12
+    top := terminal.rename_y - 4
+    assert terminal.cells[top * 80 + 2].rune == 'D'.as(u32)
+    assert terminal.cells[(top + 3) * 80 + 2].rune == 'h'.as(u32)
+    terminal.editor.key(^terminal.scratch,
+                        { scan_code: TermScanCode.F8 action: TermKeyAction.Release ... })
+    assert terminal.editor.diagnostic_popup.count > 0
+    terminal.editor.suppress_character = yes
+    terminal.editor.character(^terminal.scratch, 0)
+    assert terminal.editor.diagnostic_popup.count > 0
+    terminal.editor.key(^terminal.scratch,
+                        { scan_code: TermScanCode.ArrowRight ... })
+    assert terminal.editor.diagnostic_popup.count == 0
+    assert view.selection.active > position
+    own(^terminal.editor.diagnostic_popup, popup)
+    terminal.editor.character(^terminal.scratch, 'i'.as(u32))
+    assert terminal.editor.diagnostic_popup.count == 0 && view.state == Interaction.Insert
+    assert entry.text.storage.revision() == revision
+    view.state = Interaction.Normal
+    view.selection = { anchor: 0 active: 0 }
+    view.top = 0
+    for size in [1.as(usize), 2, 4, 8, 24] {
+        own(^terminal.editor.diagnostic_popup, popup)
+        terminal.paint(size^, size^)
+        assert terminal.cells.count == size^ * size^
+        for glyph in terminal.glyphs {
+            assert glyph.x < size^ && glyph.y < size^
+        }
+    }
+    terminal.editor.language.valid = no
+    terminal.paint(80, 24)
+    assert terminal.editor.diagnostic_popup.count == 0
+    assert entry.text.storage.revision() == revision
 }
