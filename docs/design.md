@@ -2333,3 +2333,10 @@ a second buffer. Keep pane geometry and independent surviving views.
 This supersedes ordinary Ctrl+W pane closing in §§30/34 and T5b/T34. Space w c
 continues closing panes while retaining buffers; picker Ctrl+W still closes its
 selected buffer without dismissing the picker.
+
+
+## F8 diagnostic navigation — T46
+
+F8 aliases Space d n, using the same next-diagnostic action and cursor history.
+Like F12, modifier combinations and releases do not invoke it, and counts are
+refused. Existing popup input handling continues to take precedence.

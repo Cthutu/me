@@ -1808,3 +1808,13 @@ survivors, enhanced press/release/text, dirty refusal, picker and pane behaviour
 Type checking, reviewed formatting, Python syntax and diff checks passed. No
 full suite was repeated; cadence round three. No Nerd changes. Commit/push and
 installation evidence are recorded on the agreed panel.
+
+
+## T46 — F8 aliases next diagnostic — done
+
+F8 invokes the same navigation as Space d n, including wrapping and cursor
+history. Extend existing function-key coverage for modifiers, releases and counts,
+and exercise F8 alongside dn/dp in the diagnostic-navigation terminal scenario.
+Focused native test and release Linux PTY passed; type checking, reviewed
+formatting, Python syntax and diff checks passed. No Nerd changes or full-suite
+repeat. Commit/push and installation evidence are recorded on the agreed panel.

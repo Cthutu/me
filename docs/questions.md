@@ -633,5 +633,5 @@ the delivery defaults and lexical limits.
 ## Diagnostic filenames and bindings (T43) — settled
 
 Use local filenames for diagnostic locations; Space d is a Diagnostics submenu,
-with d for the panel, n next and p previous. Initial navigation defaults and
+with d for the panel, n next (also F8) and p previous. Initial navigation defaults and
 presentation details are recorded in design.md under T43.

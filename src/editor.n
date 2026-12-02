@@ -1983,6 +1983,9 @@ impl Editor {
             GotoDefinition => {
                 self.goto_definition(scratch)? return
             }
+            NextDiagnostic => {
+                self.next_diagnostic(scratch, no)? return
+            }
             JumpBack => {
                 self.jump_history(scratch, backwards = yes)? return
             }

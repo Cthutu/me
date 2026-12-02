@@ -12,7 +12,7 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **3** (T43–T45).
+- Completed rounds since the latest broad Linux validation: **4** (T43–T46).
 - Latest full native run: 2026-12-01 Linux office integration, **254 tests passed**.
 - Latest full Linux terminal coverage: 2026-12-01 office integration, **88
   scenarios passed** across the initial run and the resumed checks after the
@@ -200,3 +200,9 @@ survivors, enhanced press/release/text, dirty refusal, picker and pane behaviour
 Type checking, reviewed formatting, Python syntax and diff checks passed. No
 full suite was repeated; cadence round three. No Nerd changes. Commit/push and
 installation evidence are recorded on the agreed panel.
+
+
+## T46 — F8 next diagnostic
+
+One focused native function-key test and the release diagnostic_navigation PTY
+passed on 2 December 2026. No full suite repeated; cadence round four.

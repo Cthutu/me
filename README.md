@@ -95,7 +95,7 @@ these letters remain literal text in Insert and prompts.
 | Cursor keys | Grapheme/line navigation |
 | `h` / `j` / `k` / `l` | Normal-only left / down / up / right; same movement as arrows |
 | Normal Space d d | Open the scrolling Diagnostics panel |
-| Normal Space d n / Space d p | Jump to the next / previous diagnostic |
+| Normal Space d n or F8 / Space d p | Jump to the next / previous diagnostic |
 | Normal `gd` / F12 | Go to definition through Nerd LSP; `g` waits for a suffix |
 | Alt+Left/Right | Backwards/forwards through jump cursor positions |
 | Ctrl+Left/Right or Ctrl+H/L | Word movement |
@@ -146,7 +146,7 @@ Use `Space d d` or `:diagnostics` to open the Diagnostics panel. It slides up fr
 the bottom and shows server state, failure details or current diagnostics.
 Up/Down, PageUp/PageDown and Home/End scroll; Escape closes it. Long messages
 wrap, and the panel updates as diagnostics arrive. Opening is manual.
-Diagnostic location labels use decoded local filenames. `Space d n` / `Space d p`
+Diagnostic location labels use decoded local filenames. `Space d n` (also F8) / `Space d p`
 jump through current diagnostics in filename/position order, wrapping at the
 ends. These jumps join Alt+Left/Right cursor history; stale diagnostics wait for
 fresh analysis. `Space d` opens the Diagnostics submenu.
