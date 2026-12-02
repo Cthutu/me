@@ -1127,3 +1127,11 @@ Normal zz centres the cursor line, zt places it one row below the top, and zb on
 row above the bottom. Go-to-definition places its target one-quarter down the
 viewport, clamped at the start of the file. Two focused viewport tests pass,
 covering selection preservation, boundaries, tiny views and chord cancellation.
+
+## LSP assistance — validated, installation pending, 2 December 2026
+
+Completion, signature help and Shift+K hover are implemented and validated: 259
+Windows-native tests and both Windows ConPTY suites pass; final viewport-prefix
+regressions (three tests) and release rebuild pass. See design.md for controls and request/ownership rules. Windows
+installation is waiting for the running editor to close. The viewport commit
+f2c7bd0 is pushed to main; the final installation will include both stages.

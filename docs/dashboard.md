@@ -1,9 +1,9 @@
 # Agreed-task dashboard
 
-PanelCraft space: **ME — MS1** (retained space; its previous panels were removed).
+PanelCraft space: **Nerd** (Matt requested separate Nerd and Me task panels here on 2 December 2026).
 
-- Space ID: `e2121672-6f18-4599-a95d-b9be2a1cbca6`
-- Agreed-task panel: `0f89156e-db4b-4010-87c2-ba0ebc3c765e`
+- Space ID: `e0efb8b4-1017-4492-80db-9b5e4af606c2`
+- Agreed-task panel: `7832b5b1-8a44-4800-a9c8-ee40efb85b7e`
 
 Maintain this one panel from [tasks.md](tasks.md) and verified results. Track only
 work explicitly agreed with the user. Keep optional proposals separate from

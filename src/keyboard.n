@@ -244,7 +244,8 @@ impl Keyboard {
                     +"n viewport command")
             }
         }
-        on rune == 'z'.as(u32) => {
+        on rune == 'z'.as(u32) &&
+            !self.goto_pending => {
             on self.count > 0 => {
                 self.count = 0
                 return Command.Error("Command does not accept a count")
@@ -325,6 +326,7 @@ impl Keyboard {
             rune != 'W'.as(u32) => return Command.Error("Command does not "
             +"accept a count")
         return on rune {
+            'K'.as(u32)                                                                   => Command.HoverSymbol
             '*'.as(u32)                                                                   => Command.NextWordInstance(count)
             '%'.as(u32)                                                                   => Command.MatchBrace
             'f'.as(u32)                                                                   => Command.BeginFind
@@ -959,4 +961,12 @@ test "viewport chords are Normal only and Escape cancels" {
     _ := keyboard.key({ scan_code: Escape action: Press ... })
 
     assert !keyboard.viewport_pending
+}
+
+test "viewport prefix cannot leak into go-to commands" {
+    keyboard : Keyboard
+    _                   := keyboard.character('g'.as(u32), Interaction.Normal)
+    _                   := keyboard.character('z'.as(u32), Interaction.Normal)
+
+    assert !keyboard.goto_pending && !keyboard.viewport_pending
 }

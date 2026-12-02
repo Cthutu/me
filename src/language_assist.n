@@ -1,0 +1,234 @@
+use characters
+use document
+use json
+use native
+use navigation
+use std.text
+
+pub AssistItem :: plex {
+    label  string
+    detail string
+    insert string
+    start  usize
+    end    usize
+}
+
+pub LanguageAssist :: plex {
+    kind     u32  -- c: completion, s: signature, h: hover
+    pending  bool
+    sent     bool
+    view_id  usize
+    identity u64
+    revision u64
+    caret    usize
+    selected usize
+    scroll   usize
+    items    [..]AssistItem
+    text     [..]u8
+    pool     arena
+}
+
+pub identifier_byte :: fn (byte: u8) -> bool {
+    return byte >= 128 || byte == '_' || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9')
+}
+
+position :: fn (reader: ^Json, node: usize, doc: ^Document) -> usize\string {
+    line := reader.integer(reader.field(node, "line")) \ ${
+        return "Missing completion line"!
+    }
+    column := reader.integer(reader.field(node, "character")) \ ${
+        return "Missing completion character"!
+    }
+    on line > 2147483647 ||
+        column > 2147483647 => return "Invalid completion position"!
+    return cursor_position(doc, line.as(usize), column.as(usize))?
+}
+
+pub markup_text :: fn (reader: ^Json, node: usize, output: ^[..]u8) {
+    on node >= reader.nodes.count => return
+    on reader.nodes[node].kind {
+        String => {
+            text  := reader.text(node)
+            start := output.count
+
+            output.resize_undefined_to(start + text.count)
+            output^[start..] = text.as([]u8)
+        }
+
+        Object => markup_text(reader, reader.field(node, "value"), output)
+
+        Array => {
+            child := node + 1
+            for child < reader.nodes[node].after {
+                markup_text(reader, child, output)
+                output.push('\n')
+                child = reader.nodes[child].after
+            }
+        }
+
+        else => {
+        }
+    }
+}
+
+impl LanguageAssist {
+
+    pub clear :: fn (self: ^Self) {
+        self.pending = no
+        self.sent = no
+        self.kind = 0
+        self.selected = 0
+        self.scroll = 0
+        self.items.clear()
+        self.text.clear()
+        self.pool.reset()
+    }
+
+    pub release :: fn (self: ^Self) {
+        self.items.free()
+        self.text.free()
+        self.pool.done()
+    }
+
+    pub parse :: fn (self: ^Self, reply: string, doc: ^Document) -> void\string {
+        reader : Json
+        defer reader.release()
+        reader.parse(reply)?
+        on reader.field(0, "error") < reader.nodes.count => return "Language "
+            +"request failed"!
+        result := reader.field(0, "result")
+        on result >= reader.nodes.count ||
+            reader.nodes[result].kind == JsonKind.Null => return
+        on self.kind == 'h'.as(u32) => {
+            markup_text(^reader, reader.field(result, "contents"), ^self.text)
+            return
+        }
+        on self.kind == 's'.as(u32) => {
+            signatures := reader.field(result, "signatures")
+            on signatures >= reader.nodes.count ||
+                reader.nodes[signatures].kind != JsonKind.Array => return
+            active       := reader.integer(reader.field(result, "activeSignature")) \ 0
+            index  : u64 = 0
+            child        := signatures + 1
+            chosen       := child
+
+            for child < reader.nodes[signatures].after {
+                on index == active => chosen = child
+                index += 1
+                child = reader.nodes[child].after
+            }
+            on index == 0 => return
+            parameter := reader.integer(reader.field(chosen, "activeParameter")) \ (reader.integer(reader.field(result, "activeParameter")) \ 0)
+            label     := reader.text(reader.field(chosen, "label"))
+
+            own(^self.text, self.pool.pr($"{label}\nArgument {parameter + 1}"))
+            return
+        }
+        on self.kind != 'c'.as(u32) => return
+        on reader.nodes[result].kind == JsonKind.Object => result = reader.field(result,
+                                                                                 "items")
+        on result >= reader.nodes.count ||
+            reader.nodes[result].kind != JsonKind.Array => return "Invalid "
+            +"completion list"!
+        prefix := self.caret
+        text   := doc.text()
+
+        for prefix > doc.line_start(doc.line_at(self.caret)) &&
+            identifier_byte(text[prefix - 1]) {
+            prefix -= 1
+        }
+        child := result + 1
+        for child < reader.nodes[result].after &&
+            self.items.count < 256 {
+            item_node := child
+
+            child = reader.nodes[child].after
+            label := reader.text(reader.field(item_node, "label"))
+            on label.count == 0 => again
+            -- No snippets or auxiliary edits advertised: never insert snippet syntax
+            -- or silently omit provider-required edits.
+            on reader.integer(reader.field(item_node, "insertTextFormat")) == 2 => again
+            extra := reader.field(item_node, "additionalTextEdits")
+            on extra < reader.nodes.count &&
+                reader.nodes[extra].after > extra + 1 => again
+            insert := reader.text(reader.field(item_node, "insertText"))
+            on insert.count == 0 => insert = label
+            start := prefix
+            end   := self.caret
+            edit  := reader.field(item_node, "textEdit")
+
+            on edit < reader.nodes.count => {
+                range := reader.field(edit, "range")
+                on range >= reader.nodes.count => range = reader.field(edit,
+                                                                       "replace")
+                start = position(^reader, reader.field(range, "start"), doc)?
+                end   = position(^reader, reader.field(range, "end"), doc)?
+                on start > end ||
+                    start > self.caret ||
+                    end < self.caret => return "Invalid completion replacement "
+                    +"range"!
+                insert = reader.text(reader.field(edit, "newText"))
+            }
+            filter := reader.text(reader.field(item_node, "filterText"))
+            on filter.count == 0 => filter = label
+            typed := text[prefix..self.caret]
+            on edit >= reader.nodes.count &&
+                typed.count > 0 &&
+                (filter.count < typed.count || filter[..typed.count] != typed) => again
+            self.items.push({ label: self.pool.pr(label) detail: self.pool.pr(reader.text(reader.field(item_node, "detail"))) insert: self.pool.pr(insert) start end })
+        }
+    }
+
+}
+
+test {
+
+    exercise_assistance :: fn () -> void\string {
+        doc : Document
+        defer doc.release()
+        on doc.load("obj.na") {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        ui : LanguageAssist
+        defer ui.release()
+        ui.kind = 'c'.as(u32)
+        ui.caret = 6
+        ui.parse("{\"result\":[{\"label\":\"name\",\"detail\":\"string\"},{\"label\":\"other\"},{\"label\":\"nasty\",\"insertTextFormat\":2,\"insertText\":\"${1:x}\"}]}", ^doc)?
+        assert ui.items.count == 1 && ui.items[0].insert == "name"
+        assert ui.items[0].start == 4 && ui.items[0].end == 6
+        ui.clear()
+        ui.kind = 'c'.as(u32)
+        ui.caret = 6
+        ui.parse("{\"result\":{\"items\":[{\"label\":\"name\",\"textEdit\":{\"range\":{\"start\":{\"line\":0,\"character\":4},\"end\":{\"line\":0,\"character\":6}},\"newText\":\"name\"}}]}}", ^doc)?
+        assert ui.items.count == 1 && ui.items[0].start == 4
+        ui.clear()
+        ui.kind = 'h'.as(u32)
+        ui.parse("{\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"name: string\"}}}", ^doc)?
+        assert bytes_text(ui.text) == "name: string"
+        ui.clear()
+        ui.kind = 's'.as(u32)
+        ui.parse("{\"result\":{\"signatures\":[{\"label\":\"f(a: i32, b: string)\"}],\"activeParameter\":1}}", ^doc)?
+        assert bytes_text(ui.text) == "f(a: i32, b: string)\nArgument 2"
+        ui.clear()
+        ui.kind = 'c'.as(u32)
+        ui.parse("{\"result\":null}", ^doc)?
+        assert ui.items.count == 0
+    }
+
+}
+
+test "language assistance parses completion edits hover and signatures" {
+    on exercise_assistance() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}

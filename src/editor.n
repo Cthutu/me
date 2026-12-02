@@ -14,6 +14,7 @@ use indentation
 use key_diagnostics
 use keyboard
 use labelled_find
+use language_assist
 use leader_menu
 use modes
 use motions
@@ -119,6 +120,7 @@ impl PendingSave {
 }
 
 pub Editor :: plex {
+    assist_ui                 LanguageAssist
     renaming                  RenameSession
     find                      LabelledFind
     jumps                     JumpHistory
@@ -184,6 +186,7 @@ pub Editor :: plex {
 
 impl Editor {
     pub release :: fn (self: ^Self) {
+        self.assist_ui.release()
         self.renaming.release()
         self.find.release()
         self.jumps.release()
@@ -533,6 +536,85 @@ impl Editor {
     cancel_definition :: fn (self: ^Self) {
         self.definition_pending = no
         self.language.cancel_definition()
+    }
+
+    pub cancel_assistance :: fn (self: ^Self) {
+        self.assist_ui.clear()
+        self.language.cancel_assist()
+    }
+
+    pub schedule_assistance :: fn (self: ^Self, kind: u32) {
+        self.cancel_assistance()
+        entry := self.workspace.active_document()
+        view := ^self.workspace.active_view().interaction
+        on entry.file_mode() != FileMode.Nerd || entry.path.count == 0 || self.prompt_kind != 0 || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.find.active => return
+        on (kind == 'h'.as(u32) && view.state != Interaction.Normal) || (kind != 'h'.as(u32) && view.state != Interaction.Insert) => return
+        supported := on kind {
+            'c'.as(u32) => self.language.has_completion
+            's'.as(u32) => self.language.has_signature
+            else => self.language.has_hover
+        }
+        on !supported => return
+        self.assist_ui.kind = kind
+        self.assist_ui.pending = yes
+        self.assist_ui.view_id = self.workspace.surface.view_id
+        self.assist_ui.identity = entry.language_identity
+        self.assist_ui.revision = entry.text.storage.revision()
+        self.assist_ui.caret = view.selection.active
+    }
+
+    pub assistance_current :: fn (self: ^Self) -> bool {
+        ui := ^self.assist_ui
+        on ui.kind == 0 || self.workspace.surface.view_id != ui.view_id => return no
+        entry := self.workspace.active_document()
+        view := ^self.workspace.active_view().interaction
+        return entry.language_identity == ui.identity && entry.text.storage.revision() == ui.revision && view.selection.active == ui.caret && view.selection.empty() && self.prompt_kind == 0 && !self.picker.active && !self.leader && !self.lsp_issues && !self.confirmation.active && !self.overwrite.active && !self.diagnostics.active && !self.find.active && !self.recording.active && !self.language.failed && (on ui.kind == 'h'.as(u32) {
+            yes => view.state == Interaction.Normal else => view.state == Interaction.Insert
+        })
+    }
+
+    pub poll_assistance :: fn (self: ^Self, scratch: ^arena) {
+        ui := ^self.assist_ui
+        on ui.kind == 0 => return
+        on !self.assistance_current() => {
+            self.cancel_assistance() return
+        }
+        on !ui.pending => return
+        on !ui.sent => {
+            on !self.language.current(^self.workspace) => return
+            entry := self.workspace.active_document()
+            (line, column) := cursor_coordinates(^entry.text, ui.caret)
+            on self.language.assist(scratch, ^self.workspace, bytes_text(entry.path), line, column, ui.kind) {
+                _ok => ui.sent = yes
+                error! => {
+                    self.tell(error) self.cancel_assistance()
+                }
+            }
+            return
+        }
+        on !self.language.assist_done => return
+        ui.pending = no
+        on ui.parse(bytes_text(self.language.assist_reply), ^self.workspace.active_document().text) {
+            _ok => {
+            }
+            error! => {
+                self.tell(error) self.cancel_assistance()
+            }
+        }
+        self.language.cancel_assist()
+    }
+
+    pub accept_assistance :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        ui := ^self.assist_ui
+        on !self.assistance_current() || ui.selected >= ui.items.count => {
+            self.cancel_assistance() return
+        }
+        item := ui.items[ui.selected]
+        view := ^self.workspace.active_view().interaction
+        view.selection.anchor = item.start
+        view.selection.active = item.end
+        self.execute(scratch, Command.InsertText(item.insert))?
+        self.cancel_assistance()
     }
 
     goto_definition :: fn (self: ^Self, scratch: ^arena) -> void\string {
@@ -2058,6 +2140,10 @@ impl Editor {
                 self.workspace.active_view().interaction.position_viewport(^self.workspace.active_document().text, placement)
                 return
             }
+            HoverSymbol => {
+                self.schedule_assistance('h'.as(u32))
+                return
+            }
             GotoDefinition => {
                 self.goto_definition(scratch)? return
             }
@@ -2698,6 +2784,52 @@ impl Editor {
         return "Expected d to delete lines; Escape cancels"!
     }
     pub key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
+        on key.action != TermKeyAction.Release => {
+            on key.scan_code == TermScanCode.Space && (key.modifiers & TERM_MOD_CONTROL) != 0 && self.workspace.active_view().interaction.state == Interaction.Insert => {
+                self.suppress_character = key.character != nil
+                self.schedule_assistance('c'.as(u32))
+                return
+            }
+            on self.assist_ui.kind != 0 && !self.assistance_current() => self.cancel_assistance()
+            on self.assist_ui.items.count > 0 => {
+                on key.scan_code {
+                    ArrowUp, ArrowDown => {
+                        count := self.assist_ui.items.count
+                        self.assist_ui.selected = on key.scan_code == TermScanCode.ArrowDown {
+                            yes => (self.assist_ui.selected + 1) % count else => (self.assist_ui.selected + count - 1) % count
+                        }
+                        self.suppress_character = key.character != nil
+                        return
+                    }
+                    Tab, Enter => {
+                        self.suppress_character = key.character != nil
+                        on self.accept_assistance(scratch) {
+                            _ok => {
+                            }
+                            error! => self.tell(error)
+                        }
+                        return
+                    }
+                    else => {
+                    }
+                }
+            }
+            on self.assist_ui.kind != 0 && key.scan_code == TermScanCode.Escape => {
+                self.cancel_assistance()
+                self.suppress_character = key.character != nil
+                return
+            }
+            on self.assist_ui.text.count > 0 && (key.scan_code == TermScanCode.PageDown || key.scan_code == TermScanCode.PageUp) => {
+                self.assist_ui.scroll = on key.scan_code == TermScanCode.PageDown {
+                    yes => self.assist_ui.scroll + 8 else => on self.assist_ui.scroll > 8 {
+                        yes => self.assist_ui.scroll - 8 else => 0
+                    }
+                }
+                self.suppress_character = key.character != nil
+                return
+            }
+            on self.assist_ui.kind == 'h'.as(u32) => self.cancel_assistance()
+        }
         on key.action != TermKeyAction.Release => self.diagnostic_popup.clear()
         on self.lsp_issues => {
             self.lsp_issues_key(key)
@@ -3059,7 +3191,7 @@ impl Editor {
             }
         }
         text_view := self.workspace.active_view()
-        on rune == ' '.as(u32) && !text_view.keyboard.goto_pending && self.prompt_kind == 0 && text_view.interaction.state == Interaction.Normal => {
+        on rune == ' '.as(u32) && !text_view.keyboard.goto_pending && !text_view.keyboard.viewport_pending && self.prompt_kind == 0 && text_view.interaction.state == Interaction.Normal => {
             on self.recording.active => {
                 text_view.keyboard.count = 0
                 self.tell("Space commands unavailable while recording; use ] "
@@ -3101,8 +3233,21 @@ impl Editor {
         on self.prompt_kind != 0 {
             yes => self.prompt_insert(text) else => {
                 on state == Interaction.Insert => {
+                    prior_kind := self.assist_ui.kind
                     on self.execute(scratch, Command.InsertText(text)) {
                         _success => {
+                            kind : u32 = 0
+                            for trigger in self.language.completion_triggers {
+                                on rune == trigger^.as(u32) => kind = 'c'.as(u32)
+                            }
+                            for trigger in self.language.signature_triggers {
+                                on rune == trigger^.as(u32) => kind = 's'.as(u32)
+                            }
+                            on kind == 0 && prior_kind == 'c'.as(u32) && (rune > 127 || identifier_byte(rune.as(u8))) => kind = prior_kind
+                            on kind == 0 && prior_kind == 's'.as(u32) => kind = prior_kind
+                            on kind != 0 {
+                                yes => self.schedule_assistance(kind) else => self.cancel_assistance()
+                            }
                         }
                         error! => self.tell(error)
                     }
@@ -5868,4 +6013,61 @@ test "diagnostic issues panel scrolls within bounds and consumes modal input" {
     assert !editor.lsp_issues
     editor.character(^scratch, 'i'.as(u32))
     assert editor.workspace.active_view().interaction.state == Interaction.Insert
+}
+
+test "language assistance cancels stale results and completion is undoable" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    entry := editor.workspace.active_document()
+    own(^entry.path, "/assist.n")
+    on entry.text.load("obj.na") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    view.state = Interaction.Insert
+    view.selection.collapse(6)
+    editor.language.has_completion = yes
+    editor.schedule_assistance('c'.as(u32))
+    assert editor.assistance_current() && editor.assist_ui.pending
+    view.selection.collapse(5)
+    editor.poll_assistance(^scratch)
+    assert editor.assist_ui.kind == 0
+    view.selection.collapse(6)
+    editor.schedule_assistance('c'.as(u32))
+    on editor.assist_ui.parse("{\"result\":[{\"label\":\"name\"}]}", ^entry.text) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    editor.assist_ui.pending = no
+    on editor.accept_assistance(^scratch) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert entry.text.text() == "obj.name" && editor.assist_ui.kind == 0
+    on editor.execute(^scratch, Command.Undo) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert entry.text.text() == "obj.na"
 }

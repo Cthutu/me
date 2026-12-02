@@ -269,6 +269,15 @@ impl LspDocument {
 }
 
 pub NerdLsp :: plex {
+    assist_id            u64
+    assist_done          bool
+    assist_started       Instant
+    assist_reply         [..]u8
+    completion_triggers  [..]u8
+    signature_triggers   [..]u8
+    has_completion       bool
+    has_signature        bool
+    has_hover            bool
     python               bool
     pull_index           usize
     rename_id            u64
@@ -634,6 +643,12 @@ impl NerdLsp {
         }
 
         self.cancel_definition()
+        self.cancel_assist()
+        self.completion_triggers.clear()
+        self.signature_triggers.clear()
+        self.has_completion = no
+        self.has_signature = no
+        self.has_hover = no
         self.process = 0
         self.ready = no
         self.valid = no
@@ -661,6 +676,9 @@ impl NerdLsp {
         self.rename_reply.free()
         self.rename_error.free()
         self.reader.release()
+        self.assist_reply.free()
+        self.completion_triggers.free()
+        self.signature_triggers.free()
     }
 
     pub restart :: fn (self: ^Self) {
@@ -711,6 +729,50 @@ impl NerdLsp {
         self.rename_id = self.serial
         self.rename_started = now()
         self.request(scratch, self.serial, "textDocument/rename", scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, file_uri(scratch, path))}\},\"position\":\{\"line\":{line},\"character\":{character}\},\"newName\":{json_quote(scratch, name)}\}"))?
+    }
+
+    pub cancel_assist :: fn (self: ^Self) {
+        self.assist_id = 0
+        self.assist_done = no
+        self.assist_reply.clear()
+    }
+
+    pub assist :: fn (self      : ^Self,
+                      scratch   : ^arena,
+                      workspace : ^Workspace,
+                      path      : string,
+                      line      : usize,
+                      character : usize,
+                      kind      : u32) -> void\string {
+        self.cancel_assist()
+        on self.failed ||
+            !self.current(workspace) => return "Language server is not ready"!
+        method := on kind {
+            'c'.as(u32)  => "textDocument/completion"
+            's'.as(u32)  => "textDocument/signatureHelp"
+            else         => "textDocument/hover"
+        }
+        self.serial += 1
+        self.assist_id = self.serial
+        self.assist_started = now()
+        self.request(scratch, self.serial, method, scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, file_uri(scratch, path))}\},\"position\":\{\"line\":{line},\"character\":{character}\}\}"))?
+    }
+
+    read_triggers :: fn (self     : ^Self,
+                         provider : usize,
+                         field    : string,
+                         output   : ^[..]u8) {
+        reader := ^self.reader
+        list   := reader.field(provider, field)
+
+        on list >= reader.nodes.count ||
+            reader.nodes[list].kind != JsonKind.Array => return
+        child := list + 1
+        for child < reader.nodes[list].after {
+            value := reader.text(child)
+            on value.count == 1 => output.push(value[0])
+            child = reader.nodes[child].after
+        }
     }
 
     pub definition :: fn (self      : ^Self,
@@ -1031,6 +1093,13 @@ impl NerdLsp {
         }
         on reader.integer(id) {
             value => {
+                on value == self.assist_id &&
+                    self.assist_id != 0 &&
+                    !self.assist_done => {
+                    self.assist_done = yes
+                    own(^self.assist_reply, reader.source)
+                    return
+                }
                 on value == self.rename_id &&
                     self.rename_id != 0 &&
                     !self.rename_done => {
@@ -1060,6 +1129,22 @@ impl NerdLsp {
                     on encoding.count > 0 &&
                         encoding != "utf-16" => return "Nerd LSP position "
                         +"encoding is unsupported"!
+                    completion := reader.field(capabilities, "completionProvider")
+                    signature  := reader.field(capabilities, "signatureHelpProvider")
+                    hover      := reader.field(capabilities, "hoverProvider")
+
+                    self.has_completion = completion < reader.nodes.count && reader.nodes[completion].kind == JsonKind.Object
+                    self.has_signature = signature < reader.nodes.count && reader.nodes[signature].kind == JsonKind.Object
+                    self.has_hover = hover < reader.nodes.count && (reader.nodes[hover].kind == JsonKind.Object || reader.nodes[hover].text == "true")
+                    self.read_triggers(completion,
+                                       "triggerCharacters",
+                                       ^self.completion_triggers)
+                    self.read_triggers(signature,
+                                       "triggerCharacters",
+                                       ^self.signature_triggers)
+                    self.read_triggers(signature,
+                                       "retriggerCharacters",
+                                       ^self.signature_triggers)
                     self.ready = yes
                     self.notify(scratch, "initialized", "{}")?
                 }
@@ -1116,6 +1201,13 @@ impl NerdLsp {
         -- A complete queued frame may be the awaited reply. Keep the per-tick
         -- parsing budget, but defer expiry until that backlog has been read.
         on self.frame()? => return
+        on self.assist_id != 0 &&
+            !self.assist_done &&
+            elapsed(self.assist_started, current) > from_ms(10000) => {
+            self.assist_done = yes
+            own(^self.assist_reply,
+                "{\"error\":{\"message\":\"Language request timed out\"}}")
+        }
         on self.rename_id != 0 &&
             !self.rename_done &&
             elapsed(self.rename_started, current) > from_ms(10000) => {

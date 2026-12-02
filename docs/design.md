@@ -2388,3 +2388,25 @@ Normal zz centres the cursor line, zt places it one row below the top, and zb on
 row above the bottom. Go-to-definition places its target one-quarter down the
 viewport, clamped at the start of the file. Two focused viewport tests pass,
 covering selection preservation, boundaries, tiny views and chord cancellation.
+
+## Nerd language assistance — 2 December 2026
+
+Insert mode requests completion on the server's advertised triggers (currently
+`.` and `{`); Ctrl+Space requests it manually. Further identifier input refreshes
+the list. Up/Down selects, Tab/Enter applies the selected entry as one undoable
+edit, and Escape dismisses without leaving Insert. Plain insertText and UTF-16
+textEdit ranges are supported. Snippets and additional-edit entries are omitted
+rather than partially applied; no snippet support is advertised. Lists are
+bounded to 256 matching entries and the visible page follows selection.
+
+Signature help follows advertised trigger/retrigger characters and subsequent
+argument typing. It shows the active signature and argument number. Normal
+Shift+K opens hover text; PgUp/PgDn scrolls long help and Escape dismisses.
+Markdown documentation is shown as readable source text, not interpreted HTML.
+Popups are bounded to their document pane, including tiny terminals.
+
+Requests wait asynchronously for document synchronisation. Replies are matched
+by request ID and discarded when the document identity/revision, pane, cursor
+or editing mode changes. Individual requests expire after ten seconds without
+terminating the language server. This initial feature targets named Nerd files;
+Ruff remains the Python diagnostics/format provider.

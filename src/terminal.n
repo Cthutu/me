@@ -4,6 +4,7 @@ use characters
 use document
 use editor
 use key_diagnostics
+use language_assist
 use labelled_find
 use leader_menu
 use modes
@@ -203,6 +204,7 @@ impl Terminal {
         self.editor.python_language.python = yes
         self.editor.python_language.poll(^self.scratch, ^self.editor.workspace)
         self.editor.poll_navigation(^self.scratch)
+        self.editor.poll_assistance(^self.scratch)
         self.editor.poll_rename(^self.scratch)
         self.editor.poll_find()
         self.editor.poll_file_picker()
@@ -691,6 +693,94 @@ impl Terminal {
             +"Esc/N Cancel · ↑↓/PgUp/PgDn scroll", GUTTER_INK, MENU_PAPER, inner)
     }
 
+    paint_assistance :: fn (self: ^Self) {
+        ui     := ^self.editor.assist_ui
+        bounds := self.rename_bounds
+
+        on !self.editor.assistance_current() ||
+            bounds.width == 0 ||
+            bounds.height < 2 => return
+        on ui.items.count == 0 && ui.text.count == 0 => return
+        width := on bounds.width > 80 {
+            yes   => 80.as(usize)
+            else  => bounds.width
+        }
+        on width < 4 => return
+        inner                := width - 2
+        content : [..]string
+
+        defer content.free()
+        start : usize = 0
+        page          := on bounds.height > 10 { yes => 8.as(usize) else => bounds.height - 2 }
+
+        on page == 0 => return
+        on ui.items.count > 0 {
+            yes => {
+                on ui.selected >= page => start = ui.selected - page + 1
+                end := start + page
+                on end > ui.items.count => end = ui.items.count
+                for index in [start .. end] {
+                    content.push(ui.items[index].label)
+                }
+                detail := ui.items[ui.selected].detail
+                on detail.count > 0 => content.push(detail)
+            }
+
+            else => content = message_rows(bytes_text(ui.text), inner)
+        }
+        available := on bounds.height > 16 { yes => 16.as(usize) else => bounds.height - 1 }
+        height    := content.count + 1
+
+        on height > available => height = available
+        on height < 2 => return
+        maximum := on content.count > height - 1 {
+            yes   => content.count - (height - 1)
+            else  => 0
+        }
+        on ui.scroll > maximum => ui.scroll = maximum
+        left := self.rename_x
+        on left + width > bounds.x + bounds.width => left = bounds.x + bounds.width - width
+        top := self.rename_y + 1
+        on top + height > bounds.y + bounds.height => top = on self.rename_y >= bounds.y + height {
+            yes   => self.rename_y - height
+            else  => bounds.y
+        }
+        kept : usize = 0
+        for glyph in self.glyphs {
+            end_x := glyph.x + display_column(glyph.text, 0, glyph.text.count)
+            on glyph.y < top ||
+                glyph.y >= top + height ||
+                end_x <= left ||
+                glyph.x >= left + width => {
+                self.glyphs[kept] = glyph^
+                kept += 1
+            }
+        }
+        self.glyphs.resize_undefined_to(kept)
+        for row in [0.as(usize) .. height] {
+            selected := ui.items.count > 0 && row > 0 && start + row - 1 == ui.selected
+            paper := on row == 0 {
+                yes => MENU_CAP
+
+                else => on selected { yes => SELECT else => MENU_PAPER }
+            }
+            for x in [left .. left + width] {
+                self.set(x, top + row, ' '.as(u32), INK, paper)
+            }
+            on row > 0 => {
+                index := row - 1 + (on ui.items.count == 0 { yes => ui.scroll else => 0 })
+                on index < content.count => self.text(left + 1, top + row, content[index], INK, paper, inner)
+            }
+        }
+        title := on ui.kind {
+            'c'.as(u32)  => "Completion - arrows select, Tab/Enter accept, Esc "
+                +"close"
+            's'.as(u32)  => "Signature - Esc close"
+            else         => "Hover - PgUp/PgDn scroll, Esc close"
+        }
+        self.text(left + 1, top, title, MENU_KEY, MENU_CAP, inner)
+    }
+
     paint_diagnostic_popup :: fn (self: ^Self) {
         bounds := self.rename_bounds
         on bounds.width == 0 || bounds.height == 0 => return
@@ -1019,6 +1109,7 @@ impl Terminal {
             else  => 0
         }
         view.columns = width - gutter
+        on view.viewport_placement != 0 => view.position_viewport(doc, view.viewport_placement)
         on caret_line != text_view.previous_caret_line => view.horizontal = 0
         text_view.previous_caret_line = caret_line
         on view.reveal => {
@@ -1033,7 +1124,7 @@ impl Terminal {
             view.reveal = no
         }
         on active &&
-            (editor.prompt_kind == 'R'.as(u32) || editor.diagnostic_popup.count > 0) => {
+            (editor.prompt_kind == 'R'.as(u32) || editor.diagnostic_popup.count > 0 || editor.assist_ui.kind != 0) => {
             self.rename_bounds = PaneRect { x: rect.x y: rect.y width height: on height > 1 { yes => height - 1 else => height } }
             column         := display_column(doc.text(), doc.line_start(caret_line), view.selection.active)
             visible_column := on column >= view.horizontal { yes => column - view.horizontal else => 0 }
@@ -1587,6 +1678,7 @@ impl Terminal {
             }
         }
         on editor.diagnostic_popup_current() => self.paint_diagnostic_popup()
+        self.paint_assistance()
         on editor.picker.active => {
             preview : ?^Document = nil
             on !editor.picking_files => {
@@ -2557,4 +2649,50 @@ test "diagnostic popup fits above and below the caret and dismisses without swal
     terminal.paint(80, 24)
     assert terminal.editor.diagnostic_popup.count == 0
     assert entry.text.storage.revision() == revision
+}
+
+test "wheel events preserve cursor and assistance popup stays bounded" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    own(^entry.path, "/assist.n")
+    on entry.text.load("obj.na\n1\n2\n3\n4\n5\n6\n7\n8\n9") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^terminal.editor.workspace.active_view().interaction
+    view.state = Interaction.Insert
+    view.selection.collapse(6)
+    terminal.paint(40, 12)
+    events := [TermInputEvent.MouseWheel(1, 1, 0, -1)]
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    terminal.paint(40, 12)
+    assert view.selection.active == 6 && view.top == 3
+    view.position_viewport(^entry.text, 't'.as(u32))
+    terminal.editor.language.has_completion = yes
+    terminal.editor.schedule_assistance('c'.as(u32))
+    on terminal.editor.assist_ui.parse("{\"result\":[{\"label\":\"name\",\"detail\":\"st"
+    +"ring\"}]}", ^entry.text) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    terminal.editor.assist_ui.pending = no
+    for size in [2.as(usize), 4, 12, 40] {
+        terminal.paint(size^, size^)
+        assert terminal.cells.count == size^ * size^
+        for glyph in terminal.glyphs {
+            assert glyph.x < size^ && glyph.y < size^
+        }
+    }
+    assert entry.text.text() == "obj.na\n1\n2\n3\n4\n5\n6\n7\n8\n9"
 }

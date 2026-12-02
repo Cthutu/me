@@ -62,6 +62,7 @@ pub Command :: enum {
     Replay
     Prompt(u32)
     GotoDefinition
+    HoverSymbol
     PositionViewport(u32)
     NextDiagnostic
     Run
@@ -83,15 +84,16 @@ pub Clipboard :: plex {
 }
 
 pub View :: plex {
-    selection  Selection
-    state      Interaction
-    preferred  usize
-    top        usize
-    horizontal usize
-    rows       usize
-    columns    usize
-    reveal     bool
-    linewise   bool
+    viewport_placement u32
+    selection          Selection
+    state              Interaction
+    preferred          usize
+    top                usize
+    horizontal         usize
+    rows               usize
+    columns            usize
+    reveal             bool
+    linewise           bool
 }
 
 pub display_column :: fn (text: string, start: usize, position: usize) -> usize {
@@ -132,6 +134,11 @@ pub word_start_before :: fn (text: string, position: usize) -> usize {
 impl View {
 
     pub position_viewport :: fn (self: ^Self, doc: ^Document, placement: u32) {
+        on self.rows == 0 => {
+            self.viewport_placement = placement
+            return
+        }
+        self.viewport_placement = 0
         line := doc.line_at(self.selection.active)
         row := on placement {
             't'.as(u32) => on self.rows > 2 {

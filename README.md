@@ -745,3 +745,13 @@ On Windows, Normal `y`/`x`/`v` use the system clipboard for Unicode text. ME's o
 linewise copies retain linewise paste behaviour until the clipboard changes.
 Other clipboard formats are not pasted as text; a busy clipboard reports an
 error. Empty/no-newline buffers display LF as their default.
+
+### Viewport and Nerd assistance
+
+- Mousewheel scrolls without moving the cursor; Normal `zz` centres it, `zt`
+  places it near the top, and `zb` near the bottom. Definition jumps use
+  quarter-height placement.
+- In Nerd Insert mode, `.`/server triggers or Ctrl+Space open completion.
+  Up/Down selects, Tab/Enter accepts, Escape closes.
+- Function calls show signature help and the active argument number.
+- Normal Shift+K opens symbol hover; PgUp/PgDn scrolls and Escape closes.

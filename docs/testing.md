@@ -268,3 +268,18 @@ Normal zz centres the cursor line, zt places it one row below the top, and zb on
 row above the bottom. Go-to-definition places its target one-quarter down the
 viewport, clamped at the start of the file. Two focused viewport tests pass,
 covering selection preservation, boundaries, tiny views and chord cancellation.
+
+## Language assistance — 2 December 2026
+
+Windows native suite: **259 passed**. Standalone assistance/parser dependency
+suite: **49 passed**. Real Nerd LSP ConPTY checks pass for dot-triggered member
+completion, Tab acceptance/save, Shift+K hover and function signature help.
+Existing Windows ConPTY checks also pass: Unicode/CRLF persistence, discovery,
+formatting, LSP status, F12 and diagnostics modal input. Release build passes.
+Tests cover stale buffer/cursor rejection, completion undo, viewport preservation,
+bounded popup rendering and completion/hover/signature response forms. The first
+native compile caught a missing test import, corrected before the passing run.
+
+Final viewport-prefix guards pass three focused regression tests; release
+rebuild passes. Linux execution is not available on this PC. No Nerd full gate repeated.
+Installation remains pending while the installed editor is open.
