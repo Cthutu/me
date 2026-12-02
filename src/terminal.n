@@ -1662,6 +1662,27 @@ pub input_hook :: fn (input: TermInput) {
             Key(key)         => terminal.editor.key(^terminal.scratch, key)
             Character(rune)  => terminal.editor.character(^terminal.scratch, rune)
 
+            MouseWheel(_x, _y, _dx, dy) => {
+                editor := ^terminal.editor
+                on dy != 0 &&
+                    editor.prompt_kind == 0 &&
+                    !editor.picker.active &&
+                    !editor.leader &&
+                    !editor.lsp_issues &&
+                    !editor.output_visible &&
+                    !editor.confirmation.active &&
+                    !editor.overwrite.active &&
+                    !editor.diagnostics.active => {
+                    direction := on dy > 0 { yes => Direction.ScrollUp else => Direction.ScrollDown }
+                    amount    := on dy > 0 { yes => dy.as(i64) else => -dy.as(i64) }
+
+                    editor.workspace.active_view().interaction.move(^editor.workspace.active_document().text,
+                                                                    direction,
+                                                                    amount.as(usize) * 3,
+                                                                    no)
+                }
+            }
+
             else => {
             }
         }

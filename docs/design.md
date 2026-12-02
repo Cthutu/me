@@ -2379,3 +2379,12 @@ scrolling and Escape dismissal as Diagnostics. Escape hides a running command;
 Ctrl+G in Output stops its process group. `:run`, `:build` and `:output` expose
 the operations and last output. Only one command runs at once; exit status is
 shown, output is bounded to 4 MiB, and quitting cancels the child process.
+
+## Viewport controls — 2 December 2026
+
+Mousewheel scrolls the active document viewport by three lines per notch without
+moving the selection, in either editing mode. Modal panels retain input ownership.
+Normal zz centres the cursor line, zt places it one row below the top, and zb one
+row above the bottom. Go-to-definition places its target one-quarter down the
+viewport, clamped at the start of the file. Two focused viewport tests pass,
+covering selection preservation, boundaries, tiny views and chord cancellation.

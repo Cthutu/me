@@ -15,11 +15,12 @@ pub navigation_scan_code :: fn (key: TermKeyEvent) -> TermScanCode {
 }
 
 pub Keyboard :: plex {
-    count          usize
-    goto_pending   bool
-    delete_count   usize
-    change_pending bool
-    suppress_text  bool
+    count            usize
+    viewport_pending bool
+    goto_pending     bool
+    delete_count     usize
+    change_pending   bool
+    suppress_text    bool
 }
 
 impl Keyboard {
@@ -36,13 +37,17 @@ impl Keyboard {
     pub key :: fn (self: ^Self, key: TermKeyEvent) -> ?Command {
         on key.action == TermKeyAction.Release => return nil
         on key.scan_code == TermScanCode.Escape &&
-            self.goto_pending => {
+            (self.goto_pending || self.viewport_pending) => {
             self.goto_pending = no
+            self.viewport_pending = no
             self.suppress_text = key.character != nil
             return nil
         }
         on key.character == nil ||
-            (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) != 0 => self.goto_pending = no
+            (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) != 0 => {
+            self.goto_pending = no
+            self.viewport_pending = no
+        }
         ctrl  := (key.modifiers & TERM_MOD_CONTROL) != 0
         shift := (key.modifiers & TERM_MOD_SHIFT) != 0
 
@@ -230,6 +235,23 @@ impl Keyboard {
         }
         on rune < 32 || rune == 127    => return nil
         on state == Interaction.Insert => return nil
+        on self.viewport_pending => {
+            self.viewport_pending = no
+            return on rune {
+                'z'.as(u32), 't'.as(u32), 'b'.as(u32) => Command.PositionViewport(rune)
+
+                else => Command.Error("Unknow"
+                    +"n viewport command")
+            }
+        }
+        on rune == 'z'.as(u32) => {
+            on self.count > 0 => {
+                self.count = 0
+                return Command.Error("Command does not accept a count")
+            }
+            self.viewport_pending = yes
+            return nil
+        }
         on self.goto_pending => {
             self.goto_pending = no
             return on rune {
@@ -909,4 +931,32 @@ test "F5 F7 F8 and F12 aliases ignore modifiers and release actions" {
         }
         assert keyboard.count == 0
     }
+}
+
+test "viewport chords are Normal only and Escape cancels" {
+    keyboard : Keyboard
+    assert keyboard.character('z'.as(u32), Interaction.Insert) == nil
+    assert !keyboard.viewport_pending
+    for rune in ['z'.as(u32), 't'.as(u32), 'b'.as(u32)] {
+        assert keyboard.character('z'.as(u32), Interaction.Normal) == nil
+        on keyboard.character(rune^, Interaction.Normal) {
+            command => on command {
+                PositionViewport(placement) => {
+                    assert placement == rune^
+                }
+
+                else => {
+                    assert no
+                }
+            }
+
+            else => {
+                assert no
+            }
+        }
+    }
+    _ := keyboard.character('z'.as(u32), Interaction.Normal)
+    _ := keyboard.key({ scan_code: Escape action: Press ... })
+
+    assert !keyboard.viewport_pending
 }

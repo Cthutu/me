@@ -62,6 +62,7 @@ pub Command :: enum {
     Replay
     Prompt(u32)
     GotoDefinition
+    PositionViewport(u32)
     NextDiagnostic
     Run
     Build
@@ -129,6 +130,29 @@ pub word_start_before :: fn (text: string, position: usize) -> usize {
 }
 
 impl View {
+
+    pub position_viewport :: fn (self: ^Self, doc: ^Document, placement: u32) {
+        line := doc.line_at(self.selection.active)
+        row := on placement {
+            't'.as(u32) => on self.rows > 2 {
+                yes   => 1.as(usize)
+                else  => 0.as(usize)
+            }
+
+            'b'.as(u32) => on self.rows > 2 {
+                yes   => self.rows - 2
+                else  => 0.as(usize)
+            }
+
+            'd'.as(u32)  => self.rows / 4
+            else         => self.rows / 2
+        }
+        self.top = on line > row {
+            yes   => line - row
+            else  => 0
+        }
+        self.reveal = no
+    }
 
     pub repair :: fn (self: ^Self, doc: ^Document) {
         minimum := doc.line_start(0)
@@ -599,4 +623,36 @@ test "whole-word selection starts inside words and extends through later words" 
 
     view.select_word(^doc, 2)
     assert view.selection.anchor == 3 && view.selection.active == doc.text().count
+}
+
+test "viewport placement and scrolling preserve selection" {
+    doc : Document
+    defer doc.release()
+    on doc.load("0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view : View
+    view.rows = 8
+    view.place(^doc, doc.line_start(12), no)
+    caret := view.selection.active
+    view.position_viewport(^doc, 'z'.as(u32))
+    assert view.top == 8 && !view.reveal
+    view.position_viewport(^doc, 't'.as(u32))
+    assert view.top == 11
+    view.position_viewport(^doc, 'b'.as(u32))
+    assert view.top == 6
+    view.position_viewport(^doc, 'd'.as(u32))
+    assert view.top == 10
+    view.move(^doc, Direction.ScrollUp, 99, no)
+    assert view.top == 0 && view.selection.active == caret
+    view.move(^doc, Direction.ScrollDown, 99, no)
+    assert view.top == 15 && view.selection.active == caret
+    view.rows = 1
+    view.position_viewport(^doc, 'b'.as(u32))
+    assert view.top == 12
 }

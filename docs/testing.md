@@ -259,3 +259,12 @@ format/save, Unicode, CRLF, discovery, LSP, F12 and modal diagnostics input.
 The first terminal run exposed the obsolete test shortcut; the corrected suite
 passes on the release binary. Installed the release on Windows. No full Nerd
 suite repeated; Linux execution was not performed for these changes.
+
+## Viewport controls — 2 December 2026
+
+Mousewheel scrolls the active document viewport by three lines per notch without
+moving the selection, in either editing mode. Modal panels retain input ownership.
+Normal zz centres the cursor line, zt places it one row below the top, and zb one
+row above the bottom. Go-to-definition places its target one-quarter down the
+viewport, clamped at the start of the file. Two focused viewport tests pass,
+covering selection preservation, boundaries, tiny views and chord cancellation.

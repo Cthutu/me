@@ -623,6 +623,7 @@ impl Editor {
         own(^target.path, bytes_text(self.language.definition_path))
         on self.visit_location(scratch, ^target, strict = yes) {
             _success => {
+                self.workspace.active_view().interaction.position_viewport(^self.workspace.active_document().text, 'd'.as(u32))
                 actual := self.current_location()
                 defer actual.release()
                 on !self.definition_origin.same(^actual) => self.jumps.record(^self.definition_origin, ^actual)
@@ -2051,6 +2052,10 @@ impl Editor {
                 self.cancel_definition()
                 self.find.begin(^self.workspace.active_document().text, self.workspace.active_view().interaction, self.workspace.surface.view_id, self.workspace.active_view().document_id)
                 self.tell("Find character… Escape cancels")
+                return
+            }
+            PositionViewport(placement) => {
+                self.workspace.active_view().interaction.position_viewport(^self.workspace.active_document().text, placement)
                 return
             }
             GotoDefinition => {
