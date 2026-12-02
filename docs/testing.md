@@ -247,3 +247,15 @@ record in `ms1-progress.md` for retained gate paths and commits. Nerd main
 `82f8fc8e` is pushed and installed directly from ~/nerd; the formatter fix is
 `ee20010f`. Completed merged branches/worktrees were removed. No second full
 compiler gate was run, following Nerd's once-daily rule.
+
+## Windows build repair — 2 December 2026
+
+Handled absent Nerd formatter metadata as an explicit error rather than
+propagating absence through the result return type. Renamed the Windows-used
+output drain flag so it is not marked deliberately unused, with an explicit
+discard on Linux. Updated the ConPTY diagnostics shortcut to Space d d.
+Type checking, release build and the Windows ConPTY suite pass, including
+format/save, Unicode, CRLF, discovery, LSP, F12 and modal diagnostics input.
+The first terminal run exposed the obsolete test shortcut; the corrected suite
+passes on the release binary. Installed the release on Windows. No full Nerd
+suite repeated; Linux execution was not performed for these changes.

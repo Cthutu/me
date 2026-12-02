@@ -149,8 +149,8 @@ impl ToolProcess {
 
     pub poll :: fn (self: ^Self) {
         on !self.running => return
-        buffer   : [8192]u8
-        _drained            := no
+        buffer  : [8192]u8
+        drained            := no
 
         for _batch in [0 .. 16] {
             count : usize = 0
@@ -169,7 +169,7 @@ impl ToolProcess {
                 }
             }
             on count == 0 => {
-                _drained = yes
+                drained = yes
                 break
             }
             on self.output.count + count > 4194304 => {
@@ -183,7 +183,9 @@ impl ToolProcess {
             self.output[start..] = buffer[..count]
         }
         on "linux" {
+            _            := drained
             status : i32 = 0
+
             on self.pid > 0 &&
                 sys_waitpid(self.pid, ^status, 1) == self.pid => {
                 self.code = on (status & 127) == 0 {
@@ -218,7 +220,7 @@ impl ToolProcess {
         on "windows" {
             on self.child.poll() {
                 result => on result => [code] {
-                    on !_drained => return self.code = code.as(i32)
+                    on !drained => return self.code = code.as(i32)
                     self.running = no
                     self.child.close()
                 }

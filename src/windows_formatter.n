@@ -127,7 +127,11 @@ on "windows" {
                     defer self.cancel()
                     on code != 0 => return scratch.pr($"{provider} format failed; file not saved")!
                     on !self.python => {
-                        info := metadata(scratch, bytes_text(self.path))?
+                        info := on metadata(scratch, bytes_text(self.path)) {
+                            value  => value
+                            else   => return "Cannot inspect Nerd formatter "
+                                +"output; file not saved"!
+                        }
                         on info.size > 67108864 ||
                             (info.mode & 0xf000) != 0x8000 => return "Invalid "
                             +"Nerd formatter output"!
