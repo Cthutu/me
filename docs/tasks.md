@@ -468,7 +468,7 @@ pending-command clarification; selected d remains immediate.
   this delivery does not complete the whole customisable modes milestone.
 - Agreed follow-up: fully optional buffer-owned line metadata and incremental
   Markdown highlighting. Then begin LSP support with Nerd mode (T16).
-  Other later modes milestones remain unscoped; macro follow-ups stay queued.
+  Other later modes milestones remain unscoped; the macro follow-ups are delivered by T49 below.
   See design §35 and questions.
 - Built-in delivery verified with 187 native tests, all 57 debug terminal groups
   and nine focused release groups, plus final Markdown/lexer regression checks.
@@ -1128,10 +1128,28 @@ row above the bottom. Go-to-definition places its target one-quarter down the
 viewport, clamped at the start of the file. Two focused viewport tests pass,
 covering selection preservation, boundaries, tiny views and chord cancellation.
 
-## LSP assistance — validated, installation pending, 2 December 2026
+## LSP assistance — validated; installed on Linux, 5 December 2026
 
 Completion, signature help and Shift+K hover are implemented and validated: 259
 Windows-native tests and both Windows ConPTY suites pass; final viewport-prefix
-regressions (three tests) and release rebuild pass. See design.md for controls and request/ownership rules. Windows
-installation is waiting for the running editor to close. The viewport commit
-f2c7bd0 is pushed to main; the final installation will include both stages.
+regressions (three tests) and release rebuild pass. See design.md for controls
+and request/ownership rules. Linux real-LSP and viewport checks pass after the
+GitHub update and installation. Both stages are installed on Linux; no new
+Windows installation is claimed.
+
+
+## T49 — Linux assistance validation, persistent macros and command playback — done
+
+Validate the pulled LSP completion/signature/hover and viewport controls on
+Linux, then finish the agreed macro persistence and : command playback work.
+Completed recipes persist per startup folder with atomic/checksummed bounded
+storage. Empty recordings clear them across restart; cancelled drafts and quit
+preserve the previous recipe. Capture submitted command/filename arguments,
+including complete unnamed saves. Deliberate buffer changes establish separate
+correction scopes. Replay pauses for asynchronous saves and modal decisions;
+Ctrl+G, overwrite refusal and save failure stop later steps. Editing between
+commands remains grouped for undo; format retains its own step.
+
+Validation, commit/push and installation evidence are recorded in testing.md and
+ms1-progress.md. The configured PanelCraft space from docs/dashboard.md is absent
+on this machine's server; the legacy panel is deliberately left unchanged.

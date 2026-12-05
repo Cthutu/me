@@ -2309,6 +2309,149 @@ def normal_delete(binary, folder):
         session.quit()
 
 
+def macro_persistence_commands(binary, folder):
+    first = folder / "first.txt"
+    other = folder / "other file.txt"
+    first.write_bytes(b"one\ntwo\n")
+    other.write_bytes(b"")
+    with Session(binary, folder, "-r", first.name) as session:
+        session.send("[")
+        session.command("e first.txt")
+        session.command("2")
+        session.send("iX")
+        session.normal()
+        session.command("e other file.txt")
+        session.send("iA")
+        session.normal()
+        session.command("w")
+        session.send("]")
+        await_screen(session, b"Recording ready")
+        assert other.read_bytes() == b"A"
+        session.quit()
+    with Session(binary, folder) as session:
+        session.send(".")
+        await_screen(session, b"Saved")
+        assert other.read_bytes() == b"AA", other.read_bytes()
+        session.quit("wq")
+    assert first.read_bytes() == b"one\nXXtwo\n"
+    with Session(binary, folder) as session:
+        session.send("[iDRAFT")
+        session.quit()  # Cancels the draft, retaining the previous recipe.
+    with Session(binary, folder) as session:
+        session.send(".")
+        await_screen(session, b"Saved")
+        assert b"DRAFT" in other.read_bytes(), other.read_bytes()
+        assert other.read_bytes().count(b"A") == 4  # Draft plus one replayed A.
+        session.send("[]")
+        await_screen(session, b"Recording cleared")
+        session.quit()
+    with Session(binary, folder, "-r", first.name) as session:
+        session.send(".")
+        await_screen(session, b"No recorded sequence")
+        session.quit()
+    recipe = next((folder / "home/.config/me").glob("*/snapshot.repeat"))
+    corrupted = bytearray(recipe.read_bytes())
+    corrupted[-1] ^= 1
+    recipe.write_bytes(corrupted)
+    with Session(binary, folder) as session:
+        await_screen(session, b"Recording checksum failed")
+        session.send(".")
+        await_screen(session, b"No recorded sequence")
+        session.quit()
+    assert recipe.read_bytes() == corrupted, "corrupt recording was silently overwritten"
+
+
+def macro_unnamed_save(binary, folder):
+    path = folder / "saved.txt"
+    with Session(binary, folder, "-r") as session:
+        session.send("[iBODY")
+        session.normal()
+        session.command("w")
+        await_screen(session, b":w ")
+        session.send("saved.txt\r")
+        assert path.read_bytes() == b"BODY"
+        session.send("]")
+        session.quit()
+    with Session(binary, folder) as session:
+        session.send(".")
+        await_screen(session, b"Saved")
+        assert path.read_bytes() == b"BODYBODY"
+        assert b" PLAY" not in screen(session)
+        session.quit()
+
+
+def macro_async_commands(binary, folder):
+    environment = fake_nerd(folder)
+    script = folder / "tools/nerd"
+    source = script.read_text().replace(
+        'sys.exit(0)  # LSP/indentation scenarios deliberately leave source bytes alone.',
+        'time.sleep(0.6)\n    sys.exit(0)')
+    script.write_text(source)
+    path = folder / "saved.n"
+    original = b"value:=42"
+    path.write_bytes(original)
+    with Session(binary, folder, "-r", path.name, environment=environment) as session:
+        session.send("[")
+        session.command("1")
+        session.command("w")
+        await_screen(session, b"Saved")
+        session.send("iMARK")
+        session.normal()
+        session.send("]")
+        session.send(b"\x1a" * 4)
+        assert b"MARKvalue" not in screen(session), screen(session)
+        session.send(".")
+        await_screen(session, b" PLAY")
+        assert path.read_bytes() == original
+        session.drain(1.2)
+        assert b"MARKvalue" in screen(session), screen(session)
+        assert b" PLAY" not in screen(session), screen(session)
+        assert path.read_bytes() == original, "replay did not wait before its later edit"
+        session.send(b"\x1a")
+        assert b"MARKvalue" not in screen(session), screen(session)
+        # Cancellation while awaiting format must prevent the following edit.
+        session.send(".")
+        await_screen(session, b" PLAY")
+        session.send(b"\x07")
+        session.drain(1.2)
+        assert b"MARKvalue" not in screen(session), screen(session)
+        # Failed asynchronous saves stop, rather than running the later edit.
+        script.write_text(source.replace('time.sleep(0.6)\n    sys.exit(0)', 'time.sleep(0.3)\n    sys.exit(1)'))
+        session.send(".")
+        await_screen(session, b"Nerd format failed")
+        session.drain(.3)
+        assert b"MARKvalue" not in screen(session), screen(session)
+        assert b" PLAY" not in screen(session), screen(session)
+        session.quit()
+
+
+def macro_overwrite_commands(binary, folder):
+    path = folder / "source.txt"
+    target = folder / "target.txt"
+    path.write_bytes(b"source")
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send("[")
+        session.command("w target.txt")
+        session.send("iAFTER")
+        session.normal()
+        session.send("]")
+        session.send(b"\x1a")
+        session.command("e source.txt")
+        session.send(".")
+        await_screen(session, b"exists - save?")
+        assert target.read_bytes() == b"source"
+        session.send("n")
+        session.drain(.2)
+        assert b"AFTERsource" not in screen(session), screen(session)
+        assert b" PLAY" not in screen(session), screen(session)
+        session.send(".")
+        await_screen(session, b"exists - save?")
+        session.send("y")
+        await_screen(session, b"AFTERsource")
+        assert target.read_bytes() == b"source"
+        session.quit()
+
+
 def recording_cancel(binary, folder):
     source = folder / "source.txt"
     source.write_bytes(b"BASE")
@@ -2393,7 +2536,10 @@ def repeat_recording(binary, folder):
         session.quit()
     with Session(binary, folder) as session:
         session.send(".")
-        assert b"No recorded sequence" in screen(session), "recording escaped session scope"
+        session.send(b"\x13")
+        assert replayed.read_bytes() == b"ACAC", "completed recording did not survive restart"
+        session.send(b"\x1a\x13")
+        assert replayed.read_bytes() == b"AC", "recovered replay was not one undo unit"
         session.send(b"\x1a\x13")
         assert replayed.read_bytes() == b"", "recovered history lost grouping"
         session.send(b"\x12\x13")
@@ -2852,6 +2998,60 @@ def mode_commands(binary, folder):
         session.send(b"\x1a")
         session.quit()
     assert path.read_bytes() == source
+
+
+def language_assistance(binary, folder):
+    path = folder / "assist.n"
+    path.write_text("Point :: plex { value i32 }\nmain :: fn () {\n    point: Point\n    point\n}\n")
+    with Session(binary, folder, "-r", path.name) as session:
+        await_screen(session, b"LSP")
+        session.send("jjjA.")
+        await_screen(session, b"Completion", seconds=25)
+        session.send(b"\t")
+        session.send(b"\x1b", .2)
+        session.send("hK")
+        await_screen(session, b"Hover", seconds=25)
+        session.send(b"\x1b", .2)
+        session.send(b"\x13")
+        deadline = time.monotonic() + 15
+        while b"point.value" not in path.read_bytes() and time.monotonic() < deadline:
+            session.drain(.1)
+        assert b"point.value" in path.read_bytes(), path.read_bytes()
+        session.quit()
+    path.write_text("add :: fn (a: i32, b: i32) -> i32 { return a + b }\nmain :: fn () {\n    add\n}\n")
+    with Session(binary, folder, "-r", path.name) as session:
+        await_screen(session, b"LSP")
+        session.send("jjA(")
+        await_screen(session, b"Signature", seconds=25)
+        await_screen(session, b"Argument")
+        session.send("1,")
+        await_screen(session, b"Argument 2", seconds=25)
+        session.normal()
+        session.quit("q!")
+
+
+def viewport_controls(binary, folder):
+    path = folder / "wheel.txt"
+    original = "".join(f"ROW-{index:03} " + "x" * 30 + "\n" for index in range(80))
+    path.write_text(original)
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send("5j")
+        session.send(b"\x1b[<65;5;5M", .3)
+        assert b"ROW-003" in screen(session).splitlines()[0], screen(session)
+        session.send(b"\x1b[<64;5;5M", .3)
+        assert b"ROW-000" in screen(session).splitlines()[0], screen(session)
+        session.send("30jzz")
+        shown = screen(session).splitlines()
+        assert any(b"ROW-035" in row for row in shown[8:15]), shown
+        session.send("zt")
+        assert b"ROW-035" in screen(session).splitlines()[1], screen(session)
+        session.send("zb")
+        shown = screen(session).splitlines()
+        assert any(b"ROW-035" in row for row in shown[-5:-1]), shown
+        session.send("iMARK")
+        session.send(b"\x13")
+        assert path.read_text() == original.replace("ROW-035", "MARKROW-035")
+        session.quit()
 
 
 def mode_command_cancel(binary, folder):
@@ -3835,7 +4035,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, viewport_controls, python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

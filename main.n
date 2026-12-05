@@ -101,6 +101,12 @@ main :: fn (args: []string) -> i32 {
             terminal.editor.tell(message)
         }
     }
+    on terminal.editor.restore_recording(^terminal.scratch) {
+        _success => {
+        }
+
+        error! => terminal.editor.tell(error)
+    }
     first_view  : ?usize = nil
     open_failed          := no
 

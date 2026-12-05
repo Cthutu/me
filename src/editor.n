@@ -6,6 +6,7 @@ on "windows" {
 
 use buffer
 use characters
+use codec
 use completion
 use document
 use file_picker
@@ -144,6 +145,14 @@ pub Editor :: plex {
     confirmation              ReplaceConfirmation
     diagnostics               KeyDiagnostics
     recording                 RepeatRecording
+    recording_waiting         bool
+    replay_next               usize
+    replay_step               usize
+    replay_group              bool
+    replay_document           usize
+    replay_base               usize
+    replay_caret              usize
+    replay_before             [..]u8
     picker                    FuzzyPicker
     files                     FileDiscovery
     leader                    bool
@@ -201,6 +210,7 @@ impl Editor {
         self.confirmation.release()
         self.overwrite.release()
         self.diagnostics.release()
+        self.replay_before.free()
         self.recording.release()
         self.files.release()
         self.picker.release()
@@ -423,7 +433,7 @@ impl Editor {
         expected_prompt := on self.renaming.highlighting {
             yes => 'R'.as(u32) else => 0
         }
-        on !self.renaming.current(^self.workspace) || self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != expected_prompt || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.find.active || self.formatting.active || self.definition_pending || self.language.failed || !self.language.current(^self.workspace) => {
+        on !self.renaming.current(^self.workspace) || self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != expected_prompt || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || (self.recording.active && !self.recording_waiting) || self.find.active || self.formatting.active || self.definition_pending || self.language.failed || !self.language.current(^self.workspace) => {
             self.cancel_rename()
             self.tell("Rename cancelled: buffer, position or language state "
                 +"changed")
@@ -1407,6 +1417,7 @@ impl Editor {
         }
         on stale => {
             job.cancel()
+            self.stop_replay()
             self.tell("Save cancelled: buffer changed during formatting")
             return
         }
@@ -1417,12 +1428,14 @@ impl Editor {
                     }
                     error! => {
                         job.cancel()
+                        self.stop_replay()
                         self.tell(error)
                     }
                 }
             }
             error! => {
                 job.cancel()
+                self.stop_replay()
                 self.tell(error)
             }
         }
@@ -1485,6 +1498,7 @@ impl Editor {
         self.quit_safely(scratch)?
     }
     pub quit_safely :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        self.stop_replay()
         self.cancel_recording()
         self.formatting.cancel()
         on self.workspace.persistent {
@@ -1499,6 +1513,24 @@ impl Editor {
         self.quit = yes
     }
     pub command_line :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on self.recording.active && !self.recording_waiting && (self.workspace.surface.view_id != self.recording.view_id || self.workspace.active_view().document_id != self.recording.document_id || self.workspace.active_document().text.storage.revision() != self.recording.revision) => {
+            self.cancel_recording()
+            return "Recording cancelled: buffer or view changed externally"!
+        }
+        raw := scratch.pr(bytes_text(self.prompt))
+        quitting := raw.trim() == "q" || raw.trim() == "q!" || raw.trim() == "w"
+            +"q"
+        on self.recording.active && !quitting && !self.recording.room(Command.CommandLine(raw)) => return "Recording limit reached; use ] to finish"!
+        self.dispatch_command_line(scratch)?
+        on self.recording.active && !quitting => {
+            -- An unnamed :w opens another : prompt. Capture the completed
+            -- filename submission rather than replaying an incomplete command.
+            on self.prompt_kind != ':'.as(u32) => self.recording.append(Command.CommandLine(raw), 0, 0)
+            self.recording_waiting = self.repeat_busy()
+            on !self.recording_waiting => self.recording_scope()
+        }
+    }
+    dispatch_command_line :: fn (self: ^Self, scratch: ^arena) -> void\string {
         raw := scratch.pr(bytes_text(self.prompt))
         command := raw.trim()
         self.completion.reset()
@@ -1507,7 +1539,6 @@ impl Editor {
         self.prompt_selected = no
         self.prompt.clear()
         self.save_all_pending = no
-        on self.recording.active && command != "q" && command != "q!" && command != "wq" => return "Command unavailable while recording; use ] to finish or Ctrl+G to cancel"!
         on command == "run" || command == "build" => {
             self.run_mode_action(scratch, command == "build")? return
         }
@@ -1534,6 +1565,7 @@ impl Editor {
             return
         }
         on command == "q!" => {
+            self.stop_replay()
             self.formatting.cancel()
             self.cancel_recording()
             self.workspace.abandon()?
@@ -1695,11 +1727,14 @@ impl Editor {
     pub confirm_save :: fn (self: ^Self, scratch: ^arena, rune: u32) -> void\string {
         on !self.overwrite.active => return
         on rune == 27 || rune == 'n'.as(u32) || rune == 'N'.as(u32) => {
+            self.stop_replay()
             self.overwrite.reset()
             self.tell("Save cancelled")
             return
         }
         on rune != 'y'.as(u32) && rune != 'Y'.as(u32) => return
+        completed := no
+        defer on !completed => self.stop_replay()
         self.overwrite.active = no
         defer self.overwrite.reset()
         id := self.overwrite.document_id
@@ -1708,6 +1743,7 @@ impl Editor {
         approved_state = self.overwrite.stamp, approved_text = bytes_text(self.overwrite.disk),
         finish_all = self.overwrite.pending, next_document = self.save_all_next)?
         on self.overwrite.pending && !self.formatting.active => self.save_all(scratch, start = self.save_all_next)?
+        completed = yes
     }
     pub indent_width :: fn (self: ^Self) -> usize {
         doc := ^self.workspace.active_document().text
@@ -1917,12 +1953,14 @@ impl Editor {
         on !self.recording.active => return
         self.recording.clear_draft()
         self.recording.active = no
+        self.recording_waiting = no
         self.workspace.active_view().keyboard.count = 0
         self.workspace.active_view().keyboard.delete_count = 0
         self.workspace.active_view().keyboard.change_pending = no
         self.tell("Recording cancelled")
     }
     pub start_recording :: fn (self: ^Self) -> void\string {
+        on self.recording.playing => return "Replay is running; Ctrl+G cancels"!
         on self.recording.active => return "Already recording; use ] to finish"!
         on self.workspace.active_view().interaction.state != Interaction.Normal => return "Start recording in Normal"!
         self.recording.clear_draft()
@@ -1933,28 +1971,89 @@ impl Editor {
         self.recording.active = yes
         self.tell("Recording; ] in Normal finishes")
     }
-    pub replay :: fn (self: ^Self, scratch: ^arena) -> void\string {
-        on self.recording.active => return "Finish recording with ] before "
-            +"replay"!
-        on self.recording.playing => return "Nested replay is unavailable"!
-        on self.recording.saved.count == 0 => return "No recorded sequence"!
-        doc := ^self.workspace.active_document().text
-        base := doc.applied
-        before := scratch.pr(doc.text())
-        caret := self.workspace.active_view().interaction.selection.active
-        self.recording.playing = yes
-        self.message.clear()
-        defer {
-            doc.group_history(base, before, caret, self.workspace.active_view().interaction.selection.active)
-            self.recording.playing = no
+    pub restore_recording :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on !self.workspace.persistent => return
+        path := scratch.pr($"{bytes_text(self.workspace.session_path)}.repeat")
+        on metadata(scratch, path) => [info] {
+            on info.size > 1245184 || (info.mode & 0xf000) != 0x8000 => return "Invalid saved recording file"!
+            self.recording.decode(read_file(scratch, path)?)?
         }
-        step: usize = 0
-        for action in self.recording.saved {
+    }
+    persist_recording :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on !self.workspace.persistent => return
+        encoded: Encoder
+        defer encoded.bytes.free()
+        self.recording.encode(^encoded)
+        path := scratch.pr($"{bytes_text(self.workspace.session_path)}.repeat")
+        on atomic_write(scratch, path, bytes_text(encoded.bytes), yes) {
+            _success => {
+            }
+            error! => return scratch.pr($"Recording ready in memory; cannot persist it: {error}")!
+        }
+    }
+    recording_scope :: fn (self: ^Self) {
+        self.recording.document_id = self.workspace.active_view().document_id
+        self.recording.view_id = self.workspace.surface.view_id
+        self.recording.revision = self.workspace.active_document().text.storage.revision()
+        -- Commands are correction boundaries: undo never erases a saved/opened
+        -- command's history while leaving the command in the recipe.
+        self.recording.history_base = self.workspace.active_document().text.applied
+        self.recording.scope_start = self.recording.draft.count
+    }
+    repeat_busy :: fn (self: ^Self) -> bool {
+        return self.formatting.active || self.overwrite.active || self.confirmation.active || self.picker.active || self.prompt_kind != 0 || self.renaming.pending || self.renaming.previewing || self.lsp_issues || self.diagnostics.active || self.output_job.running
+    }
+    end_replay_group :: fn (self: ^Self) {
+        on !self.replay_group => return
+        on self.replay_document < self.workspace.documents.count => {
+            doc := ^self.workspace.documents[self.replay_document].text
+            caret := self.replay_caret
+            for view in self.workspace.views {
+                on view.document_id == self.replay_document => caret = view.interaction.selection.active
+            }
+            on self.workspace.active_view().document_id == self.replay_document => caret = self.workspace.active_view().interaction.selection.active
+            doc.group_history(self.replay_base, bytes_text(self.replay_before), self.replay_caret, caret)
+        }
+        self.replay_group = no
+        self.replay_before.clear()
+    }
+    pub stop_replay :: fn (self: ^Self) {
+        on !self.recording.playing => return
+        self.end_replay_group()
+        self.recording.playing = no
+    }
+    pub poll_repeat :: fn (self: ^Self, scratch: ^arena) {
+        on self.recording.active && self.recording_waiting && !self.repeat_busy() => {
+            self.recording_waiting = no
+            self.recording_scope()
+        }
+        on self.recording.playing && !self.repeat_busy() => {
+            on self.continue_replay(scratch) {
+                _success => {
+                }
+                error! => self.tell(error)
+            }
+        }
+    }
+    continue_replay :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        for self.replay_next < self.recording.saved.count {
+            on self.repeat_busy() => return
+            action := ^self.recording.saved[self.replay_next]
+            self.replay_next += 1
             on !action.enabled => again
-            step += 1
+            self.replay_step += 1
             command := action.invocation()
-            -- Recorded Escape represents an editing transition, not dismissal
-            -- of a transient status message left by an earlier invocation.
+            on command {
+                CommandLine(_) => self.end_replay_group()
+                else => on !self.replay_group => {
+                    self.replay_document = self.workspace.active_view().document_id
+                    doc := ^self.workspace.active_document().text
+                    self.replay_base = doc.applied
+                    self.replay_caret = self.workspace.active_view().interaction.selection.active
+                    own(^self.replay_before, doc.text())
+                    self.replay_group = yes
+                }
+            }
             on command {
                 Escape => self.message.clear() else => {
                 }
@@ -1962,11 +2061,41 @@ impl Editor {
             on self.execute_inner(scratch, command) {
                 _success => {
                 }
-                error! => return scratch.pr($"Replay stopped at step {step}: {error}")!
+                error! => {
+                    self.stop_replay()
+                    return scratch.pr($"Replay stopped at step {self.replay_step}: {error}")!
+                }
             }
         }
+        on self.repeat_busy() => return
+        self.stop_replay()
+    }
+    pub replay :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on self.recording.active => return "Finish recording with ] before "
+            +"replay"!
+        on self.recording.playing => return "Nested replay is unavailable"!
+        on self.recording.saved.count == 0 => return "No recorded sequence"!
+        self.recording.playing = yes
+        self.replay_next = 0
+        self.replay_step = 0
+        self.message.clear()
+        self.continue_replay(scratch)?
     }
     pub execute :: fn (self: ^Self, scratch: ^arena, command: Command) -> void\string {
+        self.poll_repeat(scratch)
+        on self.recording.playing => {
+            on command {
+                RecordStart, RecordStop, Replay => return "Replay is running; "
+                    +"Ctrl+G cancels"!
+                else => {
+                }
+            }
+            on self.prompt_kind == 0 && !self.overwrite.active && !self.confirmation.active && !self.picker.active && !self.lsp_issues && !self.diagnostics.active => self.stop_replay()
+            on command {
+                Escape => self.stop_replay() else => {
+                }
+            }
+        }
         on command {
             Quit => {
                 self.cancel_rename()
@@ -1975,6 +2104,13 @@ impl Editor {
                 on self.prompt_kind != 0 => self.prompt_cancel()
                 self.quit_safely(scratch)?
                 return
+            }
+            else => {
+            }
+        }
+        on command {
+            CommandLine(_) => {
+                self.execute_inner(scratch, command)? return
             }
             else => {
             }
@@ -1990,6 +2126,18 @@ impl Editor {
             }
             return
         }
+        on self.recording.active && self.recording_waiting => {
+            on command {
+                RecordStart, RecordStop, Replay => return "Wait for the "
+                    +"pending command; Ctrl+G cancels recording"!
+                else => {
+                }
+            }
+            on self.formatting.active => return "Wait for formatting; Ctrl+G "
+                +"cancels recording"!
+            self.execute_inner(scratch, command)?
+            return
+        }
         on command {
             RecordStart => {
                 self.start_recording()?
@@ -2003,6 +2151,7 @@ impl Editor {
                         +"externally"!
                 }
                 self.recording.finish()
+                self.persist_recording(scratch)?
                 on self.recording.saved.count == 0 {
                     yes => self.tell("Recording cleared")
                     else => self.tell("Recording ready; . replays")
@@ -2061,7 +2210,7 @@ impl Editor {
         on command {
             Undo => {
                 on doc.applied <= self.recording.history_base => return "Undo "
-                    +"cannot cross the start of recording"!
+                    +"cannot cross the recording or command boundary"!
                 correcting = yes
             }
             Redo => {
@@ -2104,6 +2253,15 @@ impl Editor {
         }
     }
     execute_inner :: fn (self: ^Self, scratch: ^arena, command: Command) -> void\string {
+        on command {
+            CommandLine(text) => {
+                self.prompt_open(':'.as(u32), initial = text)
+                self.command_line(scratch)?
+                return
+            }
+            else => {
+            }
+        }
         on self.confirmation.active => {
             on command {
                 Escape => self.confirm_replace(scratch, 27)?
@@ -2784,6 +2942,16 @@ impl Editor {
         return "Expected d to delete lines; Escape cancels"!
     }
     pub key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
+        on (self.recording.active || self.recording.playing) && key.action != TermKeyAction.Release && (key.character == 7 || (key.scan_code == TermScanCode.G && (key.modifiers & TERM_MOD_CONTROL) != 0)) => {
+            playing := self.recording.playing
+            self.stop_replay()
+            self.cancel_recording()
+            self.suppress_character = key.character != nil
+            self.tell(on playing {
+                yes => "Replay cancelled" else => "Recording cancelled"
+            })
+            return
+        }
         on key.action != TermKeyAction.Release => {
             on key.scan_code == TermScanCode.Space && (key.modifiers & TERM_MOD_CONTROL) != 0 && self.workspace.active_view().interaction.state == Interaction.Insert => {
                 self.suppress_character = key.character != nil
@@ -2967,7 +3135,8 @@ impl Editor {
         on key.character => [rune] {
             cancel = cancel || rune == 7
         }
-        on self.recording.active && cancel => {
+        on (self.recording.active || self.recording.playing) && cancel => {
+            self.stop_replay()
             self.suppress_character = key.character != nil
             self.cancel_recording()
             return
@@ -3138,7 +3307,8 @@ impl Editor {
             }
             return
         }
-        on self.recording.active && rune == 7 => {
+        on (self.recording.active || self.recording.playing) && rune == 7 => {
+            self.stop_replay()
             self.cancel_recording()
             return
         }
@@ -3271,7 +3441,7 @@ impl Editor {
         }
         on before != after => {
             self.changed()
-            on self.recording.active && self.workspace.active_document().text.storage.revision() != self.recording.revision => {
+            on self.recording.active && !self.recording_waiting && self.workspace.active_document().text.storage.revision() != self.recording.revision => {
                 self.recording.active = no
                 self.tell("Recording cancelled: buffer changed externally")
             }
@@ -6070,4 +6240,180 @@ test "language assistance cancels stale results and completion is undoable" {
         }
     }
     assert entry.text.text() == "obj.na"
+}
+
+test "command recording crosses deliberate buffers and groups replay edits around commands" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    editor.workspace.add_empty()
+    on editor.workspace.active_document().text.load("""
+    one
+    two
+    """) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.RecordStart) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    editor.prompt_open(':'.as(u32), initial = "buffer 1")
+    on editor.command_line(^scratch) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.EnterInsert('i'.as(u32))) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.InsertText("A")) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.Escape) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    editor.prompt_open(':'.as(u32), initial = "buffer 2")
+    on editor.command_line(^scratch) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    editor.prompt_open(':'.as(u32), initial = "2")
+    on editor.command_line(^scratch) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.EnterInsert('i'.as(u32))) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.InsertText("B")) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.Escape) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.Undo) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    for action in editor.recording.draft {
+        on action.command {
+            InsertText(_) => {
+                on bytes_text(action.text) == "A" => {
+                    assert action.enabled
+                }
+                on bytes_text(action.text) == "B" => {
+                    assert !action.enabled
+                }
+            }
+
+            else => {
+            }
+        }
+    }
+    on editor.execute(^scratch, Command.Redo) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.RecordStop) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert editor.workspace.documents[0].text.text() == "A"
+    assert editor.workspace.documents[1].text.text() == """
+        one
+        Btwo
+        """
+
+    on editor.execute(^scratch, Command.Replay) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert !editor.recording.playing
+    assert editor.workspace.documents[0].text.text() == "AA"
+    assert editor.workspace.documents[1].text.text() == """
+        one
+        BBtwo
+        """
+
+    on editor.execute(^scratch, Command.Undo) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert editor.workspace.documents[1].text.text() == """
+        one
+        Btwo
+        """
 }

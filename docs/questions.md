@@ -635,3 +635,11 @@ the delivery defaults and lexical limits.
 Use local filenames for diagnostic locations; Space d is a Diagnostics submenu,
 with d for the panel, n next (also F8) and p previous. Initial navigation defaults and
 presentation details are recorded in design.md under T43.
+
+
+## Macro follow-ups — T49 delivery
+
+The agreed completed-recording persistence and : command playback are delivered
+by T49. Draft cancellation and quit preserve the previous recording; [] clears
+it on disk too. Design's T49 section records the initial per-folder storage,
+command correction/undo boundaries and asynchronous/modal playback policies.

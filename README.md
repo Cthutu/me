@@ -128,7 +128,7 @@ these letters remain literal text in Insert and prompts.
 | Ctrl+Q | Quit like `:q`, preserving unsaved work in the continuation snapshot |
 | Ctrl+N | New unnamed buffer in the current pane; start in Normal |
 | Normal `[` / `]` / `.` | Start recording / finish recording / replay |
-| Ctrl+G | Cancel unfinished recording; preserve edits and previous macro |
+| Ctrl+G | Cancel recording or pending playback; preserve completed edits and the previous macro |
 | `,` | Normal-only buffer picker; Enter switches, Escape cancels |
 | Normal Space Space / `:files` | Open files; hold after the first Space for the key menu |
 | Space w h / v / s | Split side by side / above/below / automatically |
@@ -179,25 +179,44 @@ and pressing `.` inserts it there.
 
 Recording retains ordinary per-operation undo. Undo removes its edit and the
 subsequent navigation from the recipe; redo reinstates that edit and its preceding
-positioning. Undo cannot cross the recording's start. A new edit discards the
-undone branch. Playback is one undo/redo unit, including after restart. On failure,
-completed edits stay in one undoable unit and the message identifies the step.
+positioning. Undo cannot cross the recording's start or its last `:` command.
+A new edit discards the undone branch in that scope. Text-only playback is one
+undo/redo unit; command recordings group each stretch of editing between commands.
+Formatting keeps its own undo step. On failure, completed edits remain undoable
+and playback stops before later steps.
 
-The first version records current-buffer editing, selection, navigation and mode
-changes. Copy/cut/paste use the current internal clipboard. Search, file commands,
-saving, buffer/pane changes and Space commands are refused while recording; finish
-with `]` first. Navigation/editing uses the destination buffer's normal policies,
-including line endings. Final state/selection follows the recorded commands.
-There is one completed recording per running session, reusable in another buffer;
-it is not saved in continuation. Starting a new recording retains the previous
-one until a recording finishes. `[]` clears the completed macro. Ctrl+G cancels
-the draft in Normal or Insert, keeping edits, interaction state and the previous
-macro. Quitting also cancels the draft; `:q`, `:q!` and `:wq` retain their usual
-save/discard behaviour. Other `:` commands remain unavailable during recording
-until the agreed command-playback follow-up. Nested recording/replay and counted
+Record editing, selection, navigation and mode changes, plus submitted `:`
+commands such as `:120`, `:e path`, `:buffer 2` and `:w`. Prompt editing and Tab
+completion are not recorded; the submitted command and filename are. An unnamed
+`:w` records its completed filename submission. Copy/cut/paste use the current
+internal clipboard. Direct search, file/buffer/pane shortcuts and Space commands
+remain unavailable during recording. Editing follows the destination buffer's
+normal policies, including line endings.
+
+Completed recordings persist per startup folder in a private `snapshot.repeat`
+file alongside continuation. The file is versioned, checksummed, bounded and
+replaced atomically when `]` finishes a recording. Ordinary restarts, plain
+filename starts and `-r` retain it; `[]` clears it persistently. Non-persisting
+sessions keep recordings only in memory. Corrupt files report an error and stay
+untouched. A failed recording write keeps the new recipe in memory and reports
+that it could not be persisted.
+
+Starting a draft preserves the previous completed macro. Ctrl+G cancels a draft
+in either editing mode, preserving edits and that previous macro. Quitting also
+cancels the draft; `:q`, `:q!` and `:wq` keep their usual save/discard behaviour
+and are never recorded as playback commands.
+
+Playback shows `PLAY` while waiting for formatting, a command's output or an
+interactive decision. Save-as approval is requested again during playback;
+refusal or save failure stops it before subsequent edits. Other interactive
+commands reopen their normal UI. Ctrl+G cancels remaining playback steps;
+already completed edits and saves remain. Ordinary editing while a background
+command is pending also ends playback. Nested recording/replay and counted
 record/replay commands are unsupported; `.` has no implicit last-change action.
 Recordings are bounded to 4,096 actions (including a reserved final Escape) and
-1 MiB of typed text. External changes to the recording buffer cancel the draft.
+1 MiB of owned text/filename bytes. External changes cancel a draft outside its
+own pending command; deliberate command changes establish a fresh correction
+scope in the resulting buffer.
 
 Ctrl+H/L move by word and Ctrl+J/K scroll down/up, matching Ctrl+arrows in
 Normal and Insert. Normal counts and Shift selection extension follow the same

@@ -35,6 +35,7 @@ pub Command :: enum {
         extend    bool
     }
     InsertText(string)
+    CommandLine(string)
     EnterInsert(u32)
     Backspace
     DeleteWordBack

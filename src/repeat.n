@@ -1,4 +1,6 @@
+use codec
 use native
+use std.text
 use view
 
 -- Session-owned semantic commands. Text payloads outlive input/scratch arenas.
@@ -19,8 +21,9 @@ impl RecordedAction {
 
     pub invocation :: fn (self: ^Self) -> Command {
         return on self.command {
-            InsertText(_)  => Command.InsertText(bytes_text(self.text))
-            else           => self.command
+            InsertText(_)   => Command.InsertText(bytes_text(self.text))
+            CommandLine(_)  => Command.CommandLine(bytes_text(self.text))
+            else            => self.command
         }
     }
 
@@ -31,6 +34,7 @@ pub recordable :: fn (command: Command) -> bool {
         Move { direction: _, count: _, extend: _ },
         EnterInsert(_),
         InsertText(_),
+        CommandLine(_),
         Backspace,
         DeleteWordBack,
         Tab,
@@ -59,6 +63,7 @@ pub RepeatRecording :: plex {
     view_id      usize
     revision     u64
     history_base usize
+    scope_start  usize
     draft        [..]RecordedAction
     saved        [..]RecordedAction
     bytes        usize
@@ -72,6 +77,7 @@ impl RepeatRecording {
         }
         self.draft.clear()
         self.bytes = 0
+        self.scope_start = 0
     }
 
     pub release :: fn (self: ^Self) {
@@ -93,8 +99,9 @@ impl RepeatRecording {
 
     pub room :: fn (self: ^Self, command: Command) -> bool {
         bytes := on command {
-            InsertText(text)  => text.count
-            else              => 0
+            InsertText(text)   => text.count
+            CommandLine(text)  => text.count
+            else               => 0
         }
         -- Reserve a final slot for leaving Insert at the action limit.
         limit : usize = on command { Escape => 4096 else => 4095 }
@@ -113,25 +120,25 @@ impl RepeatRecording {
         action.history_index = before
         on action.edited => {
             -- A new edit discards the undone branch, just like document history.
-            for previous in self.draft {
-                on !previous.enabled => previous.redoable = no
+            for index, previous in self.draft {
+                on index >= self.scope_start &&
+                    !previous.enabled => previous.redoable = no
             }
         }
-        on command {
-            InsertText(text) => {
-                own(^action.text, text)
-                self.bytes += text.count
-            }
-
-            else => {
-            }
+        text := on command {
+            InsertText(value)   => value
+            CommandLine(value)  => value
+            else                => ""
         }
+        own(^action.text, text)
+        self.bytes += text.count
         self.draft.push(action)
     }
 
     pub correction :: fn (self: ^Self, index: usize, redo: bool) -> bool {
         for slot, action in self.draft {
-            on action.edited &&
+            on slot >= self.scope_start &&
+                action.edited &&
                 action.history_index == index &&
                 action.redoable &&
                 action.enabled != redo => {
@@ -145,7 +152,7 @@ impl RepeatRecording {
                     -- Reinstate the semantic positioning preceding this edit,
                     -- which an earlier correction may have pruned.
                     previous := slot
-                    for previous > 0 {
+                    for previous > self.scope_start {
                         previous -= 1
                         on self.draft[previous].edited => break
                         on self.draft[previous].redoable => self.draft[previous].enabled = yes
@@ -158,8 +165,9 @@ impl RepeatRecording {
     }
 
     pub can_redo :: fn (self: ^Self, index: usize) -> bool {
-        for action in self.draft {
-            on action.edited &&
+        for slot, action in self.draft {
+            on slot >= self.scope_start &&
+                action.edited &&
                 action.history_index == index &&
                 action.redoable &&
                 !action.enabled => return yes
@@ -167,4 +175,354 @@ impl RepeatRecording {
         return no
     }
 
+}
+
+-- Explicit tags form a stable, bounded recipe format independent of enum
+-- layout.
+REPEAT_DIRECTIONS :: [
+    Direction.Left,
+    Direction.Right,
+    Direction.Up,
+    Direction.Down,
+    Direction.Home,
+    Direction.End,
+    Direction.First,
+    Direction.Last,
+    Direction.WordBack,
+    Direction.WordForward,
+    Direction.WordEnd,
+    Direction.PageUp,
+    Direction.PageDown,
+    Direction.ParagraphBack,
+    Direction.ParagraphForward,
+    Direction.ScrollUp,
+    Direction.ScrollDown,
+]
+
+impl RepeatRecording {
+
+    pub encode :: fn (self: ^Self, encoded: ^Encoder) {
+        encoded.text("ME/REPEAT/1")
+        count : u64 = 0
+        for action in self.saved {
+            on action.enabled => count += 1
+        }
+        encoded.number(count)
+        for action in self.saved {
+            on !action.enabled => again
+            tag := on action.command {
+                Move { direction: _, count: _, extend: _ }  => 1
+                InsertText(_)                               => 2
+                EnterInsert(_)                              => 3
+                Backspace                                   => 4
+                DeleteWordBack                              => 5
+                Tab                                         => 6
+                Delete                                      => 7
+                DeleteLines(_)                              => 8
+                Escape                                      => 9
+                Duplicate                                   => 10
+                SelectWord(_)                               => 11
+                SelectLine(_)                               => 12
+                NextWordInstance(_)                         => 13
+                MatchBrace                                  => 14
+                Copy                                        => 15
+                Cut                                         => 16
+                Paste                                       => 17
+                Change                                      => 18
+                ChangeLine                                  => 19
+                CommandLine(_)                              => 20
+                else                                        => 0
+            }
+            first  : u64 = 0
+            second : u64 = 0
+            third  : u64 = 0
+
+            on action.command {
+                Move { direction, count, extend } => {
+                    first = count.as(u64)
+                    for index, value in REPEAT_DIRECTIONS {
+                        on value^ == direction => second = index.as(u64)
+                    }
+                    third = on extend {
+                        yes   => 1
+                        else  => 0
+                    }
+                }
+
+                EnterInsert(value)       => first = value.as(u64)
+                DeleteLines(value)       => first = value.as(u64)
+                SelectWord(value)        => first = value.as(u64)
+                SelectLine(value)        => first = value.as(u64)
+                NextWordInstance(value)  => first = value.as(u64)
+
+                else => {
+                }
+            }
+            encoded.number(tag.as(u64))
+            encoded.number(first)
+            encoded.number(second)
+            encoded.number(third)
+            encoded.text(bytes_text(action.text))
+        }
+        encoded.number(fingerprint(bytes_text(encoded.bytes)))
+    }
+
+    pub decode :: fn (self: ^Self, bytes: string) -> void\string {
+        on bytes.count < 8 ||
+            bytes.count > 1245184 => return "Invalid recording size"!
+        check := Decoder { bytes offset: bytes.count - 8 }
+        on check.number()? != fingerprint(bytes[..bytes.count - 8]) => return "Recording checksum failed"!
+        reader := Decoder { bytes: bytes[..bytes.count - 8] offset: 0 }
+        on reader.text()? != "ME/REPEAT/1" => return "Unsupported recording "
+            +"version"!
+        count := reader.number()?
+        on count > 4096 ||
+            count > ((reader.bytes.count - reader.offset) / 40).as(u64) => return "Invalid recording action count"!
+        loaded : RepeatRecording
+        defer loaded.release()
+        for _ in [0 .. count] {
+            tag    := reader.number()?
+            first  := reader.number()?
+            second := reader.number()?
+            third  := reader.number()?
+            text   := reader.text()?
+
+            on text.count > 1048576 - loaded.bytes ||
+                first > 1000000 ||
+                third > 1 => return "Invalid recording action"!
+            on tag == 2 => on text.utf8_validate() {
+                _valid => {
+                }
+
+                _invalid! => return "Invalid recording UTF-8"!
+            }
+            on tag == 1 &&
+                second >= REPEAT_DIRECTIONS.count.as(u64) => return "Invalid "
+                +"recording direction"!
+            on tag == 3 &&
+                first != 'i'.as(u64) &&
+                first != 'a'.as(u64) &&
+                first != 'A'.as(u64) &&
+                first != 'I'.as(u64) &&
+                first != 'o'.as(u64) &&
+                first != 'O'.as(u64) => return "Invalid recording Insert "
+                +"command"!
+            command := on tag {
+                1     => Command.Move { direction: REPEAT_DIRECTIONS[second.as(usize)] count: first.as(usize) extend: third == 1 }
+                2     => Command.InsertText(text)
+                3     => Command.EnterInsert(first.as(u32))
+                4     => Command.Backspace
+                5     => Command.DeleteWordBack
+                6     => Command.Tab
+                7     => Command.Delete
+                8     => Command.DeleteLines(first.as(usize))
+                9     => Command.Escape
+                10    => Command.Duplicate
+                11    => Command.SelectWord(first.as(usize))
+                12    => Command.SelectLine(first.as(usize))
+                13    => Command.NextWordInstance(first.as(usize))
+                14    => Command.MatchBrace
+                15    => Command.Copy
+                16    => Command.Cut
+                17    => Command.Paste
+                18    => Command.Change
+                19    => Command.ChangeLine
+                20    => Command.CommandLine(text)
+                else  => return "Unknown recording action"!
+            }
+            loaded.append(command, 0, 0)
+        }
+        on reader.offset != reader.bytes.count => return "Trailing recording "
+            +"data"!
+        previous := self.saved
+        self.saved = loaded.draft
+        loaded.draft = previous
+    }
+
+}
+
+test "recording codec retains owned enabled actions and rejects corrupt input atomically" {
+    original : RepeatRecording
+    defer original.release()
+    original.append(Command.EnterInsert('i'.as(u32)), 0, 0)
+    original.append(Command.InsertText("é👩‍💻"), 0, 1)
+    original.append(Command.Escape, 1, 1)
+    original.append(Command.Move { direction: WordForward count: 3 extend: yes },
+                    1,
+                    1)
+    original.append(Command.CommandLine("e path with spaces.txt"), 0, 0)
+    original.append(Command.Delete, 1, 2)
+    original.draft[5].enabled = no
+    original.finish()
+    encoded : Encoder
+    defer encoded.bytes.free()
+    original.encode(^encoded)
+    recovered : RepeatRecording
+    defer recovered.release()
+    on recovered.decode(bytes_text(encoded.bytes)) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert recovered.saved.count == 5
+    assert bytes_text(recovered.saved[1].text) == "é👩‍💻"
+    assert bytes_text(recovered.saved[4].text) == "e path with spaces.txt"
+    on recovered.saved[3].invocation() {
+        Move { direction, count, extend } => {
+            assert direction == Direction.WordForward && count == 3 && extend
+        }
+
+        else => {
+            assert no
+        }
+    }
+    encoded.bytes[0] += 1
+    on recovered.decode(bytes_text(encoded.bytes)) {
+        _success => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    assert recovered.saved.count == 5 && bytes_text(recovered.saved[1].text) == "é👩‍💻"
+    encoded.bytes.clear()
+    original.clear_draft()
+    original.finish()
+    original.encode(^encoded)
+    on recovered.decode(bytes_text(encoded.bytes)) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert recovered.saved.count == 0
+}
+
+test "recording codec rejects unknown tags and invalid direction or Insert values" {
+    for tag in [0.as(u64), 1, 3, 99] {
+        encoded : Encoder
+        defer encoded.bytes.free()
+        encoded.text("ME/REPEAT/1")
+        encoded.number(1)
+        encoded.number(tag^)
+        encoded.number(999999)
+        encoded.number(999999)
+        encoded.number(0)
+        encoded.text("")
+        encoded.number(fingerprint(bytes_text(encoded.bytes)))
+        recording : RepeatRecording
+        defer recording.release()
+        on recording.decode(bytes_text(encoded.bytes)) {
+            _success => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+        assert recording.saved.count == 0
+    }
+}
+
+test "recording codec round trips every supported command and byte filenames" {
+    recording : RepeatRecording
+    defer recording.release()
+    commands := [
+        Command.EnterInsert('O'.as(u32)),
+        Command.InsertText("""
+            a
+            """),
+        Command.CommandLine("e byte-\xff.txt"),
+        Command.Backspace,
+        Command.DeleteWordBack,
+        Command.Tab,
+        Command.Delete,
+        Command.DeleteLines(3),
+        Command.Escape,
+        Command.Duplicate,
+        Command.SelectWord(4),
+        Command.SelectLine(5),
+        Command.NextWordInstance(6),
+        Command.MatchBrace,
+        Command.Copy,
+        Command.Cut,
+        Command.Paste,
+        Command.Change,
+        Command.ChangeLine,
+    ]
+    for command in commands {
+        recording.append(command^, 0, 0)
+    }
+    for direction in REPEAT_DIRECTIONS {
+        recording.append(Command.Move { direction: direction^ count: 123 extend: yes },
+                         0,
+                         0)
+    }
+    recording.finish()
+    encoded : Encoder
+    defer encoded.bytes.free()
+    recording.encode(^encoded)
+    loaded : RepeatRecording
+    defer loaded.release()
+    on loaded.decode(bytes_text(encoded.bytes)) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    roundtrip : Encoder
+    defer roundtrip.bytes.free()
+    loaded.encode(^roundtrip)
+    assert bytes_text(roundtrip.bytes) == bytes_text(encoded.bytes)
+}
+
+test "recording codec rejects excessive counts malformed text and trailing data" {
+    for variant in [0.as(usize), 1, 2] {
+        encoded : Encoder
+        defer encoded.bytes.free()
+        encoded.text("ME/REPEAT/1")
+        encoded.number(on variant^ == 0 {
+            yes   => 4097
+            else  => 1
+        })
+        encoded.number(2)
+        encoded.number(0)
+        encoded.number(0)
+        encoded.number(0)
+        encoded.text(on variant^ == 1 {
+            yes   => "\xff"
+            else  => "valid"
+        })
+        on variant^ == 2 => encoded.number(42)
+        encoded.number(fingerprint(bytes_text(encoded.bytes)))
+        recording : RepeatRecording
+        defer recording.release()
+        recording.append(Command.Copy, 0, 0)
+        recording.finish()
+        on recording.decode(bytes_text(encoded.bytes)) {
+            _success => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+        assert recording.saved.count == 1
+        on recording.saved[0].invocation() {
+            Copy => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+    }
 }

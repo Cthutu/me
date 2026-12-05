@@ -1891,3 +1891,44 @@ pass/failure), `_tmp/t48-terminal-remaining.log` (all 90 remaining passed),
 `_tmp/t48-completion-final.log`, `_tmp/t48-check-final.log` and
 `_tmp/t48-release-final.log`. Broad validation resets the iteration count to zero.
 Commit/push and required installation evidence are recorded on the agreed panel.
+
+
+## T49 — Persistent macros and : command playback — 5 December 2026
+
+Linux verification of the pulled completion/hover/signature and viewport features
+passes against the installed release. New PTYs keep these integrations covered.
+Completed recipes now persist per startup folder in a versioned, checksummed,
+bounded atomic sidecar under the existing continuation lock. Restarts and -r
+retain the recipe; [] clears it; cancelled drafts/quit leave the previous one.
+Corrupt files remain untouched and report an error. Pending command input is
+owned by its normal UI; record only submitted command text, resolving unnamed
+save filename prompts before capture. Byte filenames retain their bytes.
+
+Command recording supports explicit file/buffer changes and establishes an undo
+correction boundary after each command. Corrections use an action-scope boundary
+as well as a document history index, preventing collisions across buffers.
+Playback stores indices rather than pointers into document arrays, groups edits
+between commands, pauses for formatting/modal decisions/output, shows PLAY and
+stops future steps on Ctrl+G, save refusal or failure. Completed side effects
+remain. Text-only playback retains the existing grouped undo/redo behaviour.
+
+Seven recording, twelve repeat-focused and one Ctrl+G native checks pass (some
+coverage overlaps); three earlier assistance checks pass. Four new release macro
+PTYs and the three existing repeat/cancellation debug PTYs pass; two assistance/
+viewport Linux PTYs pass. Type/release/format/Python/diff checks pass. Detailed
+logs and the unchanged full-suite cadence are in testing.md. No new Windows run.
+
+The Nerd formatter converted a valid escaped byte such as "\xff" into raw 0xff,
+invalidating UTF-8 source. Fixed strict sequence handling in all string emitters
+in e74c0be4. Valid UTF-8 stays readable; isolated, truncated, overlong, surrogate
+and out-of-range bytes stay escaped. Debug/release format fixtures/workflow and
+LLVM/C runtime byte assertions pass. A stale array-view LLVM snapshot is updated
+separately in 04cb0e83; focused checks resolve the daily gate's two failures.
+Both are merged/pushed to Nerd main and installed directly from ~/nerd. The
+completed clean worktree and local/remote branch are removed, with logs retained.
+
+Commit/push and ME installation are reported in the session. The configured
+PanelCraft space e0efb8b4-1017-4492-80db-9b5e4af606c2 is not present on this
+machine's server, which exposes only Life and the legacy ME — MS1 space. The
+legacy panel was left unchanged rather than recreating the missing panel or
+rewriting the dashboard IDs established on the other PC.

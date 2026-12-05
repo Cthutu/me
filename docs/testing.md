@@ -12,13 +12,14 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **0** (T48 full validation).
+- Completed rounds since the latest broad Linux validation: **3**
+  (pulled viewport controls, LSP assistance and T49).
 - Latest full native run: 2026-12-02 T48, **261 tests passed**.
 - Latest full Linux terminal coverage: 2026-12-02 T48, **92 scenarios passed**
   across the initial two passed scenarios and all 90 resumed scenarios after the
   legacy Output Ctrl+G fix. See the T48 entry below.
-- Latest Windows full native run remains T38, **223 tests passed**; later focused
-  Windows results are recorded below.
+- Latest Windows full native run: 2026-12-02 LSP assistance, **259 tests passed**.
+  Later focused Windows results are recorded below.
 - Latest Windows terminal run: release ConPTY passed Unicode/CRLF saves,
   continuation, discovery, formatting, real LSP/F12 navigation and the LSP panel.
   The panel scenario verifies file integrity after process exit.
@@ -291,3 +292,55 @@ native console records. The previous release failed mouse-mode negotiation
 under ConPTY. `tests/windows_wheel.py` checks the real handshake, scrolling both
 ways and typing at the unchanged caret; rebuilt release passes. Included in
 `just test-terminal` on Windows. Full Nerd daily gate was not repeated.
+
+
+## T49 — Linux assistance and persistent command macros — 5 December 2026
+
+Focused checks only; the 2 December full Linux run remains the broad result.
+Three assistance native tests pass. Real Linux PTYs pass completion acceptance,
+hover, signature/retrigger, viewport-only wheel scrolling and zz/zt/zb, using the
+pulled installed editor. These two scenarios are now in the Linux harness.
+
+Seven recording native tests pass, including bounded codec corruption checks,
+all-command/byte-filename round trips, deliberate buffer switches and correction
+scope isolation. Twelve repeat-focused native tests pass (overlap with recording
+coverage); the Ctrl+G native regression separately passes. Two concurrent native
+invocations initially collided on the generated test object's fixed filename;
+the affected Ctrl+G check was rerun sequentially and passed. No compiler change
+was needed for that collision.
+
+All four new macro scenarios pass on release: restart/clear/draft preservation
+and corrupt-file retention, completed unnamed save filenames, delayed/failed
+formatting and Ctrl+G, and overwrite refusal/approval. The existing repeat_recording,
+repeat_failure and recording_cancel PTYs also pass on the debug build; the
+final release recording_cancel scenario passes too. Type
+check, release build, reviewed formatting, Python syntax and diff checks pass.
+Existing repeat_recording now expects restart persistence instead of session-only
+loss. No full ME suite or Windows execution was repeated this round.
+
+Logs: `_tmp/linux-assistance-native.log`, `_tmp/linux-assistance.log`,
+`_tmp/linux-viewport.log`, `_tmp/macro-native-final.log`,
+`_tmp/macro-repeat-native.log`, `_tmp/macro-cancel-native-final.log`,
+`_tmp/macro-existing-terminal.log`, `_tmp/macro-cancel-terminal.log`,
+`_tmp/macro-release-terminal-final.log`, `_tmp/macro-release-cancel-final.log`,
+`_tmp/macro-check-final.log` and
+`_tmp/macro-release-final.log`.
+
+A byte-filename regression exposed Nerd format emitting raw invalid UTF-8 from
+hex-escaped byte strings. Fix `e74c0be4` preserves escaped invalid bytes and
+readable valid Unicode in ordinary/C/triple/interpolated and fallback strings.
+Regression reproduced on the previous installed compiler; all 37 format fixture
+groups and formatter-workflow checks pass in debug/release. Both compiler profiles
+pass format idempotence and actual byte assertions with LLVM/C output. The source
+and modules are installed directly from ~/nerd main; no ME workaround was added.
+
+The once-daily full Nerd gate found only an obsolete LLVM snapshot left by the
+pulled array-view change: **79 passed, two failed stages, two platform skips**.
+Snapshot refresh `04cb0e83` resolves both failed language stages; focused debug
+and release library-API checks pass. The full gate was not repeated, following
+the daily rule. Retained evidence:
+`/home/matt/nerd/_test-results/20261205T003820Z-284371b1/summary.json` (daily),
+`/home/matt/nerd/_test-results/20261205T004542Z-cc88912b/summary.json` (format),
+`/home/matt/nerd/_test-results/20261205T004544Z-73f0c5c3/summary.json` (snapshot).
+Both commits are pushed on agent/main; completed clean worktree and temporary
+local/remote branch removed after retention/process checks.

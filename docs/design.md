@@ -1622,7 +1622,7 @@ delivery below uses the stated defaults; customisation/storage interfaces,
 recognition overrides and provider lifecycle/concrete providers remain open.
 Later modes milestones are not yet scoped.
 Originally recorded as future work alongside T8, T9 is now the active milestone.
-The remaining macro-persistence and command-playback fixes remain queued.
+T49 delivers the agreed macro-persistence and command-playback follow-ups below.
 
 ### Built-in Markdown delivery
 
@@ -2410,3 +2410,39 @@ by request ID and discarded when the document identity/revision, pane, cursor
 or editing mode changes. Individual requests expire after ten seconds without
 terminating the language server. This initial feature targets named Nerd files;
 Ruff remains the Python diagnostics/format provider.
+
+
+## Persistent recording and command playback — T49
+
+Completed recipes persist per startup folder beside the continuation snapshot,
+in `snapshot.repeat`. This separate, versioned/checksummed bounded file avoids a
+snapshot migration and retains the completed recipe when ordinary file starts
+or -r clear document continuation. Use the existing continuation owner/lock;
+secondary/non-persisting sessions do not read or write this file. Persist only
+on successful finish, including an empty finish to clear. Draft cancellation,
+quit and failed loading leave the previous stored recipe untouched. Failed
+writes report that the new recipe remains in memory; atomic replacement keeps
+the previous disk file. Unknown tags/versions, excessive counts/bytes, malformed
+text payloads, invalid directions and checksum/trailing data are rejected before
+replacing the live recipe. Filename command payloads preserve arbitrary bytes.
+
+Capture submitted : commands with owned raw arguments, after completion of the
+prompt's editing/completion. An unnamed :w records its eventual filename command,
+not an incomplete save prompt. Successful command dispatch is captured; an
+asynchronous request that later fails remains a captured attempted command.
+Quit commands retain cancellation semantics and are not captured. Direct
+non-recordable keyboard commands remain refused. Commands may deliberately
+change the current buffer; re-establish recording scope afterwards. Undo/redo
+corrections cannot cross that boundary or affect actions from earlier buffers.
+
+Playback executes semantic steps, pausing across formatting, modal decisions,
+file selection, rename and output jobs. Interactive choices are requested again,
+not implicitly approved. An overwrite refusal, save failure or Ctrl+G stops
+pending playback before later edits. PLAY marks pending playback. Ordinary
+editing outside a modal UI also stops a waiting replay. Completed side effects
+are retained. Group each editing stretch between : commands as one undo step;
+formatting retains its independent undo step. Text-only replay retains its
+existing single undo unit, including partial failure and navigation-only redo.
+
+These policies supersede the session-only/current-buffer/prompt restrictions in
+section 32. The continuation document codec remains unchanged.

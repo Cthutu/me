@@ -4,8 +4,8 @@ use characters
 use document
 use editor
 use key_diagnostics
-use language_assist
 use labelled_find
+use language_assist
 use leader_menu
 use modes
 use native
@@ -200,6 +200,7 @@ impl Terminal {
         }
         self.editor.output_job.poll()
         self.editor.poll_format(^self.scratch)
+        self.editor.poll_repeat(^self.scratch)
         self.editor.language.poll(^self.scratch, ^self.editor.workspace)
         self.editor.python_language.python = yes
         self.editor.python_language.poll(^self.scratch, ^self.editor.workspace)
@@ -1385,8 +1386,12 @@ impl Terminal {
                     }
                 }
             }
-            recording := on active && editor.recording.active { yes => " REC" else => "" }
-            status    := self.scratch.pr($"{recording}{persistence}{conflict}{missing}{modified} │ {caret_line + 1}:{display_column(doc.text(), doc.line_start(caret_line), view.selection.active) + 1}{count} │ {text_view.document_id + 1}/{editor.workspace.documents.count} │ {path}")
+            recording := on {
+                active && editor.recording.active   => " REC"
+                active && editor.recording.playing  => " PLAY"
+                else                                => ""
+            }
+            status := self.scratch.pr($"{recording}{persistence}{conflict}{missing}{modified} │ {caret_line + 1}:{display_column(doc.text(), doc.line_start(caret_line), view.selection.active) + 1}{count} │ {text_view.document_id + 1}/{editor.workspace.documents.count} │ {path}")
 
             self.text(0, status_y, badge, PAPER, caret_paper, width)
             status_width := on width > badge_width {
@@ -2678,7 +2683,7 @@ test "wheel events preserve cursor and assistance popup stays bounded" {
     terminal.editor.language.has_completion = yes
     terminal.editor.schedule_assistance('c'.as(u32))
     on terminal.editor.assist_ui.parse("{\"result\":[{\"label\":\"name\",\"detail\":\"st"
-    +"ring\"}]}", ^entry.text) {
+    +"ring\"\}]\}", ^entry.text) {
         _ok => {
         }
 
