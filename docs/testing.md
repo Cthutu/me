@@ -24,10 +24,9 @@ from ~/nerd/main; installed/release hashes match. Its worktree and merged branch
 are removed. Source formatting uses the fixed installed compiler.
 
 ME f0aa96a is pushed to origin/main. Reviewed formatting, type checking, Python
-syntax and diff checks pass. The release build succeeds. `just install` could
-not replace the running installed me.exe (WinError 32); the user has been asked
-to close it before retrying. Release SHA-256:
-B3A39B26EC53EABD8503617760646A626B1F4F0AAED4E8CBC24C2CB9684A4086.
+syntax and diff checks pass. After the user closed the running editor,
+`just install` completed on Windows. Installed/release SHA-256 hashes match:
+E958D5378D190F95C27EFD0C4DBBA7BF108171D1A61717119AAA04448A1F2C71.
 
 ## T58–T60 — Buffer commands, special names and PATH — 8 December 2026
 
