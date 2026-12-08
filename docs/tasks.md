@@ -1,10 +1,13 @@
 # Agreed tasks
 
-## T61 — Concise highlighted signature popup — validating
+## T61 — Concise highlighted signature popup — awaiting installation
 
 Remove the heading and argument-index line; highlight the active argument in a
 compact signature popup. Preserve completion and hover presentation. Include
 Unicode, wrapping, overload and invalid-metadata regression coverage.
+ME f0aa96a is pushed to origin/main; three focussed native tests, the real Windows
+Nerd popup check and type checking pass. Release builds, but Windows installation
+is waiting for the running installed me.exe to close (WinError 32).
 
 Nerd formatter blocker f254b7f4 is validated, pushed to main and installed from
 ~/nerd. It escapes literal braces in wrapped string continuations; the dedicated
