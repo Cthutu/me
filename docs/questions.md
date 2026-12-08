@@ -49,14 +49,17 @@ new user agreements and remain open to hands-on feedback.
   line, and l/j towards the next line.
 - Agreed: move symbol hover from Shift+K to uppercase `Z` in Normal mode.
   Preserve Space k for focusing the pane above.
+- Agreed: with no selection, a starter selects the current unit. With an existing
+  selection, it preserves the exact range and anchor and changes the movement
+  unit; subsequent movement aligns the active end to the new unit boundary.
 - Lowercase `w` selects the current word; subsequent `l` includes the next word.
 - Shift+HJKL/cursor keys start character selection when no selection is active.
   During selection they fine-tune the active end: H/L by character, J/K to a
   character position on the previous/next line.
 - An `s` prefix can introduce other starters. `sf` selecting the current function,
   followed by J/K moving through functions/declarations, is an example to explore.
-- Open: starter behaviour with an existing selection; structural movement versus
-  shifted character movement; structural units and their boundaries after
+- Open: structural movement versus shifted character movement; structural units
+  and their boundaries after
   fine-tuning. The sf example needs a separate language-aware boundary contract.
 - No selection implementation is authorised by this discussion alone.
 

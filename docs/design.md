@@ -2464,6 +2464,8 @@ first restores the word boundary before subsequent movement adds another word.
 Escape leaves selection mode and collapses to the active end. Keep `q` for line
 selection, with h/k extending towards the previous line and l/j towards the next.
 Move symbol hover to uppercase `Z`, freeing Shift+K while preserving Space k for
-pane focus. Starter behaviour with an existing selection and structural units
-remain open in questions.md. Existing implemented selection rules remain in
+pane focus. With no selection, starters select the current unit; with an existing
+selection, they preserve the exact range and anchor and change the movement unit.
+Subsequent movement aligns the active end to the new unit boundary. Structural
+units remain open in questions.md. Existing implemented selection rules remain in
 effect while the discussion continues.

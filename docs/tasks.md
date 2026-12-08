@@ -3,20 +3,22 @@
 This list backs the single PanelCraft task panel. Only explicit agreements become
 tasks; optional ideas and open interaction choices remain labelled as such.
 
-## T50 — Absolute numbers during command entry — validated; installation pending
+## T50 — Absolute numbers during command entry — done
 
 - Show absolute line numbers in every visible pane while the `:` prompt is open.
 - Restore usual numbering on closing the prompt; search prompts keep their usual
   behaviour. Preserve current-line emphasis, gutter width and viewport state.
 - Add a focused rendering regression for scrolled split panes and prompt closure.
 - Windows rendering regression, type check, reviewed formatting and release
-  build pass. Daily Nerd gate is running; installation follows commit/push.
+  build pass. Commit 1417f70 is pushed to origin/main and installed on Windows;
+  installed/release hashes match. Daily Nerd gate evidence is in testing.md.
 
-## Selection revision discussion — in progress
+## Selection revision discussion — basic model agreed; structural units open
 
 - Discuss Matt's proposed selection interactions before agreeing implementation.
 - Unit-based extension and Shift fine-tuning proposal recorded in questions.md.
-- No revised selection behaviour has yet been agreed for implementation.
+- Character/word/line model decisions recorded; implementation has not begun.
+- Structural selection such as sf remains a separate open design topic.
 
 ## T0 — Replace the ME panels — completed
 

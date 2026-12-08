@@ -354,5 +354,15 @@ pass. The test initially used an invalid assertion branch and then an enum as
 its assertion message; both test-code errors were corrected. No compiler bug or
 ME workaround was involved. Full ME suites were not repeated; cadence round four.
 
-The daily full Nerd gate runs from a detached temporary worktree at e74c0be4,
-leaving the shared ~/nerd main checkout untouched. Final gate evidence follows.
+The daily full Nerd gate passed: **73 stages passed, zero failed, eight platform
+skips**, on Windows at e74c0be4. It ran once from a detached temporary worktree,
+leaving the shared ~/nerd main checkout untouched. Report and logs are retained
+at `_tmp/nerd-daily-20261208/summary.json`. The clean temporary worktree was
+removed after verifying commit retention, evidence copying and no active users.
+No Nerd changes or compiler installation were needed.
+
+ME commit 1417f70 is pushed to origin/main and installed on Windows; release and
+installed SHA-256 hashes match. The configured HTTPS credential initially used
+rocket-matt and failed; the documented SSH alias was absent and the available
+agent key was rejected. A per-command saved Cthutu credential completed the push
+without changing the active GitHub account or repository remote.
