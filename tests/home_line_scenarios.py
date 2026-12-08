@@ -41,11 +41,11 @@ def run(binary, folder, session_type):
         session.quit()
 
     for name, source, keys, expected in [
-        ('block-up', b'head\none\ntwo\ntail', b'jqq' + UP, b'one\ntwo\nhead\ntail'),
-        ('block-down', b'head\none\ntwo\ntail', b'jqq' + DOWN, b'head\ntail\none\ntwo'),
-        ('counted-down', b'head\none\ntwo\ntail', b'q2' + DOWN, b'one\ntwo\nhead\ntail'),
-        ('last-up-crlf', b'head\r\none\r\nlast', b'jjq' + UP, b'head\r\nlast\r\none'),
-        ('keep-final-newline', b'head\none\n', b'q' + DOWN, b'one\nhead\n'),
+        ('block-up', b'head\none\ntwo\ntail', b'jvv' + UP, b'one\ntwo\nhead\ntail'),
+        ('block-down', b'head\none\ntwo\ntail', b'jvv' + DOWN, b'head\ntail\none\ntwo'),
+        ('counted-down', b'head\none\ntwo\ntail', b'v2' + DOWN, b'one\ntwo\nhead\ntail'),
+        ('last-up-crlf', b'head\r\none\r\nlast', b'jjv' + UP, b'head\r\nlast\r\none'),
+        ('keep-final-newline', b'head\none\n', b'v' + DOWN, b'one\nhead\n'),
     ]:
         path = folder / (name + '.txt')
         path.write_bytes(source)
@@ -61,17 +61,17 @@ def run(binary, folder, session_type):
     path = folder / 'moved-selection.txt'
     path.write_bytes(b'head\none\ntwo\ntail')
     with session_type(binary, folder, path.name) as session:
-        session.send(b'jqq' + UP + UP + b'iX')
+        session.send(b'jvv' + UP + UP + b'iX')
         saved(session, path, b'Xhead\ntail')
         session.quit()
 
     path = folder / 'move-macro.txt'
     path.write_bytes(b'a\nb\nc\nd')
     with session_type(binary, folder, path.name) as session:
-        session.send(b'[q' + DOWN + b']')
+        session.send(b'[v' + DOWN + b']')
         saved(session, path, b'b\na\nc\nd')
-        session.send(b'\x11')
-        session.drain(1)
+        session.send('q')
+        session.wait()
     with session_type(binary, folder) as session:
         session.send('.')
         saved(session, path, b'b\nd\na\nc')

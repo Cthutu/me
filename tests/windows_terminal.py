@@ -114,6 +114,8 @@ class Session:
         return self.send(':' + command + '\r', 0.3)
     def quit(self):
         self.command('q')
+        self.wait()
+    def wait(self):
         assert wait(self.process.process, 5000) == 0, bytes(self.output[-3000:])
         code = w.DWORD()
         checked(exit_code(self.process.process, c.byref(code)))

@@ -1953,3 +1953,12 @@ Partial line ranges report an error. Paragraph/function units remain future
 work. Native and real-terminal verification details are in testing.md.
 Commit 2f14bbc is pushed to origin/main and installed on Windows; executable
 hashes match the release build.
+
+## T54 Normal binding revision — 8 December 2026
+
+Normal q safely quits with snapshot preservation; Ctrl+Q is unbound. v selects
+lines, y/x/p copy/cut/paste, and n/N selects next/previous matches. :q! remains
+explicit, Insert/prompt text remains literal, and persisted semantic macros keep
+their meaning. Keyboard, quit, line and real-input snapshot/clipboard/search
+regressions pass; updated selection and Home/line-movement suites also pass.
+See testing.md for evidence and platform scope.

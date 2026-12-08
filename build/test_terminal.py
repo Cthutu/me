@@ -11,4 +11,6 @@ if result == 0 and os.name == 'nt':
     result = subprocess.call([sys.executable, 'tests/windows_selection.py', *sys.argv[1:]])
 if result == 0 and os.name == 'nt':
     result = subprocess.call([sys.executable, 'tests/windows_home_lines.py', *sys.argv[1:]])
+if result == 0 and os.name == 'nt':
+    result = subprocess.call([sys.executable, 'tests/windows_bindings.py', *sys.argv[1:]])
 raise SystemExit(result)

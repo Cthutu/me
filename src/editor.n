@@ -3069,11 +3069,6 @@ impl Editor {
         }
         on key.action != TermKeyAction.Release && key.scan_code == TermScanCode.Q && (key.modifiers & TERM_MOD_CONTROL) != 0 => {
             self.suppress_character = key.character != nil
-            on self.execute(scratch, Command.Quit) {
-                _success => {
-                }
-                error! => self.tell(error)
-            }
             return
         }
         on self.diagnostics.active => {
@@ -3349,14 +3344,7 @@ impl Editor {
             on rune == 27 => self.lsp_issues = no
             return
         }
-        on rune == 17 => {
-            on self.execute(scratch, Command.Quit) {
-                _success => {
-                }
-                error! => self.tell(error)
-            }
-            return
-        }
+        on rune == 17 => return
         on self.renaming.previewing => {
             on self.rename_character(scratch, rune) {
                 _success => {
@@ -4540,7 +4528,7 @@ test "Ctrl+Backspace deletes previous Unicode words or selections as one mode-pr
     }
 }
 
-test "hjkl preserve graphemes and preferred columns while q keeps linewise selection and prompts stay literal" {
+test "hjkl preserve graphemes and preferred columns while v keeps linewise selection and prompts stay literal" {
     scratch : arena
     defer scratch.done()
     editor : Editor
@@ -4566,9 +4554,9 @@ test "hjkl preserve graphemes and preferred columns while q keeps linewise selec
     assert view.state == Interaction.Normal && doc.history.count == 0
     view.place(doc, 0, no)
     editor.character(^scratch, '2'.as(u32))
-    editor.character(^scratch, 'q'.as(u32))
+    editor.character(^scratch, 'v'.as(u32))
     assert view.linewise && view.selection.start() == 0 && view.selection.end() == 17
-    editor.character(^scratch, 'q'.as(u32))
+    editor.character(^scratch, 'v'.as(u32))
     assert view.selection.end() == doc.text().count
     editor.character(^scratch, 'h'.as(u32))
     assert view.selection.anchor == 0 && view.selection.active == 17 && view.linewise
@@ -5994,7 +5982,7 @@ on "linux" {
 
 }
 
-test "Ctrl Q quit semantics cancel a draft and retain unsafe-session protection" {
+test "Normal q quit semantics cancel a draft and retain unsafe-session protection" {
     editor : Editor
     defer editor.release()
     scratch : arena
@@ -6019,14 +6007,14 @@ test "Ctrl Q quit semantics cancel a draft and retain unsafe-session protection"
     }
     editor.recording.saved.push(RecordedAction { command: Command.Copy enabled: yes ... })
     editor.recording.active = yes
-    on editor.execute(^scratch, Command.Quit) {
-        _success => {
-            assert no
-        }
-
-        _error! => {
-        }
-    }
+    editor.key(^scratch,
+               { scan_code: Q modifiers: TERM_MOD_CONTROL character: 'q'.as(u32) ... })
+    editor.character(^scratch, 'q'.as(u32))
+    editor.character(^scratch, 17)
+    assert editor.recording.active && !editor.quit
+    assert editor.workspace.active_document().text.text() == "dirty"
+    editor.workspace.active_view().interaction.state = Interaction.Normal
+    editor.character(^scratch, 'q'.as(u32))
     assert !editor.quit && !editor.recording.active
     assert editor.recording.saved.count == 1
     assert editor.workspace.active_document().text.text() == "dirty"
@@ -6173,14 +6161,14 @@ test {
     }
 
     exercise_line_changes :: fn () -> void\string {
-        for keys in ["cc", "qc"] {
+        for keys in ["cc", "vc"] {
             check_line_change("before\n    old\nafter", 12, keys^, "before\n    \nafter", 11)?
             check_line_change("before\r\n\t  old\r\nafter", 12, keys^, "before\r\n\t  \r\nafter", 11)?
             check_line_change("    😀tail", 8, keys^, "    ", 4)?
             check_line_change("\t  ", 0, keys^, "\t  ", 3)?
             check_line_change("", 0, keys^, "", 0)?
         }
-        check_line_change("  one\n    two\nnext", 2, "qjc", "  \nnext", 2)?
+        check_line_change("  one\n    two\nnext", 2, "vjc", "  \nnext", 2)?
         check_line_change("word next", 2, "Wc", " next", 0)?
     }
 
@@ -6215,7 +6203,7 @@ test {
         editor.execute(^scratch, Command.Undo)?
         assert editor.workspace.views[1].interaction.selection.active == 7
         assert editor.workspace.views[1].interaction.selection.unit == SelectionUnit.Word
-        repeat_keys(^editor, ^scratch, "qHy")
+        repeat_keys(^editor, ^scratch, "vHy")
         assert bytes_text(editor.clipboard.bytes) == "one two" && !editor.clipboard.linewise
         assert editor.workspace.active_view().interaction.selection.unit == SelectionUnit.Line
         editor.execute(^scratch, Command.Escape)?
@@ -6285,7 +6273,7 @@ test {
             _error! => return "Line movement fixture failed"!
         }
         view.place(doc, 5, no)
-        repeat_keys(^editor, ^scratch, "qq")
+        repeat_keys(^editor, ^scratch, "vv")
         own(^editor.clipboard.bytes, "keep")
         editor.key(^scratch, { scan_code: ArrowUp modifiers: TERM_MOD_ALT ... })
         assert doc.text() == "one\ntwo\nhead\ntail" && doc.applied == 1
@@ -6303,7 +6291,7 @@ test {
         editor.execute(^scratch, Command.Redo)?
         assert doc.text() == "head\none\ntwo\ntail"
         view.place(doc, 5, no)
-        repeat_keys(^editor, ^scratch, "qH")
+        repeat_keys(^editor, ^scratch, "vH")
         editor.key(^scratch, { scan_code: ArrowUp modifiers: TERM_MOD_ALT ... })
         assert doc.applied == 2 && bytes_text(editor.message) == "Select "
             +"complete lines to move"

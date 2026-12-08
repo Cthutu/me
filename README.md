@@ -120,8 +120,8 @@ these letters remain literal text in Insert and prompts.
 | `f` then a character | Label visible matches in the focused pane, then type a label to jump |
 | F2 | Prompt for a Nerd symbol rename and apply on Enter |
 | F5 / F7 | Run / build or lint the saved current file using its mode |
-| `q` | Select the current line; repeat to extend; switch an existing selection to line units |
-| `y` / `x` / `v` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
+| `v` | Select the current line; repeat to extend; switch an existing selection to line units |
+| `y` / `x` / `p` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` / `cc` | Change a selection / current line and enter Insert; line changes retain indentation and the line ending |
 | `d` | Delete an existing selection immediately; otherwise begin pending `dd` |
 | `dd` / `3dd` | Delete the current line / three lines; retain Normal and clipboard |
@@ -130,7 +130,7 @@ these letters remain literal text in Insert and prompts.
 | Ctrl+D | Duplicate selected lines below (keeping the copy selected), or the current line at the same display column; clear character selections; one undo |
 | Ctrl+Z / Ctrl+R | Undo / redo |
 | Ctrl+S | Save active document; unnamed opens `:w ` |
-| Ctrl+Q | Quit like `:q`, preserving unsaved work in the continuation snapshot |
+| Normal `q` | Quit like `:q`, preserving unsaved work in the continuation snapshot; Ctrl+Q is unbound |
 | Ctrl+N | New unnamed buffer in the current pane; start in Normal |
 | Normal `[` / `]` / `.` | Start recording / finish recording / replay |
 | Ctrl+G | Cancel recording or pending playback; preserve completed edits and the previous macro |
@@ -238,8 +238,8 @@ Legacy Ctrl+H/Ctrl+Backspace remappings cannot be distinguished from ordinary
 Backspace without configuration or enhanced keyboard reporting.
 
 Positive Normal counts prefix arrows, `h`/`j`/`k`/`l`, word/paragraph/page
-movement, `w`/`e`/`b`, `W`, `*` and `q`. For example, `3j` moves down three lines and `3q` selects
-three lines; `qjj` or `qqq` also selects three lines. Repeating the current
+movement, `w`/`e`/`b`, `W`, `*` and `v`. For example, `3j` moves down three lines and `3v` selects
+three lines; `vjj` or `vvv` also selects three lines. Repeating the current
 starter extends forwards by its unit: `www` selects three words, as does `w2w`.
 Changing to a different starter preserves the exact range and anchor and changes
 only its movement unit. Repeats after Shift fine-tuning first restore the boundary.
@@ -301,9 +301,11 @@ source/caret/dependency changes. Provider and validation errors return to the
 name field with the entered name intact. Find and rename are
 unavailable during macro recording; `*` and `%` are recordable semantic commands.
 
-Ctrl+Q works from editing, prompts and popups, including during recording. It
-uses the same checkpoint/failure safeguards as `:q`, without saving backing files;
-quitting cancels the draft recording and preserves the previous completed macro.
+Normal `q` uses the same checkpoint/failure safeguards as `:q`, without saving
+backing files. Quitting cancels a draft recording and preserves the previous
+completed macro. `q` remains literal in Insert and prompts; popups retain their
+own input handling. Ctrl+Q is unbound in both enhanced and legacy terminal input.
+`:q!` remains the explicit discard command.
 
 A count also prefixes `dd` for line deletion. Pending `d` waits for its second
 `d`; Escape cancels, and an invalid continuation cancels with an error.
@@ -470,7 +472,7 @@ messages and popups stay distinct.
 - Enter keeps the match-start caret without selection/highlights. Escape
   restores the pre-search caret/scroll and clears selection. Arrows cancel the
   preview before moving from that restored position.
-- `n` always selects the next match; `p` always selects the previous one. The
+- `n` always selects the next match; `N` always selects the previous one. The
   active selection has a different background from passive matches. Repeats
   skip the active occurrence. Ordinary movement/editing clears highlights.
 - Confirmed and cancelled terms are remembered; an empty prompt reuses the last
@@ -790,7 +792,7 @@ runtime dependencies. `just test-terminal` selects the ConPTY suite on Windows
 and the existing PTY suite on Linux. See [testing](docs/testing.md) for current
 validation and prerequisite compiler integration status.
 
-On Windows, Normal `y`/`x`/`v` use the system clipboard for Unicode text. ME's own
+On Windows, Normal `y`/`x`/`p` use the system clipboard for Unicode text. ME's own
 linewise copies retain linewise paste behaviour until the clipboard changes.
 Other clipboard formats are not pasted as text; a busy clipboard reports an
 error. Empty/no-newline buffers display LF as their default.

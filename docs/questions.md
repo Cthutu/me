@@ -13,6 +13,10 @@ new user agreements and remain open to hands-on feedback.
 
 ## Latest decisions
 
+- T54: Normal q quits with snapshot preservation; Ctrl+Q is unbound. v selects
+  lines, y copies, x cuts, p pastes, and n/N selects next/previous search matches.
+  This supersedes q line selection, v paste and p previous-match bindings below.
+
 - T53: Home/Normal 0 stages through first non-whitespace, column 1 and file start.
   Alt+Left/H jumps back (H confirmed); Alt+Up/Down moves line selections. Paragraph
   and function support follows when those selection units are implemented.

@@ -220,15 +220,18 @@ def cli_files(binary, folder):
     assert rejected.returncode == 2 and b"[filename ...]" in rejected.stderr
 
 
-def control_quit(binary, folder):
+def normal_quit(binary, folder):
     path = folder / "unsaved.txt"
     with Session(binary, folder, "-r", path.name) as session:
         session.send("iunsaved")
         session.send(b"\x11")
+        assert session.process.poll() is None
+        session.normal()
+        session.send("q")
         session.wait()
-    assert not path.exists(), "Ctrl+Q saved the backing file"
+    assert not path.exists(), "Normal q saved the backing file"
     with Session(binary, folder) as session:
-        assert b"unsaved" in screen(session), "Ctrl+Q did not checkpoint unsaved edits"
+        assert b"unsaved" in screen(session), "Normal q did not checkpoint unsaved edits"
         session.send(b"\x1b[113;5:3u")
         assert session.process.poll() is None, "Ctrl+Q release quit the editor"
         session.send(b"\x1b[H[iA")
@@ -236,16 +239,25 @@ def control_quit(binary, folder):
         session.send("]")
         session.send("[iB")
         session.send(b"\x1b[113;5;17u\x1b[113;5:3u")
+        assert session.process.poll() is None
+        session.normal()
+        session.send("q")
         session.wait()
     with Session(binary, folder) as session:
         assert b"ABunsaved" in screen(session), screen(session)
         session.send(",")
         session.send(b"\x11")
+        assert session.process.poll() is None
+        session.normal()
+        session.send("q")
         session.wait()
     with Session(binary, folder) as session:
         assert b"ABunsaved" in screen(session)
         session.send(":e unfinished")
         session.send(b"\x11")
+        assert session.process.poll() is None
+        session.normal()
+        session.send("q")
         session.wait()
     assert not path.exists() and not (folder / "unfinished").exists()
 
@@ -1581,14 +1593,14 @@ def hjkl_and_line_selection(binary, folder):
         session.send(b"\x1a\x13")
         assert path.read_text() == original
         session.send(b"\x1b[1;5H")
-        session.send("2qx")
+        session.send("2vx")
         session.send(b"\x13")
-        assert path.read_text() == "a👩‍💻bc", "2q did not select two complete lines"
+        assert path.read_text() == "a👩‍💻bc", "2v did not select two complete lines"
         session.send(b"\x1a\x13")
         session.send(b"\x1b[1;5H")
-        session.send("qjx")
+        session.send("vjx")
         session.send(b"\x13")
-        assert path.read_text() == "a👩‍💻bc", "repeated q did not extend the line selection"
+        assert path.read_text() == "a👩‍💻bc", "line motion did not extend the line selection"
         session.send(b"\x1a\x13")
         session.send(b"\x1b[1;5H")
         session.send("iqhjkl")
@@ -1689,7 +1701,7 @@ def duplicate_selection(binary, folder):
     block = b"one\r\ntwo\n"
     path.write_bytes(block + b"three")
     with Session(binary, folder, "-r", "duplicate.txt") as session:
-        session.send("2q")
+        session.send("2v")
         session.send(b"\x04")
         session.send(b"\x04")
         session.send(b"\x13")
@@ -1810,7 +1822,7 @@ def file_completion_tab(binary, folder):
 
 
 def change_line(binary, folder):
-    for keys in ("cc", "qc"):
+    for keys in ("cc", "vc"):
         case = folder / keys
         case.mkdir()
         path = case / "source.txt"
@@ -2234,6 +2246,11 @@ def selection_units(binary, folder):
 
 def home_line_movement(binary, folder):
     from home_line_scenarios import run
+    run(binary, folder, Session)
+
+
+def normal_bindings(binary, folder):
+    from binding_scenarios import run
     run(binary, folder, Session)
 
 
@@ -3406,7 +3423,7 @@ def normal_start_and_cut(binary, folder):
     path = folder / "cut.txt"
     path.write_bytes("👩‍💻Z\r\n".encode())
     with Session(binary, folder, "-r", path.name) as session:
-        session.send("xv")
+        session.send("xp")
         session.send(b"\x13")
         assert path.read_bytes() == "👩‍💻Z\r\n".encode()
         session.send("x")  # Cut Z, keeping the emoji and CRLF intact.
@@ -4040,7 +4057,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, viewport_controls, python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, viewport_controls, python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

@@ -12,14 +12,14 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **7**
-  (pulled viewport controls, LSP assistance, T49–T53 on Windows).
+- Completed rounds since the latest broad Linux validation: **8**
+  (pulled viewport controls, LSP assistance, T49–T54 on Windows).
 - Latest full native run: 2026-12-02 T48, **261 tests passed**.
 - Latest full Linux terminal coverage: 2026-12-02 T48, **92 scenarios passed**
   across the initial two passed scenarios and all 90 resumed scenarios after the
   legacy Output Ctrl+G fix. See the T48 entry below.
 - Latest Windows full native run: 2026-12-08 T53, **272 tests passed**. Windows
-  cadence resets to zero; Linux coverage remains separate.
+  cadence is at round one (T54); Linux coverage remains separate.
 - Latest Windows terminal run: 2026-12-08 T53, ConPTY passed Unicode/CRLF saves,
   continuation, discovery, formatting, real LSP/F12 navigation and the LSP panel.
   The panel scenario verifies file integrity after process exit.
@@ -452,3 +452,28 @@ buffer after document indices shift. It passes without repeating the full gate.
 
 Commit 2f14bbc is pushed to origin/main. `just install` completed on Windows;
 installed/release ME SHA-256 hashes match. Final evidence is committed separately.
+
+## T54 — Normal binding revision — 8 December 2026
+
+Normal q uses safe snapshot quit; physical/enhanced and legacy Ctrl+Q are ignored.
+v selects lines, y/x/p copy/cut/paste, and n/N navigates next/previous search
+matches. Semantic commands and persisted macro tags are unchanged. Updated
+existing native and terminal fixtures to use v without changing literal text,
+prompt commands or Space w v pane splitting.
+
+Keyboard/imported tests: 140 pass. Focused quit tests: two pass, including ignored
+Ctrl+Q during recording and retained unsafe-session protection. Focused line
+tests: 24 pass. Reviewed formatting, just check, release build and Python syntax
+checks pass. New real Windows input tests verify v repetition/counts, y/x/p,
+n/N, literal Insert/prompt text and unbound Ctrl+Q. Normal q is verified by actual
+successful process exit, an unchanged backing file and recovered unsaved text.
+The Windows session helper now exposes the same wait-for-exit assertion as the
+Linux helper; tests no longer infer successful quit merely from a snapshot.
+Separate keypresses are used for Escape and clipboard actions in these scenarios.
+Logs: `_tmp/bindings-*.log`. No Nerd fix or workaround was needed; today's daily
+Nerd gate and the recently passed full ME suites were not repeated.
+
+The updated selection and Home/line-movement ConPTY suites also pass with v,
+including repeated/count-prefixed selection, fine-tuning, snapshot versions 1–5,
+Alt line movement and persisted macro replay. Linux fixtures share these changes
+but were not executed on Windows. Windows cadence round one.

@@ -2514,3 +2514,17 @@ positions, preserving mixed endings and missing final newlines. The terminal
 empty line after a final newline is not a movable neighbour. Undo/redo uses the
 ordinary caret/history policy; macro persistence includes the new operation.
 New structural units remain future work, not part of this implementation.
+
+## Normal bindings — T54, 8 December 2026
+
+Agreed: Normal q replaces Ctrl+Q for snapshot-preserving quit. Ctrl+Q is removed,
+including enhanced physical-key reports and legacy byte 17; it does not become
+discard-quit. :q! remains explicit. q is ordinary text in Insert and prompts;
+modal UI retains ownership. Safe quit still cancels draft recording, preserves
+the last completed macro and refuses unsafe exits when checkpointing is unavailable.
+
+v replaces q for line selection, including repetition, counts, unit switching
+and Alt+Up/Down movement. y remains copy, x remains cut, p replaces v for paste.
+N replaces p for the previous search match; n remains next. These bindings
+supersede the earlier key assignments while retaining their semantic operations,
+including typed clipboard behaviour and persisted macro compatibility.

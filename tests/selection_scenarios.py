@@ -15,8 +15,8 @@ def continuation_versions(binary, folder, session_type):
     path.write_bytes(b'one two three')
     with session_type(binary, folder, path.name) as session:
         session.send('w')
-        session.send(b'\x11')
-        session.drain(1)
+        session.send('q')
+        session.wait()
     snapshot = next((folder / 'home').rglob('snapshot'))
     data = snapshot.read_bytes()
     offset = 0
@@ -90,15 +90,15 @@ def run(binary, folder, session_type):
         ('repeated-word', 'one two three four', b'wwwiX', b'X four'),
         ('counted-repeat', 'one two three four', b'w2wiX', b'X four'),
         ('repeat-alias', 'one two three four', b'wWWiX', b'X four'),
-        ('repeated-line', 'one\ntwo\nthree\nfour', b'qqqiX', b'Xfour'),
-        ('counted-line-repeat', 'one\ntwo\nthree\nfour', b'q2qiX', b'Xfour'),
+        ('repeated-line', 'one\ntwo\nthree\nfour', b'vvviX', b'Xfour'),
+        ('counted-line-repeat', 'one\ntwo\nthree\nfour', b'v2viX', b'Xfour'),
         ('repeat-fine-tune', 'one two three', b'wwHwiX', b'X three'),
         ('word', 'one two three', b'wlHliX', b'X three'),
         ('character', 'é👩‍💻 tail', b'LliX', b'X tail'),
         ('shift-arrow', 'é👩‍💻 tail', b'\x1b[1;2CliX', b'X tail'),
-        ('line-trim', 'one\nTWO\nlast', b'qjHiX', b'X\nlast'),
-        ('line-restore', 'one\nTWO\nlast', b'qjHliX', b'Xlast'),
-        ('switch-unit', 'one two three', b'wqHiX', b'Xe two three'),
+        ('line-trim', 'one\nTWO\nlast', b'vjHiX', b'X\nlast'),
+        ('line-restore', 'one\nTWO\nlast', b'vjHliX', b'Xlast'),
+        ('switch-unit', 'one two three', b'wvHiX', b'Xe two three'),
         ('vertical-word', 'one two\nabc def\n', b'wjiX', b'X def\n'),
     ]
     for name, original, keys, expected in cases:
@@ -122,9 +122,9 @@ def run(binary, folder, session_type):
     path.write_text('one two three', encoding='utf-8')
     with session_type(binary, folder, path.name) as session:
         session.send('w')
-        # Ctrl+Q preserves the selection; the :q helper deliberately uses Escape.
-        session.send(b'\x11')
-        session.drain(1)
+        # Normal q preserves the selection; the :q helper deliberately uses Escape.
+        session.send('q')
+        session.wait()
     with session_type(binary, folder) as session:
         session.send('liX')
         saved(session, path, b'X three')

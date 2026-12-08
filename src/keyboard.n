@@ -134,7 +134,7 @@ impl Keyboard {
             on key.scan_code {
                 Q => {
                     self.suppress_text = key.character != nil
-                    return Command.Quit
+                    return nil
                 }
 
                 N => {
@@ -278,7 +278,6 @@ impl Keyboard {
                 return Command.NewBuffer
             }
 
-            17  => return Command.Quit
             23  => return Command.CloseBuffer
             19  => return Command.Save
             26  => return Command.Undo
@@ -381,7 +380,7 @@ impl Keyboard {
             extend: rune == 'H'.as(u32) || rune == 'J'.as(u32) || rune == 'K'.as(u32) || rune == 'L'.as(u32)
         }
         on count > 1 &&
-            rune != 'q'.as(u32) &&
+            rune != 'v'.as(u32) &&
             rune != '*'.as(u32) &&
             rune != 'w'.as(u32) &&
             rune != 'W'.as(u32) => return Command.Error("Command does not "
@@ -393,17 +392,18 @@ impl Keyboard {
             'f'.as(u32)                                                                   => Command.BeginFind
             'i'.as(u32), 'a'.as(u32), 'A'.as(u32), 'I'.as(u32), 'o'.as(u32), 'O'.as(u32)  => Command.EnterInsert(rune)
             'w'.as(u32), 'W'.as(u32)                                                      => Command.SelectWord(count)
-            'q'.as(u32)                                                                   => Command.SelectLine(count)
+            'v'.as(u32)                                                                   => Command.SelectLine(count)
+            'q'.as(u32)                                                                   => Command.Quit
             '['.as(u32)                                                                   => Command.RecordStart
             ']'.as(u32)                                                                   => Command.RecordStop
             '.'.as(u32)                                                                   => Command.Replay
             ','.as(u32)                                                                   => Command.BufferPicker
             'y'.as(u32)                                                                   => Command.Copy
             'x'.as(u32)                                                                   => Command.Cut
-            'v'.as(u32)                                                                   => Command.Paste
+            'p'.as(u32)                                                                   => Command.Paste
             ':'.as(u32), '/'.as(u32), '?'.as(u32)                                         => Command.Prompt(rune)
             'n'.as(u32)                                                                   => Command.SearchNext(no)
-            'p'.as(u32)                                                                   => Command.SearchNext(yes)
+            'N'.as(u32)                                                                   => Command.SearchNext(yes)
             else                                                                          => Command.Error("Unknown Normal command")
         }
     }
@@ -524,7 +524,7 @@ test "keyboard counts emit commands rather than directly moving a view" {
     assert keyboard.count == 0
 }
 
-test "Normal hjkl emit counted arrow-equivalent moves and q selects lines without changing Insert text" {
+test "Normal hjkl emit counted arrow-equivalent moves and v selects lines without changing Insert text" {
     keyboard   : Keyboard
     keys                      := "hjkl"
     directions : [4]Direction =
@@ -556,9 +556,9 @@ test "Normal hjkl emit counted arrow-equivalent moves and q selects lines withou
         }
         assert keyboard.character(keys[index].as(u32), Interaction.Insert) == nil
     }
-    assert keyboard.character('q'.as(u32), Interaction.Insert) == nil
+    assert keyboard.character('v'.as(u32), Interaction.Insert) == nil
     assert keyboard.character('3'.as(u32), Interaction.Normal) == nil
-    on keyboard.character('q'.as(u32), Interaction.Normal) {
+    on keyboard.character('v'.as(u32), Interaction.Normal) {
         command => {
             on command {
                 SelectLine(count) => {
@@ -840,36 +840,27 @@ test "word movement and whole-word W selection keep counts and Insert literals" 
     }
 }
 
-test "Ctrl Q maps to quit and ignores release reports" {
+test "Normal q quits while Ctrl Q is unbound and editing letters stay literal" {
     keyboard : Keyboard
-    on keyboard.key({ scan_code: TermScanCode.Q modifiers: TERM_MOD_CONTROL character: 17.as(u32) ... }) {
-        command => on command {
-            Quit => {
-            }
-
-            else => {
-                assert no
-            }
-        }
-
-        else => {
-            assert no
-        }
-    }
+    assert keyboard.key({ scan_code: Q modifiers: TERM_MOD_CONTROL character: 17.as(u32) ... }) == nil
     assert keyboard.character(17, Interaction.Insert) == nil
-    assert keyboard.key({ scan_code: TermScanCode.Q action: TermKeyAction.Release modifiers: TERM_MOD_CONTROL ... }) == nil
-    on keyboard.character(17, Interaction.Normal) {
-        command => on command {
-            Quit => {
+    assert keyboard.key({ scan_code: Q action: Release modifiers: TERM_MOD_CONTROL ... }) == nil
+    assert keyboard.character(17, Interaction.Normal) == nil
+    for rune in "qvpxyN" {
+        assert keyboard.character(rune^.as(u32), Interaction.Insert) == nil
+    }
+    keys     := "qvpxyNn"
+    expected := [Command.Quit, Command.SelectLine(1), Command.Paste, Command.Cut, Command.Copy, Command.SearchNext(yes), Command.SearchNext(no)]
+
+    for index, rune in keys {
+        on keyboard.character(rune^.as(u32), Interaction.Normal) {
+            command => {
+                assert command == expected[index]
             }
 
             else => {
                 assert no
             }
-        }
-
-        else => {
-            assert no
         }
     }
 }
