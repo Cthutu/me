@@ -1951,3 +1951,5 @@ runtime identities. Alt+Up/Down moves complete line selections, preserving the
 selection and ordinary history/macro semantics, including missing final newlines.
 Partial line ranges report an error. Paragraph/function units remain future
 work. Native and real-terminal verification details are in testing.md.
+Commit 2f14bbc is pushed to origin/main and installed on Windows; executable
+hashes match the release build.

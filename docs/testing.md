@@ -449,3 +449,6 @@ The broader Windows terminal runner also passes existing open/save, continuation
 discovery, formatter, LSP/F12, issues-panel, wheel and selection suites. A further
 focused history regression confirms closed unnamed targets cannot alias another
 buffer after document indices shift. It passes without repeating the full gate.
+
+Commit 2f14bbc is pushed to origin/main. `just install` completed on Windows;
+installed/release ME SHA-256 hashes match. Final evidence is committed separately.
