@@ -8,6 +8,8 @@ the existing checked rename flow. :doctor checks tool discovery and runs
 nerd doctor asynchronously, opening a coloured report buffer. Windows process
 capture preserves failing exit codes and both output streams. See languages.md
 for setup and limits, and testing.md for validation and platform scope.
+Commit 517dd0a is pushed to origin/main and installed on Windows. Installed and
+release executable SHA-256 hashes match.
 
 **MS1 complete: implemented, runnable, and debug/release regression-tested.**
 This tracker and PanelCraft are manually maintained, not automatic local-file

@@ -3,19 +3,22 @@
 This list backs the single PanelCraft task panel. Only explicit agreements become
 tasks; optional ideas and open interaction choices remain labelled as such.
 
-## T55 — JSON, YAML and C# language support — validated
+## T55 — JSON, YAML and C# language support — done
 
 Recognition, highlighting, indentation, brace matching, language-server features
 and formatting on save. Include cross-platform tooling and regression checks.
 Implemented and Windows-validated, including C# hover/rename and ignored-file
 formatting protection. Full native/terminal and focussed results are in testing.md.
+Commit 517dd0a is pushed to origin/main and installed on Windows; installed and
+release executable hashes match.
 
-## T56 — Cross-platform :doctor — validated
+## T56 — Cross-platform :doctor — done
 
 Analyse language tools and external dependencies on Windows and Linux, run
 `nerd doctor`, and generate a report buffer with dedicated coloured presentation.
 Implemented and Windows-validated with real successful and missing-tool reports.
 Linux shares the implementation and test scenarios; execution remains unverified.
+Delivered in 517dd0a, pushed to origin/main and installed on Windows.
 
 ## T50 — Absolute numbers during command entry — done
 

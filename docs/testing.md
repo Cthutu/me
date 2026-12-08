@@ -29,6 +29,9 @@ ignored paths; saves now reject empty output for non-empty source.
 The new native guard regression and a real ignored-file save both pass against
 the final release build, with original source bytes preserved. No broad suite
 was repeated for this isolated save guard.
+Commit 517dd0a is pushed to origin/main. `just install` completed on Windows;
+installed/release SHA-256 hashes match. Publication and installation evidence is
+recorded separately so the installed source commit remains identifiable.
 
 Keep writing regression tests. For routine iteration, invoke a small relevant
 set as needed; do not run the full suite or repeat a matrix of debug/release/
