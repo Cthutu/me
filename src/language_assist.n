@@ -3,6 +3,7 @@ use document
 use json
 use native
 use navigation
+use search
 use std.text
 
 pub AssistItem :: plex {
@@ -14,18 +15,34 @@ pub AssistItem :: plex {
 }
 
 pub LanguageAssist :: plex {
-    kind     u32  -- c: completion, s: signature, h: hover
-    pending  bool
-    sent     bool
-    view_id  usize
-    identity u64
-    revision u64
-    caret    usize
-    selected usize
-    scroll   usize
-    items    [..]AssistItem
-    text     [..]u8
-    pool     arena
+    kind            u32  -- c: completion, s: signature, h: hover
+    pending         bool
+    sent            bool
+    view_id         usize
+    identity        u64
+    revision        u64
+    caret           usize
+    selected        usize
+    parameter_start usize
+    parameter_end   usize
+    scroll          usize
+    items           [..]AssistItem
+    text            [..]u8
+    pool            arena
+}
+
+-- Signature label offsets use UTF-16 units, including surrogate pairs.
+signature_offset :: fn (label: string, target: u64) -> ?usize {
+    offset : usize = 0
+    units  : u64   = 0
+
+    for offset < label.count && units < target {
+        (rune, size) := utf8_decode(label[offset..].as([]u8))
+        units  += on rune > 0xffff { yes => 2.as(u64) else => 1.as(u64) }
+        offset += size
+    }
+    on units != target => return nil
+    return offset
 }
 
 pub identifier_byte :: fn (byte: u8) -> bool {
@@ -78,6 +95,8 @@ impl LanguageAssist {
         self.sent = no
         self.kind = 0
         self.selected = 0
+        self.parameter_start = 0
+        self.parameter_end = 0
         self.scroll = 0
         self.items.clear()
         self.text.clear()
@@ -121,7 +140,66 @@ impl LanguageAssist {
             parameter := reader.integer(reader.field(chosen, "activeParameter")) \ (reader.integer(reader.field(result, "activeParameter")) \ 0)
             label     := reader.text(reader.field(chosen, "label"))
 
-            own(^self.text, self.pool.pr($"{label}\nArgument {parameter + 1}"))
+            own(^self.text, label)
+            self.parameter_start = 0
+            self.parameter_end = 0
+            parameters := reader.field(chosen, "parameters")
+            on parameters < reader.nodes.count &&
+                reader.nodes[parameters].kind == JsonKind.Array => {
+                item                := parameters + 1
+                ordinal     : u64   = 0
+                search_from : usize = 0
+
+                for item < reader.nodes[parameters].after {
+                    part          := reader.field(item, "label")
+                    begin : usize = 0
+                    end   : usize = 0
+
+                    on part < reader.nodes.count => {
+                        on reader.nodes[part].kind {
+                            String => {
+                                value := reader.text(part)
+                                on value.count > 0 => {
+                                    on find_literal(label, value, search_from, no) => [offset] {
+                                        on offset >= search_from => {
+                                            begin       = offset
+                                            end         = offset + value.count
+                                            search_from = end
+                                        }
+                                    }
+                                }
+                            }
+
+                            Array => {
+                                on reader.nodes[part].after == part + 3 => {
+                                    on reader.integer(part + 1) => [first] {
+                                        on reader.integer(part + 2) => [last] {
+                                            on signature_offset(label, first) => [offset] {
+                                                on signature_offset(label, last) => [finish] {
+                                                    on finish >= offset => {
+                                                        begin = offset
+                                                        end   = finish
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            else => {
+                            }
+                        }
+                    }
+                    on ordinal == parameter => {
+                        self.parameter_start = begin
+                        self.parameter_end = end
+                        break
+                    }
+                    ordinal += 1
+                    item    = reader.nodes[item].after
+                }
+            }
             return
         }
         on self.kind != 'c'.as(u32) => return
@@ -213,7 +291,7 @@ test {
         ui.clear()
         ui.kind = 's'.as(u32)
         ui.parse("{\"result\":{\"signatures\":[{\"label\":\"f(a: i32, b: string)\"}],\"activeParameter\":1}}", ^doc)?
-        assert bytes_text(ui.text) == "f(a: i32, b: string)\nArgument 2"
+        assert bytes_text(ui.text) == "f(a: i32, b: string)"
         ui.clear()
         ui.kind = 'c'.as(u32)
         ui.parse("{\"result\":null}", ^doc)?
@@ -231,4 +309,89 @@ test "language assistance parses completion edits hover and signatures" {
             assert no, error
         }
     }
+}
+
+test "signature ranges honour overloads UTF16 labels and invalid metadata" {
+    doc : Document
+    defer doc.release()
+    ui : LanguageAssist
+    defer ui.release()
+    ui.clear()
+    ui.kind = 's'.as(u32)
+    on ui.parse("{\"result\":{\"signatures\":[{\"label\":\"f(a: i32, b: "
+    +"string)\",\"parameters\":[\{\"label\":[2,8]\},\{\"label\":[10,19]\}]\}],\"activeParamet"
+    +"er\":1\}\}", ^doc) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert bytes_text(ui.text)[ui.parameter_start..ui.parameter_end] == "b: "
+        +"string"
+
+    ui.clear()
+    ui.kind = 's'.as(u32)
+    on ui.parse("{\"result\":{\"signatures\":[{\"label\":\"unused()\"},{\"label\":\"f(😀"
+    +", b: "
+    +"i32)\",\"parameters\":[\{\"label\":[2,4]\},\{\"label\":[6,12]\}],\"activeParameter\":1\}"
+    +"],\"activeSignature\":1,\"activeParameter\":0\}\}", ^doc) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert bytes_text(ui.text)[ui.parameter_start..ui.parameter_end] == "b: i32"
+    ui.clear()
+    ui.kind = 's'.as(u32)
+    on ui.parse("{\"result\":{\"signatures\":[{\"label\":\"f(i32, "
+    +"i32)\",\"parameters\":[\{\"label\":\"i32\"\},\{\"label\":\"i32\"\}]\}],\"activeParameter\":1"
+    +"\}\}", ^doc) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert bytes_text(ui.text)[ui.parameter_start..ui.parameter_end] == "i32"
+    ui.clear()
+    ui.kind = 's'.as(u32)
+    on ui.parse("{\"result\":{\"signatures\":[{\"label\":\"f(😀)\",\"parameters\":[{\"la"
+    +"bel\":[3,4]\}]\}]\}\}", ^doc) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert bytes_text(ui.text)[ui.parameter_start..ui.parameter_end] == ""
+    ui.clear()
+    ui.kind = 's'.as(u32)
+    on ui.parse("{\"result\":{\"signatures\":[{\"label\":\"f(a)\",\"parameters\":[{\"label"
+    +"\":[2,90]\}]\}]\}\}", ^doc) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert bytes_text(ui.text)[ui.parameter_start..ui.parameter_end] == ""
+    ui.clear()
+    ui.kind = 's'.as(u32)
+    on ui.parse("{\"result\":{\"signatures\":[{\"label\":\"f(a)\",\"parameters\":[{\"label"
+    +"\":\"a\"\}]\}],\"activeParameter\":8\}\}", ^doc) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert bytes_text(ui.text)[ui.parameter_start..ui.parameter_end] == ""
 }

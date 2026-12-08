@@ -3054,10 +3054,10 @@ def language_assistance(binary, folder):
     with Session(binary, folder, "-r", path.name) as session:
         await_screen(session, b"LSP")
         session.send("jjA(")
-        await_screen(session, b"Signature", seconds=25)
-        await_screen(session, b"Argument")
+        await_screen(session, b"b: i32", seconds=25)
+        assert b"Argument" not in screen(session) and b"Signature" not in screen(session)
         session.send("1,")
-        await_screen(session, b"Argument 2", seconds=25)
+        await_screen(session, b"b: i32", seconds=25)
         session.normal()
         session.quit("q!")
 

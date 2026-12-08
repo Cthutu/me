@@ -1,5 +1,13 @@
 # ME design
 
+## Signature popup — agreed 8 December 2026
+
+Show only the function signature, without a title, argument index or help text.
+Highlight the current argument within that signature, including wrapped rows.
+Size the popup to its content within the active pane. Use the server's selected
+signature and parameter labels (UTF-16 ranges or text). Invalid/missing ranges
+leave the signature visible without inventing an argument highlight.
+
 ## Buffer commands and special names — agreed 8 December 2026
 
 Space b opens Buffers: b picker, k kill, i information, d current-buffer
@@ -2436,7 +2444,7 @@ rather than partially applied; no snippet support is advertised. Lists are
 bounded to 256 matching entries and the visible page follows selection.
 
 Signature help follows advertised trigger/retrigger characters and subsequent
-argument typing. It shows the active signature and argument number. Normal
+argument typing. T61 shows only the signature, highlighting the active argument. Normal
 Shift+K opens hover text; PgUp/PgDn scrolls long help and Escape dismisses.
 Markdown documentation is shown as readable source text, not interpreted HTML.
 Popups are bounded to their document pane, including tiny terminals.

@@ -1,5 +1,28 @@
 # Test cadence
 
+## T61 — Concise signature popup — 8 December 2026
+
+Show the signature alone in a popup sized to its content, with the current
+parameter highlighted across wrapped rows. Honour signature-level activeParameter
+and selected overloads; support textual labels and UTF-16 offset pairs, including
+non-BMP characters. Missing/invalid metadata leaves the signature unhighlighted.
+
+All three focussed signature tests pass, including completion/hover parsing.
+Regressions cover terminal cell colours, wrapped arguments,
+absence of a heading, overload precedence, duplicate textual labels, invalid
+UTF-16 boundaries and out-of-range parameters. Real Windows ConPTY verifies the
+concise Nerd signature appears and updates after a comma. Linux's shared real
+assistance fixture now expects signature text instead of the removed labels;
+Linux execution remains unverified. Evidence: _tmp/signature-final-tests.log and
+_tmp/signature-terminal.log. This is cadence round one since T58–T60's full gate.
+
+Nerd formatter blocker f254b7f4 escapes braces in generated +"..." continuations.
+The previous compiler fails the new regression. All 38 formatter fixtures pass
+on debug and release; runtime byte preservation and idempotence pass. Today's
+daily full gate was reused. The fix is pushed to Nerd main and installed directly
+from ~/nerd/main; installed/release hashes match. Its worktree and merged branch
+are removed. Source formatting uses the fixed installed compiler.
+
 ## T58–T60 — Buffer commands, special names and PATH — 8 December 2026
 
 All 287 native tests and the Windows terminal suites pass. The broader gate

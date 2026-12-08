@@ -711,11 +711,19 @@ impl Terminal {
             bounds.width == 0 ||
             bounds.height < 2 => return
         on ui.items.count == 0 && ui.text.count == 0 => return
+        signature  := ui.kind == 's'.as(u32)
+        title_rows := on signature { yes => 0.as(usize) else => 1.as(usize) }
+
         width := on bounds.width > 80 {
             yes   => 80.as(usize)
             else  => bounds.width
         }
         on width < 4 => return
+        on signature => {
+            wanted := display_column(bytes_text(ui.text), 0, ui.text.count) + 2
+            on wanted < width => width = wanted
+            on width < 4 => width = 4
+        }
         inner                := width - 2
         content : [..]string
 
@@ -738,13 +746,13 @@ impl Terminal {
 
             else => content = message_rows(bytes_text(ui.text), inner)
         }
-        available := on bounds.height > 16 { yes => 16.as(usize) else => bounds.height - 1 }
-        height    := content.count + 1
+        available := on bounds.height > 16 { yes => 16.as(usize) else => bounds.height - title_rows }
+        height    := content.count + title_rows
 
         on height > available => height = available
-        on height < 2 => return
-        maximum := on content.count > height - 1 {
-            yes   => content.count - (height - 1)
+        on height <= title_rows => return
+        maximum := on content.count > height - title_rows {
+            yes   => content.count - (height - title_rows)
             else  => 0
         }
         on ui.scroll > maximum => ui.scroll = maximum
@@ -768,8 +776,8 @@ impl Terminal {
         }
         self.glyphs.resize_undefined_to(kept)
         for row in [0.as(usize) .. height] {
-            selected := ui.items.count > 0 && row > 0 && start + row - 1 == ui.selected
-            paper := on row == 0 {
+            selected := ui.items.count > 0 && row >= title_rows && start + row - title_rows == ui.selected
+            paper := on row < title_rows {
                 yes => MENU_CAP
 
                 else => on selected { yes => SELECT else => MENU_PAPER }
@@ -777,15 +785,43 @@ impl Terminal {
             for x in [left .. left + width] {
                 self.set(x, top + row, ' '.as(u32), INK, paper)
             }
-            on row > 0 => {
-                index := row - 1 + (on ui.items.count == 0 { yes => ui.scroll else => 0 })
-                on index < content.count => self.text(left + 1, top + row, content[index], INK, paper, inner)
+            on row >= title_rows => {
+                index := row - title_rows + (on ui.items.count == 0 { yes => ui.scroll else => 0 })
+                on index < content.count => {
+                    part := content[index]
+                    on signature {
+                        yes => {
+                            base           := part.data.as(usize) - ui.text.data.as(usize)
+                            offset : usize = 0
+                            column : usize = 0
+
+                            for offset < part.count && column < inner {
+                                next  := next_character(part, offset)
+                                cells := character_width(part, offset, column)
+
+                                on cells == 0 => cells = 1
+                                on column + cells > inner => break
+                                active := base + offset < ui.parameter_end && base + next > ui.parameter_start
+                                self.character(left + 1 + column,
+                                               top + row,
+                                               part[offset..next],
+                                               cells,
+                                               INK,
+                                               on active { yes => SELECT else => paper })
+                                column += cells
+                                offset = next
+                            }
+                        }
+
+                        else => self.text(left + 1, top + row, part, INK, paper, inner)
+                    }
+                }
             }
         }
+        on signature => return
         title := on ui.kind {
             'c'.as(u32)  => "Completion - arrows select, Tab/Enter accept, Esc "
                 +"close"
-            's'.as(u32)  => "Signature - Esc close"
             else         => "Hover - PgUp/PgDn scroll, Esc close"
         }
         self.text(left + 1, top, title, MENU_KEY, MENU_CAP, inner)
@@ -2759,4 +2795,56 @@ test "wheel events preserve cursor and assistance popup stays bounded" {
         }
     }
     assert entry.text.text() == "obj.na\n1\n2\n3\n4\n5\n6\n7\n8\n9"
+}
+
+test "signature popup shows only the signature and highlights the argument across wraps" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    own(^entry.path, "/signature.n")
+    on entry.text.load("f(") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^terminal.editor.workspace.active_view().interaction
+    view.state = Interaction.Insert
+    view.selection.collapse(2)
+    terminal.paint(40, 16)
+    terminal.editor.language.has_signature = yes
+    terminal.editor.schedule_assistance('s'.as(u32))
+    on terminal.editor.assist_ui.parse("{\"result\":{\"signatures\":[{\"label\":\"f(a:"
+    +" i32, b: "
+    +"string)\",\"parameters\":[\{\"label\":[2,8]\},\{\"label\":[10,19]\}]\}],\"activeParamet"
+    +"er\":1\}\}", ^entry.text) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    terminal.editor.assist_ui.pending = no
+    for width in [40.as(usize), 16, 12] {
+        terminal.paint(width^, 16)
+        highlighted : usize = 0
+        headings    : usize = 0
+
+        for cell in terminal.cells {
+            on cell.paper == SELECT &&
+                cell.rune != ' '.as(u32) => highlighted += 1
+            on cell.paper == MENU_CAP => headings += 1
+        }
+        assert highlighted == 8
+        assert headings == 0
+        for glyph in terminal.glyphs {
+            assert glyph.x < width^ && glyph.y < 16
+        }
+    }
+    assert entry.text.text() == "f("
 }

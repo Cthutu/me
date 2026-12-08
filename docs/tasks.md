@@ -1,5 +1,15 @@
 # Agreed tasks
 
+## T61 — Concise highlighted signature popup — validating
+
+Remove the heading and argument-index line; highlight the active argument in a
+compact signature popup. Preserve completion and hover presentation. Include
+Unicode, wrapping, overload and invalid-metadata regression coverage.
+
+Nerd formatter blocker f254b7f4 is validated, pushed to main and installed from
+~/nerd. It escapes literal braces in wrapped string continuations; the dedicated
+worktree and local branch are removed. Today's daily full gate was reused.
+
 ## T58 — Buffer submenu — done
 
 Space bb picker, bk kill with Y/N discard confirmation, bi information, bd

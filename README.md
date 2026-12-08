@@ -812,5 +812,5 @@ error. Empty/no-newline buffers display LF as their default.
   quarter-height placement.
 - In Nerd Insert mode, `.`/server triggers or Ctrl+Space open completion.
   Up/Down selects, Tab/Enter accepts, Escape closes.
-- Function calls show signature help and the active argument number.
+- Function calls show a compact signature popup with the active argument highlighted.
 - Normal `Z` opens symbol hover; PgUp/PgDn scrolls and Escape closes.
