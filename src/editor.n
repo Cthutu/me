@@ -147,6 +147,11 @@ pub Editor :: plex {
     doctor_job                Doctor
     output_command            [..]u8
     output_visible            bool
+    buffer_information        bool
+    buffer_diagnostics        bool
+    close_pending             bool
+    close_identity            u64
+    close_revision            u64
     workspace                 Workspace
     completion                PromptCompletion
     overwrite                 SaveConfirmation
@@ -262,7 +267,8 @@ impl Editor {
         }
         on entry.path.count == 0 || entry.modified() => return "Save the "
             +"current file before Run or Build"!
-        self.output_job.start(scratch, [action.tool, action.verb, bytes_text(entry.path)])?
+        launch := resolve_tool(scratch, action.tool)?
+        self.output_job.start(scratch, [action.tool, action.verb, bytes_text(entry.path)], executable_override = launch.executable)?
         own(^self.output_command, scratch.pr($"{action.tool} {action.verb} {display_text(scratch, bytes_text(entry.path), single_line = yes)}"))
         self.open_output()
     }
@@ -271,14 +277,37 @@ impl Editor {
         self.output_visible = yes
     }
     pub show_doctor_report :: fn (self: ^Self) {
-        self.workspace.add_empty()
+        target := self.workspace.documents.count
+        for id, entry in self.workspace.documents {
+            on entry.report_mode => {
+                target = id break
+            }
+        }
+        on target == self.workspace.documents.count {
+            yes => self.workspace.add_empty() else => {
+                on !self.workspace.focus_document(target) => {
+                    self.tell("Cannot focus Doctor report") return
+                }
+            }
+        }
         entry := self.workspace.active_document()
         entry.report_mode = yes
         entry.text.read_only = yes
         on entry.text.load(bytes_text(self.doctor_job.report)) {
             _success => {
             }
-            _error! => self.tell("Cannot load doctor report")
+            _error! => {
+                self.tell("Cannot load doctor report") return
+            }
+        }
+        target = self.workspace.active_view().document_id
+        for view in self.workspace.views {
+            on view.document_id == target => {
+                view.interaction.place(^entry.text, 0, no)
+                view.interaction.state = Interaction.Normal
+                view.interaction.top = 0
+                view.interaction.horizontal = 0
+            }
         }
         self.changed()
     }
@@ -1247,9 +1276,7 @@ impl Editor {
         folder := bytes_text(self.workspace.folder)
         for id in self.workspace.access_order {
             entry := ^self.workspace.documents[id^]
-            path := on entry.path.count == 0 {
-                yes => "[unnamed]" else => bytes_text(entry.path)
-            }
+            path := entry.display_name()
             on folder.count > 0 && path.count > folder.count && path[.. folder.count] == folder && path[folder.count] == '/' => path = path[folder.count + 1 ..]
             current := on id^ == active {
                 yes => ">" else => " "
@@ -1347,6 +1374,17 @@ impl Editor {
         target := on document_id {
             id => id else => self.workspace.active_view().document_id
         }
+        on !force && self.workspace.documents[target].modified() => {
+            entry := ^self.workspace.documents[target]
+            on entry.navigation_identity == 0 => {
+                self.jump_identities += 1 entry.navigation_identity = self.jump_identities
+            }
+            self.close_identity = entry.navigation_identity
+            self.close_revision = entry.text.storage.revision()
+            self.close_pending = yes
+            self.show_close_confirmation(scratch)
+            return
+        }
         self.workspace.kill_document(target, force)?
         self.formatting.cancel()
         on normalise => self.workspace.active_view().interaction.state = Interaction.Normal
@@ -1359,6 +1397,30 @@ impl Editor {
         }
         self.tell("Buffer killed")
     }
+    show_close_confirmation :: fn (self: ^Self, scratch: ^arena) {
+        for entry in self.workspace.documents {
+            on entry.navigation_identity == self.close_identity => {
+                self.tell(scratch.pr($"Discard unsaved changes and close {display_text(scratch, entry.display_name(), single_line = yes)}? Y/N"))
+                return
+            }
+        }
+    }
+    confirm_close :: fn (self: ^Self, scratch: ^arena, rune: u32) -> void\string {
+        on rune == 27 || rune == 'n'.as(u32) || rune == 'N'.as(u32) => {
+            self.close_pending = no self.tell("Close cancelled") return
+        }
+        on rune != 'y'.as(u32) && rune != 'Y'.as(u32) => return
+        self.close_pending = no
+        for id, entry in self.workspace.documents {
+            on entry.navigation_identity == self.close_identity => {
+                on entry.text.storage.revision() != self.close_revision => return "Buffer changed; close cancelled"!
+                self.close_buffer(scratch, force = yes, normalise = yes, document_id = id)?
+                return
+            }
+        }
+        return "Buffer is no longer open; close cancelled"!
+    }
+
     pub close_picked_buffer :: fn (self: ^Self, scratch: ^arena) {
         on self.picker.chosen() => [id] {
             query := scratch.pr(bytes_text(self.picker.query))
@@ -1373,6 +1435,7 @@ impl Editor {
             }
             -- Document IDs shift on removal, so rebuild candidates and preview
             -- targets from the workspace rather than retaining stale entries.
+            on self.close_pending => return
             self.open_buffer_picker(scratch)
             self.picker.insert(query)
             self.picker.caret = caret
@@ -1739,9 +1802,7 @@ impl Editor {
                 modified := on entry.modified() {
                     yes => "*" else => " "
                 }
-                path := on entry.path.count == 0 {
-                    yes => "[unnamed]" else => bytes_text(entry.path)
-                }
+                path := entry.display_name()
                 listing = scratch.pr($"{listing}{marker}{id + 1}{modified} {path}\n")
             }
             self.tell(listing)
@@ -2098,7 +2159,7 @@ impl Editor {
         self.recording.scope_start = self.recording.draft.count
     }
     repeat_busy :: fn (self: ^Self) -> bool {
-        return self.formatting.active || self.overwrite.active || self.confirmation.active || self.picker.active || self.prompt_kind != 0 || self.renaming.pending || self.renaming.previewing || self.lsp_issues || self.diagnostics.active || self.output_job.running
+        return self.close_pending || self.formatting.active || self.overwrite.active || self.confirmation.active || self.picker.active || self.prompt_kind != 0 || self.renaming.pending || self.renaming.previewing || self.lsp_issues || self.diagnostics.active || self.output_job.running
     }
     end_replay_group :: fn (self: ^Self) {
         on !self.replay_group => return
@@ -2179,6 +2240,17 @@ impl Editor {
         self.continue_replay(scratch)?
     }
     pub execute :: fn (self: ^Self, scratch: ^arena, command: Command) -> void\string {
+        on self.close_pending => {
+            on command {
+                Escape => self.confirm_close(scratch, 27)?
+                InsertText(text) => {
+                    on text.count == 1 => self.confirm_close(scratch, text[0].as(u32))?
+                }
+                else => {
+                }
+            }
+            return
+        }
         self.poll_repeat(scratch)
         on self.recording.playing => {
             on command {
@@ -2958,7 +3030,49 @@ impl Editor {
         !self.active_language().failed && self.active_language().current(^self.workspace)
     }
 
+    pub panel_title :: fn (self: ^Self) -> string {
+        return on {
+            self.output_visible => "Output" self.buffer_information => "Buffer "
+                +"information" self.buffer_diagnostics => "Buffer diagnostics" else => "Diagnostics"
+        }
+    }
+    pub panel_report :: fn (self: ^Self, scratch: ^arena) -> string {
+        on self.output_visible => return self.output_report(scratch)
+        entry := self.workspace.active_document()
+        on self.buffer_information => {
+            text := entry.text.text()
+            bom := text.count >= 3 && text[0] == 0xef && text[1] == 0xbb && text[2] == 0xbf
+            server := server_tool(entry.file_mode())
+            formatter := formatter_tool(entry.file_mode())
+            state := on server.count == 0 {
+                yes => "not configured" else => on self.active_language().failed {
+                    yes => "failed" else => on self.active_language().ready {
+                        yes => "running" else => "not started"
+                    }
+                }
+            }
+            return scratch.pr($"Buffer: {display_text(scratch, entry.display_name(), single_line = yes)}\nMode: {mode_label(entry.file_mode())}\nEncoding: UTF-8{on bom { yes => " with BOM" else => "" }}\nSize: {text.count} bytes; {entry.text.lines.count} lines\nLine endings: {entry.text.lf_count} LF; {entry.text.crlf_count} CRLF\nIndentation: {self.indent_width()} spaces\nModified: {entry.modified()}\nRead-only: {entry.text.read_only}\nSavable: {!entry.report_mode}\nMissing on disk: {entry.missing}\nDisk conflict: {entry.conflict}\nLanguage server: {server} ({state})\nFormatter: {on formatter.count > 0 { yes => formatter else => "not configured" }}")
+        }
+        on self.buffer_diagnostics => {
+            on entry.path.count == 0 || server_tool(entry.file_mode()).count == 0 => return "No language diagnostics for this buffer"
+            return self.active_language().report(scratch, ^self.workspace, path = bytes_text(entry.path))
+        }
+        report := ""
+        for mode in [FileMode.Nerd, FileMode.Python, FileMode.Json, FileMode.Yaml, FileMode.CSharp] {
+            present := no
+            for document in self.workspace.documents {
+                on document.file_mode() == mode^ && document.path.count > 0 => present = yes
+            }
+            on present => report = scratch.pr($"{report}{mode_label(mode^)}\n{self.language_for(mode^).report(scratch, ^self.workspace)}\n\n")
+        }
+        return on report.count > 0 {
+            yes => report else => "No language diagnostics"
+        }
+    }
+
     pub open_lsp_issues :: fn (self: ^Self) {
+        self.buffer_information = no
+        self.buffer_diagnostics = no
         self.output_visible = no
         self.diagnostic_popup.clear()
         self.cancel_leader()
@@ -3050,6 +3164,24 @@ impl Editor {
                     }
                 }
                 LspIssues => self.open_lsp_issues()
+                BufferInfo, BufferDiagnostics => {
+                    self.open_lsp_issues()
+                    self.buffer_information = entry.operation == LeaderOperation.BufferInfo
+                    self.buffer_diagnostics = entry.operation == LeaderOperation.BufferDiagnostics
+                }
+                BufferPicker, KillBuffer, NewBuffer, SaveBuffer => {
+                    self.cancel_leader()
+                    scratch : arena
+                    defer scratch.done()
+                    command := on entry.operation {
+                        BufferPicker => Command.BufferPicker KillBuffer => Command.CloseBuffer NewBuffer => Command.NewBuffer else => Command.Save
+                    }
+                    on self.execute(^scratch, command) {
+                        _ok => {
+                        }
+                        error! => self.tell(error)
+                    }
+                }
                 NextDiagnostic, PreviousDiagnostic => {
                     self.cancel_leader()
                     scratch: arena
@@ -3092,6 +3224,14 @@ impl Editor {
         return "Expected d to delete lines; Escape cancels"!
     }
     pub key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
+        on self.close_pending => {
+            on key.action != TermKeyAction.Release && key.scan_code == TermScanCode.Escape => {
+                self.close_pending = no
+                self.suppress_character = key.character != nil
+                self.tell("Close cancelled")
+            }
+            return
+        }
         on (self.recording.active || self.recording.playing) && key.action != TermKeyAction.Release && (key.character == 7 || (key.scan_code == TermScanCode.G && (key.modifiers & TERM_MOD_CONTROL) != 0)) => {
             playing := self.recording.playing
             self.stop_replay()
@@ -3424,6 +3564,14 @@ impl Editor {
             self.suppress_character = no
             return
         }
+        on self.close_pending => {
+            on self.confirm_close(scratch, rune) {
+                _ok => {
+                }
+                error! => self.tell(error)
+            }
+            return
+        }
         self.diagnostic_popup.clear()
         on self.lsp_issues => {
             on self.output_visible && rune == 7 => self.output_job.cancel()
@@ -3602,6 +3750,7 @@ impl Editor {
             self.checkpoint_at = current
         }
         -- Monitoring/checkpoint messages must not hide a pending decision.
+        on self.close_pending => self.show_close_confirmation(scratch)
         on self.overwrite.active => self.show_save_confirmation(scratch)
     }
 }
@@ -4723,6 +4872,8 @@ test "buffer picker starts at previous access and Ctrl W closes only saved buffe
     assert editor.workspace.active_document().text.text() == ","
     assert editor.workspace.active_view().interaction.state == Interaction.Normal
     assert editor.message.count > 0
+    assert editor.close_pending
+    editor.character(^scratch, 'n'.as(u32))
     editor.open_buffer_picker(^scratch)
     editor.picker.insert("zzzz")
     editor.key(^scratch,
@@ -4763,9 +4914,9 @@ test "picker Ctrl W closes the chosen buffer and protects unsaved and unmatched 
     editor.open_buffer_picker(^scratch)
     editor.picker.insert("gamma")
     editor.character(^scratch, 23)
-    assert editor.picker.active && editor.workspace.documents.count == 2
-    assert bytes_text(editor.picker.query) == "gamma" && editor.picker.caret == 5
+    assert editor.close_pending && !editor.picker.active && editor.workspace.documents.count == 2
     assert editor.message.count > 0 && editor.workspace.active_document().text.text() == "x"
+    editor.character(^scratch, 'n'.as(u32))
     editor.open_buffer_picker(^scratch)
     editor.picker.insert("no matches")
     editor.key(^scratch,
@@ -4976,6 +5127,8 @@ test "Ctrl W removes empty unnamed buffers and creates a fallback only after the
     assert editor.workspace.documents.count == 1
     assert editor.workspace.active_document().text.text() == "A"
     assert editor.message.count > 0
+    assert editor.close_pending
+    editor.character(^scratch, 'n'.as(u32))
     editor.character(^scratch, 26)
     editor.character(^scratch, 23)
     assert editor.workspace.documents.count == 1
@@ -6944,4 +7097,123 @@ test "doctor reports reject edits and saves and close without force" {
         }
     }
     assert editor.workspace.documents.count == 1 && !editor.workspace.active_document().report_mode
+}
+
+test "buffer menu kill confirms discarding and rejects stale confirmation" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    on editor.workspace.active_document().text.load("unsaved") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    editor.leader_prefix = "b"
+    editor.leader_character('k'.as(u32))
+    assert editor.close_pending && editor.workspace.documents.count == 1
+    editor.character(^scratch, 'n'.as(u32))
+    assert !editor.close_pending && editor.workspace.active_document().text.text() == "unsaved"
+    on editor.execute(^scratch, Command.CloseBuffer) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.workspace.active_document().text.edit({ start: 0 end: 0 }, "new ") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    editor.character(^scratch, 'y'.as(u32))
+    assert !editor.close_pending && editor.workspace.active_document().text.text() == "new unsaved"
+    on editor.execute(^scratch, Command.CloseBuffer) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    editor.character(^scratch, 'y'.as(u32))
+    assert !editor.close_pending && editor.workspace.active_document().text.text() == ""
+}
+
+test "buffer menu exposes information diagnostics picker new and save" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    for rune in "id" {
+        editor.leader_prefix = "b"
+        editor.leader_character(rune^.as(u32))
+        assert editor.lsp_issues
+        on rune^ == 'i' {
+            yes => {
+                assert editor.buffer_information && editor.panel_title() == "Bu"
+                    +"ffer information"
+            }
+
+            else => {
+                assert editor.buffer_diagnostics && editor.panel_report(^scratch) == "No language diagnostics for this buffer"
+            }
+        }
+        editor.character(^scratch, 27)
+    }
+    editor.leader_prefix = "b"
+    editor.leader_character('n'.as(u32))
+    assert editor.workspace.documents.count == 2
+    editor.leader_prefix = "b"
+    editor.leader_character('s'.as(u32))
+    assert editor.prompt_kind == ':'.as(u32) && bytes_text(editor.prompt) == "w"
+        +" "
+
+    editor.prompt_cancel()
+    editor.leader_prefix = "b"
+    editor.leader_character('b'.as(u32))
+    assert editor.picker.active
+}
+
+test "special report names and repeated doctor reuse preserve source buffers" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    on editor.workspace.active_document().text.load("source") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    own(^editor.doctor_job.report, "first report")
+    editor.show_doctor_report()
+    assert editor.workspace.documents.count == 2 && editor.workspace.active_document().display_name() == "*doctor*"
+    _ := editor.workspace.focus_document(0)
+    own(^editor.doctor_job.report, "second report")
+    editor.show_doctor_report()
+    assert editor.workspace.documents.count == 2 && editor.workspace.documents[0].text.text() == "source"
+    assert editor.workspace.active_document().text.text() == "second report"
+    editor.leader_prefix = "b"
+    editor.leader_character('i'.as(u32))
+    assert find_literal(editor.panel_report(^scratch), "*doctor*", 0, no) != nil
+    editor.character(^scratch, 27)
+    editor.leader_prefix = "b"
+    editor.leader_character('k'.as(u32))
+    assert !editor.close_pending && editor.workspace.documents.count == 1
 }

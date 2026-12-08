@@ -1,5 +1,10 @@
 # ME — Matt's Editor
 
+Space b opens the buffer menu: b picker, k kill, i information, d diagnostics,
+n new and s save. Killing a modified buffer asks Y/N; Escape also cancels.
+Ctrl+W uses the same confirmation. Special reports use reusable names such as
+`*doctor*`. Tool discovery uses the editor's inherited PATH, including mise shims.
+
 See [Language tools and doctor](docs/languages.md) for JSON, YAML and C# support,
 tool installation and `:doctor` reports.
 

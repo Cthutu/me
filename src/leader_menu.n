@@ -3,6 +3,12 @@
 -- contain Unicode. Prefix slices therefore always end on a character boundary.
 pub LeaderOperation :: enum {
     Group
+    BufferPicker
+    KillBuffer
+    BufferInfo
+    BufferDiagnostics
+    NewBuffer
+    SaveBuffer
     FilePicker
     LspIssues
     NextDiagnostic
@@ -25,6 +31,13 @@ pub LeaderEntry :: plex {
 }
 
 pub LEADER_ENTRIES :: [
+    LeaderEntry { sequence : "b"  label : "Buffers"             operation : Group },
+    LeaderEntry { sequence : "bb" label : "Buffer picker"       operation : BufferPicker },
+    LeaderEntry { sequence : "bk" label : "Kill buffer"         operation : KillBuffer },
+    LeaderEntry { sequence : "bi" label : "Buffer information"  operation : BufferInfo },
+    LeaderEntry { sequence : "bd" label : "Buffer diagnostics"  operation : BufferDiagnostics },
+    LeaderEntry { sequence : "bn" label : "New buffer"          operation : NewBuffer },
+    LeaderEntry { sequence : "bs" label : "Save buffer"         operation : SaveBuffer },
     LeaderEntry { sequence : "d"  label : "Diagnostics"         operation : Group },
     LeaderEntry { sequence : "dd" label : "Show diagnostics"    operation : LspIssues },
     LeaderEntry { sequence : "dn" label : "Next diagnostic"     operation : NextDiagnostic },

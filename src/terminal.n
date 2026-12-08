@@ -902,10 +902,7 @@ impl Terminal {
         padding := on self.width >= 8 { yes => 2.as(usize) else => 0 }
         inner   := self.width - padding * 2
 
-        report := on self.editor.output_visible {
-            yes   => self.editor.output_report(^self.scratch)
-            else  => self.editor.active_language().report(^self.scratch, ^self.editor.workspace)
-        }
+        report := self.editor.panel_report(^self.scratch)
         styled := ansi_text(report, INK, MENU_PAPER)
 
         defer styled.release()
@@ -924,7 +921,7 @@ impl Terminal {
             }
             self.text(padding,
                       top,
-                      on self.editor.output_visible { yes => "Output" else => "Diagnostics" },
+                      self.editor.panel_title(),
                       MENU_KEY,
                       MENU_CAP,
                       inner)
@@ -1347,11 +1344,9 @@ impl Terminal {
                 }
             }
             badge_width := display_column(badge, 0, badge.count)
-            path := on entry.path.count == 0 {
-                yes   => "[unnamed]"
-                else  => bytes_text(entry.path)
-            }
-            folder := bytes_text(editor.workspace.folder)
+            path        := entry.display_name()
+            folder      := bytes_text(editor.workspace.folder)
+
             on folder.count > 0 &&
                 path.count > folder.count &&
                 path[..folder.count] == folder &&
@@ -2545,6 +2540,7 @@ test "LSP issues overlay wraps failures and preserves pane geometry across resiz
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     terminal.editor.workspace.add_empty()
+    own(^terminal.editor.workspace.active_document().path, "/failure.n")
     terminal.editor.tell("Keep this message")
     terminal.paint(40, 16)
     view           := ^terminal.editor.workspace.active_view().interaction

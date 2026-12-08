@@ -1,5 +1,21 @@
 # Agreed tasks
 
+## T58 — Buffer submenu — validating
+
+Space bb picker, bk kill with Y/N discard confirmation, bi information, bd
+current-buffer diagnostics, bn new and bs save. Ctrl+W shares confirmation;
+Space dd shows diagnostics across language providers.
+
+## T59 — Named reusable special buffers — validating
+
+Non-file mode buffers use `*<mode>*` names and are reused. Doctor is currently the
+only such buffer; repeated reports refresh `*doctor*` without adding buffers.
+
+## T60 — PATH tool discovery — validating
+
+Use inherited PATH in order, including native version-manager executable shims
+and npm global/local .bin layouts. Do not independently query mise configuration.
+
 This list backs the single PanelCraft task panel. Only explicit agreements become
 tasks; optional ideas and open interaction choices remain labelled as such.
 
@@ -399,7 +415,7 @@ ELF shared-library dependencies or interpreter. Release installation uses
   the one-second delay and immediate Space Space action.
 - Preserve underlying views/messages and mask native/composite text underneath.
 - Prepare declarative grouped sequences, path headings and parent navigation.
-- Space b d remains an illustrative proposal, explicitly not an active binding.
+- Historical: Space b d was illustrative; T58 now assigns buffer diagnostics.
 - Verified formatting/checking, 162 native tests (50 ME + 112 imported), all 38
   debug and 38 release PTY groups, Python compilation and diff checks. A rendered
   PTY preview was visually checked; release installation uses `just install`.

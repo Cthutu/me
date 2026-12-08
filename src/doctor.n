@@ -58,8 +58,19 @@ impl Doctor {
             Checks use this editor's inherited PATH and working folder.
             """
             +"FOUND means located, not tested. Missing optional tools do not prevent editing.\n\n")
-        for tool in ["nerd", "ruff", "uv", "node", "dotnet", "vscode-json-langu"
-    +"age-server", "yaml-language-server", "csharp-ls", "prettier", "csharpier"] {
+        for tool in [
+    "nerd",
+    "ruff",
+    "uv",
+    "node",
+    "dotnet",
+    "vscode-json-langu"
+        +"age-server",
+    "yaml-language-server",
+    "csharp-ls",
+    "prettier",
+    "csharpier",
+] {
             on resolve_tool(scratch, tool^) {
                 launch  => self.append(scratch.pr($"[FOUND] {tool^}: {launch.executable} {launch.script}\n"))
                 error!  => self.append(scratch.pr($"[MISSING] {tool^}: {error}\n"))
@@ -76,9 +87,17 @@ impl Doctor {
             +"C#: csharp-ls language server and csharpier formatter.\n"
             +"JSON/YAML tools: npm install -g vscode-langservers-extracted yaml-language-server prettier\n"
             +"C# tools: dotnet tool install -g csharp-ls; dotnet tool install -g csharpier\n"
-            +"Install missing tools and put their executable directory on PATH, then restart ME.\n"
+            +"Put installed tools or their shims on PATH and restart ME after changing its environment.\n"
             +"Tools are optional; this command never installs or changes configuration.\n\n")
-        on self.process.start(scratch, ["nerd", "doctor"]) {
+        executable := on resolve_tool(scratch, "nerd") {
+            launch => launch.executable
+
+            error! => {
+                self.append(scratch.pr($"[FAIL] nerd doctor could not start: {error}\n"))
+                return
+            }
+        }
+        on self.process.start(scratch, ["nerd", "doctor"], executable_override = executable) {
             _success => {
                 self.started = now()
                 self.active = yes

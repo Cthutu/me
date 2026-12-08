@@ -1,5 +1,23 @@
 # ME design
 
+## Buffer commands and special names — agreed 8 December 2026
+
+Space b opens Buffers: b picker, k kill, i information, d current-buffer
+language diagnostics, n new and s save. Information and diagnostics use the
+existing scrolling panel. Space dd shows diagnostics from all language providers.
+Modified buffers require Y/N before discard; Ctrl+W shares this behaviour.
+N or Escape cancels. Confirmation is tied to the buffer identity and revision;
+a changed target cancels the close. Clean and special report buffers close at once.
+
+Non-file mode buffers use `*<mode>*` names and are reused. Doctor is currently the
+only special buffer: :doctor refreshes and focuses `*doctor*`. Diagnostic/output
+panels remain overlays. Reports retain their name and restrictions on recovery.
+
+Tool discovery uses the launching process's PATH in order. Windows accepts native
+.exe shims (including mise) and known npm entry points behind PATH command shims,
+including node_modules/.bin. Linux uses executable PATH entries. No independent
+version-manager configuration lookup or installation-directory fallback is used.
+
 ## Doctor report lifecycle — agreed 8 December 2026
 
 Doctor reports are read-only and non-savable. Ctrl+W closes them immediately.
@@ -1420,7 +1438,7 @@ releases and repeats are handled without duplicate dispatch. Other non-menu keys
 cancel and are consumed, so Enter cannot insert a newline beneath the overlay.
 
 The Windows submenu and directional actions are now supplied by §28. Matt explicitly clarified that
-Space b d was an example for future nested sequences; it is **not** a binding or
+Historical decision (superseded by T58): Space b d was an example, not a binding or
 an agreed buffer-deletion task. Future groups/actions require agreement before
 adding entries. This menu does not implement a general overlay stack or pane UI.
 
@@ -1479,7 +1497,7 @@ Implementation choices (initial policy, not a general configuration interface):
   the active view identifies focus. Versions 1–3 import as a single pane. Decoding
   rejects duplicate/out-of-range view IDs, invalid kinds and excessive depth/nodes.
 
-Space b d remains an example only, unrelated to closing a pane.
+T58 now assigns Space b d to buffer diagnostics; it does not close a pane.
 
 
 ## 29. Pane feedback and clean terminal exit (T5a)
@@ -2343,13 +2361,14 @@ the report body; cursor conversion still follows the LSP protocol.
 
 Ctrl+W closes the current buffer, including an empty unnamed buffer, and focuses
 the most recent survivor. Only closing the final buffer creates a fresh empty
-unnamed buffer. Retain the unsaved-work refusal used by :kill and the buffer
-picker; :kill! explicitly discards. Enhanced paired text/releases must not close
+unnamed buffer. T58 supersedes the earlier unsaved-work refusal with Y/N
+confirmation for Ctrl+W, :kill and the buffer picker; :kill! explicitly discards. Enhanced paired text/releases must not close
 a second buffer. Keep pane geometry and independent surviving views.
 
 This supersedes ordinary Ctrl+W pane closing in §§30/34 and T5b/T34. Space w c
 continues closing panes while retaining buffers; picker Ctrl+W still closes its
-selected buffer without dismissing the picker.
+selected clean buffer without dismissing the picker. A discard confirmation
+replaces the picker until answered.
 
 
 ## F8 diagnostic navigation — T46

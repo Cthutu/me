@@ -1,5 +1,30 @@
 # Test cadence
 
+## T58–T60 — Buffer commands, special names and PATH — 8 December 2026
+
+All 287 native tests and the Windows terminal suites pass. The broader gate
+was justified by shared modal input and diagnostics changes; Windows cadence
+resets to zero. Native regressions cover menu dispatch, guarded discard confirmation, stale
+confirmation refusal, special names, report reuse and file-filtered diagnostics.
+Older close/picker tests now cancel the new confirmation before continuing
+navigation; the failure-overlay fixture now names its Nerd source buffer.
+ConPTY regressions pass buffer information/diagnostics, save, cancel/confirm close,
+repeated Doctor generation, recovered *doctor* naming and immediate report close.
+
+PATH regressions pass native executable shims, npm global prefixes and local
+node_modules/.bin layouts, quoted directories containing spaces, first-match
+precedence and packages whose command is not exposed on PATH. Global/local npm
+fixtures also execute their Node entry points to format a file. Real mise shims
+were added only to the test process PATH: JSON/YAML/C# formatting and diagnostics,
+C# hover/rename, Doctor success and missing-PATH reports all pass. ME performs no
+independent mise lookup and does not modify PATH.
+
+Reviewed formatting, type checking, Python syntax and diff checks pass. No Nerd
+compiler fix was needed; today's recorded daily gate was reused. Linux shares
+buffer scenarios and implementation but was not executed on this Windows host.
+Evidence: _tmp/buffers-native.log, _tmp/buffers-terminal.log,
+_tmp/buffers-mise-languages.log and _tmp/buffers-check.log.
+
 ## T57 — Doctor report restrictions — 8 December 2026
 
 All 284 native tests and the full Windows terminal runner pass. Three focussed

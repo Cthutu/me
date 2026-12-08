@@ -23,9 +23,13 @@ dotnet tool install -g csharpier
 ```
 
 Put the npm global executable prefix and .NET global tool directory on PATH.
-Windows launches known npm package scripts through Node directly; Linux uses
-executable commands on PATH. Restart ME after changing PATH. On the validation
-machine csharp-ls 0.29.0 failed installation (missing DotnetToolSettings.xml);
+ME searches its inherited PATH in order. Windows accepts native executable shims
+(including mise) and launches known npm command scripts through Node, supporting
+both global prefixes and node_modules/.bin directories. Linux uses executable
+commands on PATH. No separate mise configuration lookup is performed. Launch ME
+from an environment containing the tools or shims; restart after changing PATH.
+On the validation machine csharp-ls 0.29.0 failed installation
+(missing DotnetToolSettings.xml);
 0.28.0 installed with `--version 0.28.0`. This is an upstream package issue.
 
 Servers provide diagnostics and advertised completion, hover, signature and
@@ -44,8 +48,9 @@ output for an ignored path. ME never interprets that as permission to erase text
 ## Doctor
 
 `:doctor` checks language tools and runtimes, resolves executable paths, and runs
-`nerd doctor` in the background with a 60-second limit. It opens an unnamed report
-buffer in Doctor mode. FOUND means located; PASS means the Nerd probe succeeded.
+`nerd doctor` in the background with a 60-second limit. It opens or refreshes
+the reusable `*doctor*` buffer in Doctor mode. FOUND means located; PASS means
+the Nerd probe succeeded.
 Missing optional tools and failed probes have distinct colours. Both output
 streams are captured and terminal escape sequences are stripped. Search and copy
 the report with ordinary commands; existing source buffers are preserved.

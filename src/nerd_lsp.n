@@ -1456,14 +1456,16 @@ impl NerdLsp {
 
     pub report :: fn (self      : ^Self,
                       scratch   : ^arena,
-                      workspace : ^Workspace) -> string {
-        return self.report_at(scratch, workspace, now())
+                      workspace : ^Workspace,
+                      path      : string = "") -> string {
+        return self.report_at(scratch, workspace, now(), path = path)
     }
 
     report_at :: fn (self      : ^Self,
                      scratch   : ^arena,
                      workspace : ^Workspace,
-                     current   : Instant) -> string {
+                     current   : Instant,
+                     path      : string = "") -> string {
         provider := self.provider_label()
         on self.failed => return scratch.pr($"{provider} LSP: {bytes_text(self.error)} · :lsp-restart retries")
         named := no
@@ -1482,6 +1484,7 @@ impl NerdLsp {
         defer output.free()
         count : usize = 0
         for group in self.groups {
+            on path.count > 0 && bytes_text(group.path) != path => again
             for item in group.items {
                 on count >= 256 ||
                     output.count > 65536 => {
@@ -2221,6 +2224,10 @@ test "JSON asynchronous diagnostics accept current versions and reject stale pub
     lsp_test_frame(^client, ^scratch, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///config.json\",\"version\":1,\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":0}},\"message\":\"Expected value\",\"severity\":1}]}}")
     lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
     assert client.groups.count == 1 && client.groups[0].items.count == 1
+    assert client.report(^scratch, ^workspace, path = "/unchanged.json") == "No"
+        +" diagnostics"
+    assert client.report(^scratch, ^workspace, path = "/config.json") != "No "
+        +"diagnostics"
     retained : DiagnosticGroup
     own(^retained.path, "/unchanged.json")
     client.groups.push(retained)
@@ -2244,6 +2251,7 @@ test "JSON asynchronous diagnostics accept current versions and reject stale pub
     lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
     assert client.groups.count == 1 && bytes_text(client.groups[0].path) == "/u"
         +"nchanged.json"
+
     lsp_test_frame(^client, ^scratch, "{\"jsonrpc\":\"2.0\",\"id\":\"settings\",\"method\":\"workspace/configuration\",\"params\":{\"items\":[{\"section\":\"json\"},{\"section\":\"yaml\"}]}}")
     lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
     assert !client.failed

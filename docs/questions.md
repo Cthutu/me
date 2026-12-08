@@ -468,8 +468,8 @@ The split destination is settled under T5 below. See design §26 and README for 
   the one-second delay. Improve spacing, border, key labels and headings.
 - Preserve the underlying view geometry and messages; cancellation restores them.
 - Prepare grouped sequences with menu path headings and parent navigation.
-- Space b d was explicitly clarified as an example only. Do not add it, or other
-  submenu actions, without agreement. T5 below adds the agreed Windows actions.
+- Space b d was originally an example only; T58 now explicitly assigns buffer
+  diagnostics. T5 below adds the agreed Windows actions.
 - The implementation uses a 180 ms row animation; see design §27 for details.
 
 

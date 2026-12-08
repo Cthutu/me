@@ -56,16 +56,20 @@ impl ToolProcess {
         self.output.free()
     }
 
-    pub start :: fn (self      : ^Self,
-                     scratch   : ^arena,
-                     arguments : []string) -> void\string {
+    pub start :: fn (self                : ^Self,
+                     scratch             : ^arena,
+                     arguments           : []string,
+                     executable_override : string = "") -> void\string {
         on self.running => return "A command is already running; Ctrl+G in "
             +"Output stops it"!
         self.cancel()
         self.output.clear()
         self.code = 0
         on arguments.count == 0 => return "No command configured for this mode"!
-        executable := installed_tool(scratch, arguments[0])?
+        executable := on executable_override.count > 0 {
+            yes   => executable_override
+            else  => installed_tool(scratch, arguments[0])?
+        }
         on "linux" {
             sockets : [2]i32
             on syscall(SYS_SOCKETPAIR, 1, 0x80001, 0, sockets.data.as(usize).as(u64), 0, 0).as(i64) < 0 => return "Cannot create command output pipe"!

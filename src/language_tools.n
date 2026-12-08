@@ -30,45 +30,78 @@ pub ToolLaunch :: plex {
     script     string
 }
 
--- Windows npm command shims are shell scripts, not executables. Launch their
--- known package entry points with Node directly, preserving literal arguments.
-pub resolve_tool :: fn (scratch: ^arena, tool: string) -> ToolLaunch\string {
-    on "windows" {
-        package := on tool {
-            "vscode-json-language-server" => "vscode-langservers-extracted/bin/"
-                +"vscode-json-language-server"
-            "yaml-language-server" => "yaml-language-server/bin/yaml-language-s"
-                +"erver"
-            "prettier" => "prettier/bin/prettier.cjs"
-            else => ""
-        }
-        on package.count > 0 => {
-            node := installed_tool(scratch, "node")?
-            path := environment(scratch, "PATH")
-            start : usize = 0
-            for start <= path.count {
-                end := start
-                for end < path.count && path[end] != ';' {
-                    end += 1
-                }
-                directory := on end == start {
-                    yes => "." else => path[start .. end]
-                }
-                on directory.count >= 2 && directory[0] == '"' && directory[directory.count - 1] == '"' => directory = directory[1 .. directory.count - 1]
-                script := scratch.pr($"{directory}/node_modules/{package}")
-                on metadata(scratch, script) => [info] {
-                    on (info.mode & 0xf000) == 0x8000 => return ToolLaunch {
-                        executable: node script
-                    }
-                }
-                start = end + 1
-            }
-            return scratch.pr($"Cannot find {tool}; install its npm package globally and add the npm prefix to PATH")!
+npm_package :: fn (tool: string) -> string {
+    return on tool {
+        "vscode-json-language-server" => "vscode-langservers-extracted/bin/vsc"
+            +"ode-json-language-server"
+
+        "yaml-language-server"  => "yaml-language-server/bin/yaml-langua"
+            +"ge-server"
+        "prettier"              => "prettier/bin/prettier.cjs"
+        else                    => ""
+    }
+}
+
+-- Support global npm prefixes and local/version-managed node_modules/.bin.
+pub npm_script :: fn (scratch   : ^arena,
+                      directory : string,
+                      tool      : string) -> ?string {
+    package := npm_package(tool)
+    on package.count == 0 => return nil
+    exposed := no
+    for suffix in ["", ".cmd", ".bat"] {
+        candidate := scratch.pr($"{directory}/{tool}{suffix^}")
+        on metadata(scratch, candidate) => [info] {
+            on (info.mode & 0xf000) == 0x8000 => exposed = yes
         }
     }
-    executable := installed_tool(scratch, tool)?
-    return ToolLaunch {
-        executable ...
+    on !exposed => return nil
+    for middle in ["/node_modules/", "/../"] {
+        script := scratch.pr($"{directory}{middle^}{package}")
+        on metadata(scratch, script) => [info] {
+            on (info.mode & 0xf000) == 0x8000 => return script
+        }
+    }
+    return nil
+}
+
+-- Resolve strictly in PATH order. Native executables include executable shims
+-- provided by version managers; npm command scripts use their package entry
+-- point.
+pub resolve_tool :: fn (scratch: ^arena, tool: string) -> ToolLaunch\string {
+    on "windows" {
+        path := environment(scratch, "PATH")
+        start : usize = 0
+        for start <= path.count {
+            end := start
+            for end < path.count && path[end] != ';' {
+                end += 1
+            }
+            directory := on end == start {
+                yes => "." else => path[start .. end]
+            }
+            on directory.count >= 2 && directory[0] == '"' && directory[directory.count - 1] == '"' => directory = directory[1 .. directory.count - 1]
+            executable := scratch.pr($"{directory}/{tool}.exe")
+            on metadata(scratch, executable) => [info] {
+                on (info.mode & 0xf000) == 0x8000 => return ToolLaunch {
+                    executable ...
+                }
+            }
+            on npm_script(scratch, directory, tool) => [script] {
+                node := installed_tool(scratch, "node")?
+                return ToolLaunch {
+                    executable: node script
+                }
+            }
+            start = end + 1
+        }
+        return scratch.pr($"Cannot find {tool} on PATH")!
+    }
+    on "linux" {
+        executable := installed_tool(scratch, tool)?
+        return ToolLaunch {
+            executable ...
+        }
     }
 }
 

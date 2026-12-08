@@ -263,6 +263,14 @@ impl DocumentEntry {
         return recognise_mode(bytes_text(self.path))
     }
 
+    pub display_name :: fn (self: ^Self) -> string {
+        on self.report_mode => return "*doctor*"
+        return on self.path.count == 0 {
+            yes   => "[unnamed]"
+            else  => bytes_text(self.path)
+        }
+    }
+
     pub modified :: fn (self: ^Self) -> bool {
         on self.report_mode     => return no
         on self.path.count == 0 => return self.text.text().count > 0

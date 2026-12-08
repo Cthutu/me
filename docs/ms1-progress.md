@@ -1,5 +1,13 @@
 # MS1 progress
 
+## T58–T60 — Buffers and PATH discovery — 8 December 2026
+
+Buffer commands, checked Y/N discard confirmation, per-buffer information and
+diagnostics, and reusable *doctor* reports are implemented. Tool discovery
+respects inherited PATH order, including Windows native version-manager shims
+and npm global/local .bin layouts. No independent mise lookup is used.
+Validation and installation evidence are recorded in testing.md.
+
 ## T57 — Doctor reports — 8 December 2026
 
 Doctor buffers are read-only and non-savable, do not count as modified work, and
