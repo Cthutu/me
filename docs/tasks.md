@@ -3,6 +3,21 @@
 This list backs the single PanelCraft task panel. Only explicit agreements become
 tasks; optional ideas and open interaction choices remain labelled as such.
 
+## T50 — Absolute numbers during command entry — validated; installation pending
+
+- Show absolute line numbers in every visible pane while the `:` prompt is open.
+- Restore usual numbering on closing the prompt; search prompts keep their usual
+  behaviour. Preserve current-line emphasis, gutter width and viewport state.
+- Add a focused rendering regression for scrolled split panes and prompt closure.
+- Windows rendering regression, type check, reviewed formatting and release
+  build pass. Daily Nerd gate is running; installation follows commit/push.
+
+## Selection revision discussion — in progress
+
+- Discuss Matt's proposed selection interactions before agreeing implementation.
+- Unit-based extension and Shift fine-tuning proposal recorded in questions.md.
+- No revised selection behaviour has yet been agreed for implementation.
+
 ## T0 — Replace the ME panels — completed
 
 Removed the previous progress, design and feature panels. Created one agreed-task

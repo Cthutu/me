@@ -12,8 +12,8 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **3**
-  (pulled viewport controls, LSP assistance and T49).
+- Completed rounds since the latest broad Linux validation: **4**
+  (pulled viewport controls, LSP assistance, T49 and T50 on Windows).
 - Latest full native run: 2026-12-02 T48, **261 tests passed**.
 - Latest full Linux terminal coverage: 2026-12-02 T48, **92 scenarios passed**
   across the initial two passed scenarios and all 90 resumed scenarios after the
@@ -344,3 +344,15 @@ the daily rule. Retained evidence:
 `/home/matt/nerd/_test-results/20261205T004544Z-73f0c5c3/summary.json` (snapshot).
 Both commits are pushed on agent/main; completed clean worktree and temporary
 local/remote branch removed after retention/process checks.
+
+## T50 — Absolute command-entry line numbers — 8 December 2026
+
+Windows focused rendering regression passes for both scrolled split panes,
+multi-digit absolute line labels, Escape restoration and unchanged search-prompt
+numbering. Type checking, reviewed Nerd formatting, release build and diff checks
+pass. The test initially used an invalid assertion branch and then an enum as
+its assertion message; both test-code errors were corrected. No compiler bug or
+ME workaround was involved. Full ME suites were not repeated; cadence round four.
+
+The daily full Nerd gate runs from a detached temporary worktree at e74c0be4,
+leaving the shared ~/nerd main checkout untouched. Final gate evidence follows.

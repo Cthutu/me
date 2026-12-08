@@ -1165,7 +1165,7 @@ impl Terminal {
         for row in [0.as(usize) .. rows] {
             line := view.top + row
             on line >= doc.lines.count => again
-            number := on view.state == Interaction.Insert || line == caret_line {
+            number := on view.state == Interaction.Insert || editor.prompt_kind == ':'.as(u32) || line == caret_line {
                 yes => line + 1
 
                 else => on line > caret_line {
@@ -1898,6 +1898,60 @@ test "buffer popup is opaque, selected and safe across Unicode and tiny resizes"
     terminal.paint(80, 24)
     assert terminal.glyphs.count > 0
     assert terminal.cells[3 * 80 + 4].rune == '界'.as(u32)
+}
+
+test "command prompt shows absolute line numbers in every pane and restores relative numbers" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    on terminal.editor.workspace.active_document().text.load("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl") {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 10)
+    on terminal.editor.workspace.split_pane(SplitAxis.Columns) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    for view in terminal.editor.workspace.views {
+        view.interaction.state = Interaction.Normal
+        view.interaction.selection.collapse(16)
+        view.interaction.top = 7
+        view.interaction.reveal = no
+    }
+    terminal.paint(80, 10)
+    assert terminal.cells[2].rune == '1'.as(u32)
+    assert terminal.cells[42].rune == '1'.as(u32)
+    terminal.editor.prompt_open(':'.as(u32))
+    terminal.paint(80, 10)
+    assert terminal.cells[2].rune == '8'.as(u32)
+    assert terminal.cells[42].rune == '8'.as(u32)
+    assert terminal.cells[2 * 80 + 1].rune == '1'.as(u32)
+    assert terminal.cells[2 * 80 + 2].rune == '0'.as(u32)
+    on terminal.editor.execute(^terminal.scratch, Command.Escape) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    terminal.paint(80, 10)
+    assert terminal.cells[2].rune == '1'.as(u32)
+    assert terminal.cells[42].rune == '1'.as(u32)
+    terminal.editor.prompt_open('/'.as(u32))
+    terminal.paint(80, 10)
+    assert terminal.cells[2].rune == '1'.as(u32)
+    assert terminal.cells[42].rune == '1'.as(u32)
 }
 
 test "mode presentation uses contrasting green/red cursors and UTF-8 status badges, including narrow layouts" {

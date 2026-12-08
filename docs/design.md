@@ -822,9 +822,11 @@ MS1; persist the layout actually supported by each milestone.
 - Experiment with scrolling **only the current line** horizontally, rather than
   shifting all visible lines. Exact scroll reset and selection rendering rules
   still need definition and hands-on evaluation.
-- Show line numbers in a gutter. Use relative line numbers in Normal state and
-  while the `:` command prompt is active. Insert-state numbering and the current
-  line's number remain to be specified.
+- Show line numbers in a gutter. Normal uses relative numbers with an absolute
+  current line; Insert uses absolute numbers. Agreed revision, 8 December 2026:
+  while the `:` command prompt is active, show absolute numbers in every pane.
+  Closing the prompt restores the usual numbering; search prompts retain the
+  usual Normal numbering.
 - Distinguish the current line number using a brighter colour and a highlighted
   gutter background; other numbers remain muted. This applies in both states.
 - No mouse support for MS1. The user has further keyboard-navigation plans;
@@ -1292,7 +1294,7 @@ and command reference, and [MS1 progress](ms1-progress.md) for verified gates.
   successful earlier saves, and focuses a later failed document. Killed/discarded
   documents and all referencing views are removed; surviving layout is retained with an empty fallback
   when necessary. A second instance, including `-r`, never touches snapshots.
-- **Display:** absolute Insert gutter, relative Normal/command gutter with an
+- **Display:** absolute Insert/colon-command gutter, relative Normal gutter with an
   absolute current line, gold on a highlighted background; other numbers muted; current-line-only horizontal scrolling resets on a
   line change. Wrapped messages grow to half the terminal, with Alt+Page Up/Down
   scrolling. `!C`, `~`, `!conflict`, `?missing` are compact persistent markers.
@@ -2446,3 +2448,22 @@ existing single undo unit, including partial failure and navigation-only redo.
 
 These policies supersede the session-only/current-buffer/prompt restrictions in
 section 32. The continuation document codec remains unchanged.
+
+## Selection revision discussion — 8 December 2026
+
+Matt proposes selection starters choosing a character, word, line or structural
+unit, with plain cursor/HJKL movement extending by that unit and Shift movement
+fine-tuning character boundaries. Lowercase `w`, then `l`, selects the current
+word and the next; `s` plus another key could introduce structural starters such
+as `sf` for a function. This revision remains under discussion, not implemented.
+
+Agreed details for the proposed model: Shift fine-tuning retains the original
+selection unit. In word mode, plain j/k extend to the word near the same column
+on the adjacent line. After fine-tuning inside a word, the next unit movement
+first restores the word boundary before subsequent movement adds another word.
+Escape leaves selection mode and collapses to the active end. Keep `q` for line
+selection, with h/k extending towards the previous line and l/j towards the next.
+Move symbol hover to uppercase `Z`, freeing Shift+K while preserving Space k for
+pane focus. Starter behaviour with an existing selection and structural units
+remain open in questions.md. Existing implemented selection rules remain in
+effect while the discussion continues.

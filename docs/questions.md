@@ -13,6 +13,9 @@ new user agreements and remain open to hands-on feedback.
 
 ## Latest decisions
 
+- Selection revision discussion requested on 8 December 2026; see the proposal
+  below. Existing selection rules remain in effect until the revision is agreed.
+
 - First milestone: functionally equivalent to Notepad in editing; agree the exact
   checklist before treating particular features as commitments.
 - Explore selection-first features incrementally, not by copying all of Helix.
@@ -30,6 +33,34 @@ new user agreements and remain open to hands-on feedback.
   completed changes and explain the failure rather than automatically rollback.
 
 ## Latest MS1 interaction decisions
+
+### Selection revision proposal — 8 December 2026, under discussion
+
+- Selection starters choose a unit: character, word, line or structural unit.
+- Plain cursor keys and HJKL extend the active selection by that unit.
+- Agreed during discussion: Shift fine-tuning retains the original unit. In word
+  mode, plain j/k target the word near the same column on the adjacent line.
+- Agreed: after fine-tuning inside a word, the next unit movement first restores
+  that word boundary. `w l H` selecting `one tw`, then `l`, selects `one two`;
+  another `l` adds `three`.
+- Agreed: Escape leaves selection mode and collapses to the active end (the
+  boundary last moved), rather than always the lower or higher text position.
+- Agreed: keep `q` as the line-selection starter. h/k extend towards the previous
+  line, and l/j towards the next line.
+- Agreed: move symbol hover from Shift+K to uppercase `Z` in Normal mode.
+  Preserve Space k for focusing the pane above.
+- Lowercase `w` selects the current word; subsequent `l` includes the next word.
+- Shift+HJKL/cursor keys start character selection when no selection is active.
+  During selection they fine-tune the active end: H/L by character, J/K to a
+  character position on the previous/next line.
+- An `s` prefix can introduce other starters. `sf` selecting the current function,
+  followed by J/K moving through functions/declarations, is an example to explore.
+- Open: starter behaviour with an existing selection; structural movement versus
+  shifted character movement; structural units and their boundaries after
+  fine-tuning. The sf example needs a separate language-aware boundary contract.
+- No selection implementation is authorised by this discussion alone.
+
+### Existing interaction decisions
 
 - British spelling throughout project-authored material.
 - Ctrl+S returns to Normal consistently, including save failure. Preserve edits

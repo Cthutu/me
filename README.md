@@ -639,8 +639,10 @@ reports before restoring the terminal to the shell.
 
 ## Display, limits and development
 
-The gutter is absolute in Insert, relative in Normal/commands, with an absolute
-current line. The current line number is gold on a highlighted gutter background;
+The gutter is absolute in Insert and while the `:` command prompt is open in all
+panes. Normal otherwise uses relative numbers with an absolute current line;
+closing the command prompt restores that numbering. Search prompts retain relative
+numbers in Normal. The current line number is gold on a highlighted gutter background;
 other numbers remain muted. Normal uses a **green cursor and status bar**;
 Insert uses **red**. The status has contrasting `◆ NORMAL` / `✎ INSERT` badges,
 `│`-separated details and a `●` modified marker, using ordinary Unicode rather
