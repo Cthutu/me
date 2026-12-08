@@ -8,6 +8,10 @@ respects inherited PATH order, including Windows native version-manager shims
 and npm global/local .bin layouts. No independent mise lookup is used.
 Validation and installation evidence are recorded in testing.md.
 
+Implementation a8b6f0a is pushed to origin/main. `just install` completed on
+Windows; installed/release SHA-256 hashes match:
+1DACAFDFA6CB4636C647FF4A7F174A75752FB537670BA147F135E5C6C735D991.
+
 ## T57 — Doctor reports — 8 December 2026
 
 Doctor buffers are read-only and non-savable, do not count as modified work, and

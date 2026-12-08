@@ -1,20 +1,24 @@
 # Agreed tasks
 
-## T58 — Buffer submenu — validating
+## T58 — Buffer submenu — done
 
 Space bb picker, bk kill with Y/N discard confirmation, bi information, bd
 current-buffer diagnostics, bn new and bs save. Ctrl+W shares confirmation;
 Space dd shows diagnostics across language providers.
 
-## T59 — Named reusable special buffers — validating
+## T59 — Named reusable special buffers — done
 
 Non-file mode buffers use `*<mode>*` names and are reused. Doctor is currently the
 only such buffer; repeated reports refresh `*doctor*` without adding buffers.
 
-## T60 — PATH tool discovery — validating
+## T60 — PATH tool discovery — done
 
 Use inherited PATH in order, including native version-manager executable shims
 and npm global/local .bin layouts. Do not independently query mise configuration.
+
+T58–T60 are delivered in a8b6f0a, pushed to origin/main and installed on Windows.
+All 287 native tests and Windows terminal suites pass; installed/release hashes
+match. See testing.md for coverage and Linux validation limits.
 
 This list backs the single PanelCraft task panel. Only explicit agreements become
 tasks; optional ideas and open interaction choices remain labelled as such.

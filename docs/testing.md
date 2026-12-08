@@ -25,6 +25,10 @@ buffer scenarios and implementation but was not executed on this Windows host.
 Evidence: _tmp/buffers-native.log, _tmp/buffers-terminal.log,
 _tmp/buffers-mise-languages.log and _tmp/buffers-check.log.
 
+Implementation a8b6f0a is pushed to origin/main. `just install` completed on
+Windows; installed/release SHA-256 hashes match:
+1DACAFDFA6CB4636C647FF4A7F174A75752FB537670BA147F135E5C6C735D991.
+
 ## T57 — Doctor report restrictions — 8 December 2026
 
 All 284 native tests and the full Windows terminal runner pass. Three focussed
