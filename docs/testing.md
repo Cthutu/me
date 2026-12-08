@@ -420,3 +420,6 @@ fine-tuned repeated w and macro replay/undo, alongside the existing selection an
 snapshot migration scenarios. Reviewed Nerd formatting, just check, release and
 Python syntax checks pass. Logs: `_tmp/repeat-starters-*.log`. Full ME suites were
 not repeated; Windows cadence round one. Linux PTY execution remains unverified.
+
+Fix db22b5c is pushed to origin/main. `just install` completed on Windows and
+installed/release ME SHA-256 hashes match.
