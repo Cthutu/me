@@ -1962,3 +1962,5 @@ explicit, Insert/prompt text remains literal, and persisted semantic macros keep
 their meaning. Keyboard, quit, line and real-input snapshot/clipboard/search
 regressions pass; updated selection and Home/line-movement suites also pass.
 See testing.md for evidence and platform scope.
+Commit d4ae88e is pushed to origin/main and installed on Windows; installed and
+release executable hashes match.

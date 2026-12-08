@@ -477,3 +477,6 @@ The updated selection and Home/line-movement ConPTY suites also pass with v,
 including repeated/count-prefixed selection, fine-tuning, snapshot versions 1–5,
 Alt line movement and persisted macro replay. Linux fixtures share these changes
 but were not executed on Windows. Windows cadence round one.
+
+Commit d4ae88e is pushed to origin/main; `just install` completed on Windows and
+installed/release ME SHA-256 hashes match.

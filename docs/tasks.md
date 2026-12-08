@@ -13,12 +13,14 @@ tasks; optional ideas and open interaction choices remain labelled as such.
   build pass. Commit 1417f70 is pushed to origin/main and installed on Windows;
   installed/release hashes match. Daily Nerd gate evidence is in testing.md.
 
-## T54 — Normal quit, line, clipboard and search bindings — validating
+## T54 — Normal quit, line, clipboard and search bindings — done
 
 - Normal q safely quits; remove Ctrl+Q, leaving :q! as explicit discard.
 - v selects lines, y copies, x cuts, p pastes, and n/N selects next/previous matches.
 - Retain selection repetition/counts, snapshot safeguards, macro compatibility
   and literal Insert/prompt text. Update regressions and current documentation.
+- Focused native and Windows terminal checks pass. Commit d4ae88e is pushed to
+  origin/main and installed on Windows; installed/release hashes match.
 
 ## T53 — Staged Home and moving line selections — done
 
