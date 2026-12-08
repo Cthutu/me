@@ -2672,7 +2672,7 @@ test "diagnostic popup fits above and below the caret and dismisses without swal
     view     := ^terminal.editor.workspace.active_view().interaction
     position := entry.text.line_start(18)
 
-    view.selection = { anchor: position active: position }
+    view.selection = { anchor: position active: position ... }
     view.reveal = yes
     terminal.paint(80, 24)
     assert terminal.rename_y >= 12
@@ -2694,7 +2694,7 @@ test "diagnostic popup fits above and below the caret and dismisses without swal
     assert terminal.editor.diagnostic_popup.count == 0 && view.state == Interaction.Insert
     assert entry.text.storage.revision() == revision
     view.state = Interaction.Normal
-    view.selection = { anchor: 0 active: 0 }
+    view.selection = { anchor: 0 active: 0 ... }
     view.top = 0
     for size in [1.as(usize), 2, 4, 8, 24] {
         own(^terminal.editor.diagnostic_popup, popup)

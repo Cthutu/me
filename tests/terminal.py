@@ -889,7 +889,7 @@ def undo_caret(binary, folder):
         return value
     def encoded(value):
         return struct.pack("<Q", len(value)) + value
-    assert text() == b"ME/MS1/4"
+    assert text() == b"ME/MS1/5"
     old = bytearray(encoded(b"ME/MS1/1") + encoded(text()))
     documents = number()
     old.extend(struct.pack("<Q", documents))
@@ -905,11 +905,13 @@ def undo_caret(binary, folder):
             number()
     view_start = offset
     views = number()
-    for _ in range(views * 8):
-        number()
-    number()  # active view; v3 access-order extension follows this
+    legacy_views = bytearray(struct.pack("<Q", views))
+    for _ in range(views):
+        legacy_views.extend(struct.pack("<8Q", *(number() for _ in range(8))))
+        number()  # v5 selection unit
+    legacy_views.extend(struct.pack("<Q", number()))  # active view
     access_start = offset
-    old.extend(data[view_start:access_start])
+    old.extend(legacy_views)
     checksum = 14695981039346656037
     for byte in old:
         checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
@@ -920,9 +922,9 @@ def undo_caret(binary, folder):
         session.send(b"\x13")
         assert path.read_bytes() == b"abcdX", "legacy history failed to recover"
         session.quit()
-    assert snapshot.read_bytes()[8:16] == b"ME/MS1/4", "legacy continuation was not upgraded"
+    assert snapshot.read_bytes()[8:16] == b"ME/MS1/5", "legacy continuation was not upgraded"
     # V2 already has caret hints, but no access-order tail.
-    old2 = encoded(b"ME/MS1/2") + data[16:access_start]
+    old2 = encoded(b"ME/MS1/2") + data[16:view_start] + legacy_views
     checksum = 14695981039346656037
     for byte in old2:
         checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
@@ -930,10 +932,10 @@ def undo_caret(binary, folder):
     with Session(binary, folder) as session:
         assert b"version or folder mismatch" not in session.output
         session.quit()
-    assert snapshot.read_bytes()[8:16] == b"ME/MS1/4", "v2 continuation was not upgraded"
+    assert snapshot.read_bytes()[8:16] == b"ME/MS1/5", "v2 continuation was not upgraded"
 
     # V3 contains MRU access order but no pane tree.
-    old3 = encoded(b"ME/MS1/3") + data[16:-24]
+    old3 = encoded(b"ME/MS1/3") + data[16:view_start] + legacy_views + data[access_start:-24]
     checksum = 14695981039346656037
     for byte in old3:
         checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
@@ -941,7 +943,7 @@ def undo_caret(binary, folder):
     with Session(binary, folder) as session:
         assert b"version or folder mismatch" not in session.output
         session.quit()
-    assert snapshot.read_bytes()[8:16] == b"ME/MS1/4", "v3 continuation was not upgraded"
+    assert snapshot.read_bytes()[8:16] == b"ME/MS1/5", "v3 continuation was not upgraded"
 
 
 def backspace_modes(binary, folder):
@@ -1584,7 +1586,7 @@ def hjkl_and_line_selection(binary, folder):
         assert path.read_text() == "a👩‍💻bc", "2q did not select two complete lines"
         session.send(b"\x1a\x13")
         session.send(b"\x1b[1;5H")
-        session.send("qqx")
+        session.send("qjx")
         session.send(b"\x13")
         assert path.read_text() == "a👩‍💻bc", "repeated q did not extend the line selection"
         session.send(b"\x1a\x13")
@@ -2126,7 +2128,7 @@ def pane_controls(binary, folder):
         assert b"D" in path.read_bytes()
         session.quit()
     snapshot = next((folder / "home/.config/me").glob("*/snapshot"))
-    assert snapshot.read_bytes()[8:16] == b"ME/MS1/4"
+    assert snapshot.read_bytes()[8:16] == b"ME/MS1/5"
     with Session(binary, folder) as session:
         shown = screen(session)
         assert shown.count(path.read_bytes().splitlines()[0]) >= 3, shown
@@ -2225,28 +2227,26 @@ def delete_lines(binary, folder):
         session.quit()
 
 
+def selection_units(binary, folder):
+    from selection_scenarios import run
+    run(binary, folder, Session)
+
+
 def word_motions(binary, folder):
     path = folder / "words.txt"
     original = b"one two, three\nfour five\n"
     path.write_bytes(original)
     with Session(binary, folder, "-r", path.name) as session:
-        session.send("w")
-        assert b"1:5" in screen(session), screen(session)
-        session.send("d")  # Lowercase movement leaves no selection to delete.
-        assert b"1:5 d" in screen(session), screen(session)
-        session.send(b"\x1b", 0.15)
-        session.send(b"\x1b[H3w")
-        assert b"1:10" in screen(session), screen(session)
-        session.send("2be")
-        assert b"1:8" in screen(session), screen(session)
-        session.send("eb")
-        assert b"1:8" in screen(session), screen(session)
+        session.send("e")
+        assert b"1:4" in screen(session), screen(session)
+        session.send("b")
+        assert b"1:1" in screen(session), screen(session)
         for recipe, expected in [
             ("Wd", b" two, three\nfour five\n"),
-            ("WWd", b", three\nfour five\n"),
+            ("wld", b", three\nfour five\n"),
             ("2Wd", b", three\nfour five\n"),
             ("lWd", b" two, three\nfour five\n"),
-            ("wWd", b"one , three\nfour five\n"),
+            ("ewd", b"one , three\nfour five\n"),
         ]:
             session.send(b"\x1b[H" + recipe.encode() + b"\x13")
             assert path.read_bytes() == expected, (recipe, path.read_bytes(), screen(session))
@@ -3009,7 +3009,7 @@ def language_assistance(binary, folder):
         await_screen(session, b"Completion", seconds=25)
         session.send(b"\t")
         session.send(b"\x1b", .2)
-        session.send("hK")
+        session.send("hZ")
         await_screen(session, b"Hover", seconds=25)
         session.send(b"\x1b", .2)
         session.send(b"\x13")
@@ -3489,7 +3489,7 @@ def nerd_format_history(binary, folder):
             value = data[offset:offset + count]
             offset += count
             return value
-        assert text() == b"ME/MS1/4"
+        assert text() == b"ME/MS1/5"
         assert text() == os.fsencode(folder)
         assert number() == 1
         assert text() == os.fsencode(path)
@@ -4035,7 +4035,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, viewport_controls, python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, viewport_controls, python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, control_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

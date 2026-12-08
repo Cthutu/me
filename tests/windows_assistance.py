@@ -29,7 +29,7 @@ def run(binary):
             session.send(b'\t')
             session.send(b'\x1b')
             start = len(session.output)
-            session.send('hK')
+            session.send('hZ')
             await_text(session, b'Hover', start)
             session.send(b'\x1b')
             session.send(b'\x13')

@@ -1,6 +1,61 @@
 use std.term
 use view
 
+test "Normal selection starters shifted fine-tuners and Z hover remain literal in Insert" {
+    keyboard : Keyboard
+    for rune in ['w'.as(u32), 'W'.as(u32)] {
+        assert keyboard.character(rune^, Interaction.Insert) == nil
+        on keyboard.character(rune^, Interaction.Normal) {
+            command => on command {
+                SelectWord(count) => {
+                    assert count == 1
+                }
+
+                else => {
+                    assert no
+                }
+            }
+
+            else => {
+                assert no
+            }
+        }
+    }
+    for rune in "HJKL" {
+        assert keyboard.character(rune^.as(u32), Interaction.Insert) == nil
+        on keyboard.character(rune^.as(u32), Interaction.Normal) {
+            command => on command {
+                Move { direction: _, count, extend } => {
+                    assert count == 1 && extend
+                }
+
+                else => {
+                    assert no
+                }
+            }
+
+            else => {
+                assert no
+            }
+        }
+    }
+    on keyboard.character('Z'.as(u32), Interaction.Normal) {
+        command => on command {
+            HoverSymbol => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.character('Z'.as(u32), Interaction.Insert) == nil
+}
+
 -- Share physical Ctrl-letter aliases with popup navigation; legacy control
 -- bytes retain their existing Backspace/Enter interpretation in std.term.
 pub navigation_scan_code :: fn (key: TermKeyEvent) -> TermScanCode {
@@ -306,32 +361,32 @@ impl Keyboard {
         on counted &&
             (rune == '['.as(u32) || rune == ']'.as(u32) || rune == '.'.as(u32)) => return Command.Error("Command does not accept a count")
         direction: ?Direction = on rune {
-            'h'.as(u32)  => Direction.Left
-            'j'.as(u32)  => Direction.Down
-            'k'.as(u32)  => Direction.Up
-            'l'.as(u32)  => Direction.Right
-            'w'.as(u32)  => Direction.WordForward
-            'e'.as(u32)  => Direction.WordEnd
-            'b'.as(u32)  => Direction.WordBack
-            else         => nil
+            'h'.as(u32), 'H'.as(u32)  => Direction.Left
+            'j'.as(u32), 'J'.as(u32)  => Direction.Down
+            'k'.as(u32), 'K'.as(u32)  => Direction.Up
+            'l'.as(u32), 'L'.as(u32)  => Direction.Right
+            'e'.as(u32)               => Direction.WordEnd
+            'b'.as(u32)               => Direction.WordBack
+            else                      => nil
         }
         on direction => [value] return Command.Move {
             direction: value
             count
-            extend: no
+            extend: rune == 'H'.as(u32) || rune == 'J'.as(u32) || rune == 'K'.as(u32) || rune == 'L'.as(u32)
         }
         on count > 1 &&
             rune != 'q'.as(u32) &&
             rune != '*'.as(u32) &&
+            rune != 'w'.as(u32) &&
             rune != 'W'.as(u32) => return Command.Error("Command does not "
             +"accept a count")
         return on rune {
-            'K'.as(u32)                                                                   => Command.HoverSymbol
+            'Z'.as(u32)                                                                   => Command.HoverSymbol
             '*'.as(u32)                                                                   => Command.NextWordInstance(count)
             '%'.as(u32)                                                                   => Command.MatchBrace
             'f'.as(u32)                                                                   => Command.BeginFind
             'i'.as(u32), 'a'.as(u32), 'A'.as(u32), 'I'.as(u32), 'o'.as(u32), 'O'.as(u32)  => Command.EnterInsert(rune)
-            'W'.as(u32)                                                                   => Command.SelectWord(count)
+            'w'.as(u32), 'W'.as(u32)                                                      => Command.SelectWord(count)
             'q'.as(u32)                                                                   => Command.SelectLine(count)
             '['.as(u32)                                                                   => Command.RecordStart
             ']'.as(u32)                                                                   => Command.RecordStop
@@ -428,8 +483,8 @@ test "keyboard counts emit commands rather than directly moving a view" {
     on keyboard.character('w'.as(u32), Interaction.Normal) {
         command => {
             on command {
-                Move { direction, count, extend } => {
-                    assert direction == Direction.WordForward && count == 3 && !extend
+                SelectWord(count) => {
+                    assert count == 3
                 }
 
                 else => {
@@ -718,8 +773,8 @@ test "go-to prefix waits, cancels, rejects counts and leaves Insert text alone" 
 }
 
 test "word movement and whole-word W selection keep counts and Insert literals" {
-    runes      : [3]u32       = ['w'.as(u32), 'e'.as(u32), 'b'.as(u32)]
-    directions : [3]Direction = [WordForward, WordEnd, WordBack]
+    runes      : [2]u32       = ['e'.as(u32), 'b'.as(u32)]
+    directions : [2]Direction = [WordEnd, WordBack]
 
     for index, rune in runes {
         keyboard : Keyboard

@@ -1782,7 +1782,7 @@ impl Editor {
             on last > first && view.selection.end() == doc.line_start(last) => last -= 1
         }
         view.selection = Selection {
-            anchor: doc.first_text(first) active: doc.line_end(last)
+            anchor: doc.first_text(first) active: doc.line_end(last) ...
         }
         on view.replace_selection(doc, "") {
             _ok => {
@@ -1941,6 +1941,7 @@ impl Editor {
                     yes => copy_start else => copy_end
                 }
                 view.linewise = yes
+                view.selection.unit = SelectionUnit.Line
                 view.reset_column(doc)
             }
             else => {
@@ -2243,7 +2244,7 @@ impl Editor {
                 on command {
                     Escape => {
                         current := ^self.workspace.active_view().interaction
-                        on current.state == state && current.selection.anchor == selection.anchor && current.selection.active == selection.active => return
+                        on current.state == state && current.selection.anchor == selection.anchor && current.selection.active == selection.active && current.selection.unit == selection.unit => return
                     }
                     else => {
                     }
@@ -2476,12 +2477,24 @@ impl Editor {
                 self.dirty = yes
             }
             Escape => {
+                on view.state == Interaction.Normal && text_view.keyboard.count == 0 && (view.selection.unit != SelectionUnit.None || !view.selection.empty()) => {
+                    view.selection.collapse(view.selection.active)
+                    view.linewise = no
+                    self.message.clear()
+                    self.highlights = no
+                    self.active_match = nil
+                    self.dirty = yes
+                    return
+                }
                 on self.message.count > 0 {
                     yes => self.message.clear() else => {
                         on text_view.keyboard.count > 0 {
                             yes => text_view.keyboard.count = 0 else => {
                                 on view.state == Interaction.Insert {
-                                    yes => view.state = Interaction.Normal else => view.selection.collapse(view.selection.active)
+                                    yes => view.state = Interaction.Normal else => {
+                                        view.selection.collapse(view.selection.active)
+                                        view.linewise = no
+                                    }
                                 }
                                 self.highlights = no
                                 self.active_match = nil
@@ -2570,7 +2583,7 @@ impl Editor {
                 -- owns the separator before it when there is no following line.
                 on end_line == doc.lines.count && line > 0 => start = doc.line_end(line - 1)
                 view.selection = Selection {
-                    anchor: start active: end
+                    anchor: start active: end ...
                 }
                 on view.replace_selection(doc, "") {
                     _success => {
@@ -3788,6 +3801,7 @@ test {
         })?
         editor.execute(^scratch, Command.SelectLine(1))?
         editor.execute(^scratch, Command.Copy)?
+        editor.execute(^scratch, Command.Escape)?
         assert bytes_text(editor.clipboard.bytes) == "Xalpha\r\n"
         editor.execute(^scratch, Command.Move {
             direction: Direction.First count: 1 extend: no
@@ -3877,6 +3891,7 @@ test {
         })?
         editor.execute(^scratch, Command.SelectLine(1))?
         editor.execute(^scratch, Command.Copy)?
+        editor.execute(^scratch, Command.Escape)?
         editor.execute(^scratch, Command.Move {
             direction: Direction.End count: 1 extend: no
         })?
@@ -3890,6 +3905,7 @@ test {
         assert editor.last_search[..].as(string) == "x"
         editor.execute(^scratch, Command.SearchNext(no))?
         assert !editor.workspace.active_view().interaction.selection.empty()
+        editor.execute(^scratch, Command.Escape)?
         editor.execute(^scratch, Command.Move {
             direction: Direction.Right count: 1 extend: no
         })?
@@ -4492,9 +4508,11 @@ test "hjkl preserve graphemes and preferred columns while q keeps linewise selec
     editor.character(^scratch, 'q'.as(u32))
     assert view.linewise && view.selection.start() == 0 && view.selection.end() == 17
     editor.character(^scratch, 'q'.as(u32))
+    assert view.selection.end() == 17
+    editor.character(^scratch, 'j'.as(u32))
     assert view.selection.end() == doc.text().count
     editor.character(^scratch, 'h'.as(u32))
-    assert view.selection.empty() && !view.linewise
+    assert view.selection.anchor == 0 && view.selection.active == 17 && view.linewise
     editor.prompt_open('/'.as(u32))
     for rune in "qhjkl" {
         editor.character(^scratch, rune^.as(u32))
@@ -5329,7 +5347,7 @@ test "Normal d immediately deletes selections with ordinary history and repeat" 
     own(^editor.clipboard.bytes, "kept")
     view := ^editor.workspace.active_view().interaction
     view.state = Interaction.Normal
-    view.selection = Selection { anchor: 1 active: 12 }
+    view.selection = Selection { anchor: 1 active: 12 ... }
     editor.character(^scratch, 'd'.as(u32))
 
     assert doc.text() == "abc\r\nz" && doc.applied == 1
@@ -5351,7 +5369,7 @@ test "Normal d immediately deletes selections with ordinary history and repeat" 
             assert no
         }
     }
-    view.selection = Selection { anchor: 3 active: 1 }
+    view.selection = Selection { anchor: 3 active: 1 ... }
     editor.character(^scratch, 'd'.as(u32))
 
     assert doc.text() == "a\r\nz" && view.selection.empty()
@@ -6103,10 +6121,70 @@ test {
             check_line_change("\t  ", 0, keys^, "\t  ", 3)?
             check_line_change("", 0, keys^, "", 0)?
         }
-        check_line_change("  one\n    two\nnext", 2, "qqc", "  \nnext", 2)?
+        check_line_change("  one\n    two\nnext", 2, "qjc", "  \nnext", 2)?
         check_line_change("word next", 2, "Wc", " next", 0)?
     }
 
+}
+
+test {
+
+    exercise_selection_lifecycle :: fn () -> void\string {
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        editor.workspace.add_empty()
+        doc := ^editor.workspace.active_document().text
+        on doc.load("one two\nlast") {
+            _ok => {
+            }
+
+            _error! => return "Selection fixture failed"!
+        }
+        repeat_keys(^editor, ^scratch, "w")
+        other : TextView
+        other.document_id = 0
+        other.interaction.selection = { anchor: 4 active: 7 unit: SelectionUnit.Word }
+        editor.workspace.views.push(other)
+        repeat_keys(^editor, ^scratch, "iX")
+        assert doc.text() == "X two\nlast"
+        assert editor.workspace.views[1].interaction.selection.anchor == 2
+        assert editor.workspace.views[1].interaction.selection.active == 5
+        assert editor.workspace.views[1].interaction.selection.unit == SelectionUnit.Word
+        editor.execute(^scratch, Command.Undo)?
+        assert editor.workspace.views[1].interaction.selection.active == 7
+        assert editor.workspace.views[1].interaction.selection.unit == SelectionUnit.Word
+        repeat_keys(^editor, ^scratch, "qHy")
+        assert bytes_text(editor.clipboard.bytes) == "one two" && !editor.clipboard.linewise
+        assert editor.workspace.active_view().interaction.selection.unit == SelectionUnit.Line
+        editor.execute(^scratch, Command.Escape)?
+        assert editor.workspace.active_view().interaction.selection.active == 7
+        assert editor.workspace.active_view().interaction.selection.unit == SelectionUnit.None
+        editor.workspace.active_view().interaction.place(doc, 0, no)
+        -- Leaving an empty word selection must be recorded even though neither
+        -- endpoint nor the interaction state changes.
+        repeat_keys(^editor, ^scratch, "[wh\x1bl]")
+        assert editor.workspace.active_view().interaction.selection.empty()
+        assert editor.workspace.active_view().interaction.selection.active == 1
+        editor.workspace.active_view().interaction.place(doc, 0, no)
+        editor.execute(^scratch, Command.Replay)?
+        assert editor.workspace.active_view().interaction.selection.empty()
+        assert editor.workspace.active_view().interaction.selection.active == 1
+    }
+
+}
+
+test "selection lifecycle preserves other views clipboard precision and empty-mode Escape replay" {
+    on exercise_selection_lifecycle() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
 }
 
 test "line change retains indentation and separators with reversible edits" {

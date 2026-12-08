@@ -13,16 +13,15 @@ new user agreements and remain open to hands-on feedback.
 
 ## Latest decisions
 
-- Selection revision discussion requested on 8 December 2026; see the proposal
-  below. Existing selection rules remain in effect until the revision is agreed.
+- Character/word/line selection revision agreed and implementation authorised
+  on 8 December 2026; see T51 below. Structural units remain open.
 
 - First milestone: functionally equivalent to Notepad in editing; agree the exact
   checklist before treating particular features as commitments.
 - Explore selection-first features incrementally, not by copying all of Helix.
-- Normal-state ordinary movement cancels selection; it does not extend it.
+- Normal-state ordinary movement extends an active selection by its unit.
 - Insert-state arrows move the caret; Shift+arrows extend selection.
-- Unit-based cursors (character/word/line) are an experiment to consider, not an
-  adopted requirement.
+- Character/word/line selection units are adopted for hands-on evaluation.
 - Escape: Insert → Normal, preserving selection; Normal cancels pending input
   first, otherwise collapses selection to its active end.
 - Buffer-owned undo; ordinary character insertion is individually undoable.
@@ -34,7 +33,7 @@ new user agreements and remain open to hands-on feedback.
 
 ## Latest MS1 interaction decisions
 
-### Selection revision proposal — 8 December 2026, under discussion
+### T51 selection revision — 8 December 2026, basic implementation authorised
 
 - Selection starters choose a unit: character, word, line or structural unit.
 - Plain cursor keys and HJKL extend the active selection by that unit.
@@ -61,7 +60,8 @@ new user agreements and remain open to hands-on feedback.
 - Open: structural movement versus shifted character movement; structural units
   and their boundaries after
   fine-tuning. The sf example needs a separate language-aware boundary contract.
-- No selection implementation is authorised by this discussion alone.
+- Matt subsequently explicitly authorised implementation of the agreed basic
+  model. Structural selection needs further discussion before implementation.
 
 ### Existing interaction decisions
 

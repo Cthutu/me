@@ -7,9 +7,17 @@ pub adjust_caret :: fn (position: usize, change: TextChange) -> usize {
     return position - (change.range.end - change.range.start) + change.inserted_bytes
 }
 
+pub SelectionUnit :: enum {
+    None
+    Character
+    Word
+    Line
+}
+
 pub Selection :: plex {
     anchor usize
     active usize
+    unit   SelectionUnit
 }
 
 impl Selection {
@@ -36,11 +44,13 @@ impl Selection {
     pub collapse :: fn (self: ^Self, position: usize) {
         self.anchor = position
         self.active = position
+        self.unit = SelectionUnit.None
     }
 
     pub adjust :: fn (self: ^Self, change: TextChange) {
         on self.empty() => {
-            self.collapse(adjust_caret(self.active, change))
+            self.active = adjust_caret(self.active, change)
+            self.anchor = self.active
             return
         }
         start    := self.start()
@@ -74,7 +84,7 @@ test "view positions adjust independently of buffer ownership" {
     change := TextChange { range: { start: 4 end: 4 } inserted_bytes: 3 before_revision: 0 after_revision: 1 }
     assert adjust_caret(4, change) == 4
     assert adjust_caret(5, change) == 8
-    selection := Selection { anchor: 4 active: 9 }
+    selection := Selection { anchor: 4 active: 9 ... }
     selection.adjust(change)
     assert selection.anchor == 7 && selection.active == 12
     replacement := TextChange { range: { start: 7 end: 12 } inserted_bytes: 2 before_revision: 1 after_revision: 2 }

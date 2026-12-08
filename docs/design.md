@@ -2449,13 +2449,14 @@ existing single undo unit, including partial failure and navigation-only redo.
 These policies supersede the session-only/current-buffer/prompt restrictions in
 section 32. The continuation document codec remains unchanged.
 
-## Selection revision discussion — 8 December 2026
+## Selection units — T51, 8 December 2026
 
 Matt proposes selection starters choosing a character, word, line or structural
 unit, with plain cursor/HJKL movement extending by that unit and Shift movement
 fine-tuning character boundaries. Lowercase `w`, then `l`, selects the current
 word and the next; `s` plus another key could introduce structural starters such
-as `sf` for a function. This revision remains under discussion, not implemented.
+as `sf` for a function. Matt authorised implementing the character/word/line model
+after discussion; structural units remain a future design topic.
 
 Agreed details for the proposed model: Shift fine-tuning retains the original
 selection unit. In word mode, plain j/k extend to the word near the same column
@@ -2467,5 +2468,19 @@ Move symbol hover to uppercase `Z`, freeing Shift+K while preserving Space k for
 pane focus. With no selection, starters select the current unit; with an existing
 selection, they preserve the exact range and anchor and change the movement unit.
 Subsequent movement aligns the active end to the new unit boundary. Structural
-units remain open in questions.md. Existing implemented selection rules remain in
-effect while the discussion continues.
+units remain open in questions.md. These rules supersede the earlier Normal
+movement-clears-selection and repeated-W/q extension policies.
+
+Implementation choices for evaluation: W remains an alias of w. Word runs use
+the existing Unicode word classification (punctuation is a separate run).
+Vertical word selection retains the preferred display column; whitespace chooses
+the nearest word on that logical line, ties preferring the preceding word. Empty
+lines use the corresponding character position. Selection mode persists through
+an empty range until Escape or an operation that collapses selection. Counts on
+starters apply only when selecting a fresh range. Fine-tuned line selections are
+characterwise for clipboard operations unless their exact range covers complete
+lines. Other navigation keys retain their destinations and extend active ranges.
+
+Continuation v5 stores the unit independently of linewise clipboard treatment.
+Versions 1–4 infer Line for linewise selections, Character for other nonempty
+ranges and None for empty ranges. All recovered buffers still start in Normal.

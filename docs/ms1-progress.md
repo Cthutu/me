@@ -1932,3 +1932,11 @@ PanelCraft space e0efb8b4-1017-4492-80db-9b5e4af606c2 is not present on this
 machine's server, which exposes only Life and the legacy ME — MS1 space. The
 legacy panel was left unchanged rather than recreating the missing panel or
 rewriting the dashboard IDs established on the other PC.
+# T51 selection-unit revision — 8 December 2026
+
+Character/word/line movement and Shift fine-tuning are implemented, with w as
+word starter, q as line starter, active-end Escape and Z hover. Starters preserve
+an existing range and change its unit. Continuation v5 retains that unit and
+migrates versions 1–4. Structural sf selection remains an open design topic.
+Windows native, ConPTY selection/migration/macro and real-LSP checks pass;
+see testing.md for counts, compiler fix and installation evidence.

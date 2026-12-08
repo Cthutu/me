@@ -86,8 +86,10 @@ filename, or `++name` to add it to continuation. Prefix leading `-` paths with
 All buffers start in **Normal**, including empty, new and recovered buffers.
 Use `i` to enter Insert. Text input
 in Insert replaces a selection, if present. Escape returns to Normal without
-throwing the selection away. Normal movement cancels selection; Shift movement
-extends it in either state. Normal `h`/`j`/`k`/`l` also move left/down/up/right;
+throwing the selection away. In Normal, Escape collapses selection to its active
+end. Plain movement extends an active selection by its character, word or line
+unit. Shift movement starts character selection or fine-tunes an existing range
+without changing its unit. Normal `h`/`j`/`k`/`l` also move left/down/up/right;
 these letters remain literal text in Insert and prompts.
 
 | Keys | Action |
@@ -108,14 +110,16 @@ these letters remain literal text in Insert and prompts.
 | `a` / `A` | Insert after character / at line end |
 | `I` | Insert at first non-whitespace |
 | `o` / `O` | New line below / above with intelligent indentation |
-| `w` / `e` / `b` | Move to next word start / current or next word end / previous word start |
-| `W` | Select the whole current word; repeat to extend through the next word |
+| `w` (also `W`) | Select the current word, or change an existing selection's movement unit to words |
+| `e` / `b` | Current or next word end / previous word start |
+| Shift+HJKL / Shift+arrows | Start character selection, or fine-tune the active end by character |
+| `Z` | Symbol hover |
 | `*` | Next case-sensitive whole-word instance, wrapping at EOF; counts supported |
 | `%` | Matching nested `()`, `[]` or `{}` under the cursor, with mode-aware exclusions |
 | `f` then a character | Label visible matches in the focused pane, then type a label to jump |
 | F2 | Prompt for a Nerd symbol rename and apply on Enter |
 | F5 / F7 | Run / build or lint the saved current file using its mode |
-| `q` | Select a line; repeats extend |
+| `q` | Select the current line, or change an existing selection's movement unit to lines |
 | `y` / `x` / `v` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` / `cc` | Change a selection / current line and enter Insert; line changes retain indentation and the line ending |
 | `d` | Delete an existing selection immediately; otherwise begin pending `dd` |
@@ -234,14 +238,20 @@ Backspace without configuration or enhanced keyboard reporting.
 
 Positive Normal counts prefix arrows, `h`/`j`/`k`/`l`, word/paragraph/page
 movement, `w`/`e`/`b`, `W`, `*` and `q`. For example, `3j` moves down three lines and `3q` selects
-three lines; `qqq` also selects three lines.
-Word ends are caret boundaries after the final whole grapheme. Lowercase word
-motions collapse selection at their destination. `W` initially selects the entire
-word containing the caret, including text before it; on whitespace it selects the
-next word. Repeated `W` extends through another word, including intervening
-separators; `3W` selects three runs. Words include letters/digits/underscores,
-with punctuation forming separate runs. `E` and `B` have no Normal-mode binding.
-All six letters remain literal text in Insert and prompts.
+three lines; `qjj` also selects three lines. Repeating a starter preserves the
+exact existing range and anchor and changes only its movement unit.
+Word ends are caret boundaries after the final whole grapheme. `w` initially
+selects the entire word containing the caret, including text before it; on
+whitespace it selects the next word. `wl` extends through the next word,
+including intervening separators; `3w` initially selects three runs. Word j/k
+targets the word nearest the preferred column on the adjacent logical line.
+Words include letters/digits/underscores, with punctuation forming separate runs.
+In line selection, h/k move towards the previous line and l/j towards the next.
+Shift H/L fine-tunes by grapheme; Shift J/K uses the adjacent line and preferred
+column. The original unit survives fine-tuning: `wlH` selects `one tw`, the next
+`l` restores `one two`, and another `l` includes `three`. Fine-tuned line ranges
+use characterwise clipboard operations until they cover complete lines again.
+`E` and `B` have no Normal-mode binding. Letters remain literal in Insert/prompts.
 
 `*` uses the whole Unicode letter/digit/underscore word at the active caret,
 ignores partial and differently cased words, and wraps. `%` requires a brace
@@ -775,4 +785,4 @@ error. Empty/no-newline buffers display LF as their default.
 - In Nerd Insert mode, `.`/server triggers or Ctrl+Space open completion.
   Up/Down selects, Tab/Enter accepts, Escape closes.
 - Function calls show signature help and the active argument number.
-- Normal Shift+K opens symbol hover; PgUp/PgDn scrolls and Escape closes.
+- Normal `Z` opens symbol hover; PgUp/PgDn scrolls and Escape closes.

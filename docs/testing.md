@@ -18,11 +18,13 @@ validation round, reset the count and record its results.
 - Latest full Linux terminal coverage: 2026-12-02 T48, **92 scenarios passed**
   across the initial two passed scenarios and all 90 resumed scenarios after the
   legacy Output Ctrl+G fix. See the T48 entry below.
-- Latest Windows full native run: 2026-12-02 LSP assistance, **259 tests passed**.
-  Later focused Windows results are recorded below.
-- Latest Windows terminal run: release ConPTY passed Unicode/CRLF saves,
+- Latest Windows full native run: 2026-12-08 T51, **268 tests passed**, followed
+  by one new focused selection-lifecycle regression passing. Windows cadence
+  resets to zero; Linux coverage remains separate.
+- Latest Windows terminal run: 2026-12-08 T51, ConPTY passed Unicode/CRLF saves,
   continuation, discovery, formatting, real LSP/F12 navigation and the LSP panel.
   The panel scenario verifies file integrity after process exit.
+  Wheel, selection-unit/migration/macro and real LSP assistance checks also pass.
 
 ## Windows port validation — 30 November 2026
 
@@ -366,3 +368,36 @@ installed SHA-256 hashes match. The configured HTTPS credential initially used
 rocket-matt and failed; the documented SSH alias was absent and the available
 agent key was rejected. A per-command saved Cthutu credential completed the push
 without changing the active GitHub account or repository remote.
+
+## T51 — Selection units — 8 December 2026
+
+Implemented character/word/line extension, lowercase w, Shift fine-tuning,
+range-preserving unit switches, active-end Escape and Z hover. Continuation v5
+persists the unit; versions 1–4 retain their ranges with inferred units. Existing
+tests that deliberately navigate after selection now explicitly Escape first;
+repeated q/W extension examples use unit movement instead.
+
+Windows full native suite passes 268 tests. A subsequent focused lifecycle test
+passes shared-view position/unit adjustment, exact clipboard content after line
+fine-tuning and macro replay of Escape from an empty word selection. Reviewed
+Nerd formatting, just check, release build and Python syntax checks pass. Broad
+ConPTY checks pass, including mouse scrolling; new real-input scenarios cover
+w l, Shift arrows/HJKL, Unicode graphemes, word vertical movement, line trimming
+and restoration, unit changes, Escape, restart and macro undo. All four legacy
+snapshot versions migrate; a checksummed invalid unit is rejected. Real LSP
+completion, Z hover and signature retrigger pass. Linux PTY fixtures are updated
+but were not executed on Windows. Evidence: `_tmp/selection-*.log`.
+
+This exposed a confirmed Nerd semantic-analysis bug: a return inside nested
+value-producing on branches inherited the surrounding enum assignment's type
+instead of the enclosing function's result type. Fixed in dedicated worktree
+commit 77a8c2d4, pushed immediately on fix-nested-result-return. Focused return,
+branching, generic and error-handling gates pass in debug/release; the new fixture
+also passes differential C O0/O2 versus LLVM. The daily full gate above was not
+repeated. No ME workaround was added. After Matt confirmed the other task had
+finished, main integrated compile-progress and the fix as 2902dd85; both main and
+compile-progress were pushed to hub. Installation completed directly in ~/nerd
+from compile-progress at that same revision, as requested. The installed compiler
+accepts the original reproducer. Compiler gate logs are retained at
+`_tmp/nerd-selection-fix-results`; the clean merged fix worktree and local/remote
+temporary branch were removed after retention and process checks.

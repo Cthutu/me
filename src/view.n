@@ -132,6 +132,67 @@ pub word_start_before :: fn (text: string, position: usize) -> usize {
     return start
 }
 
+-- A partial word reaches its boundary first; a boundary advances to the next
+-- run.
+pub word_end_after :: fn (text: string, position: usize) -> usize {
+    end := position
+    for end < text.count && word_kind(text, end) == 0 {
+        end = next_character(text, end)
+    }
+    on end == text.count => return end
+    kind := word_kind(text, end)
+    for end < text.count && word_kind(text, end) == kind {
+        end = next_character(text, end)
+    }
+    return end
+}
+
+word_near_column :: fn (doc      : ^Document,
+                        line     : usize,
+                        position : usize) -> TextRange {
+    text  := doc.text()
+    first := doc.line_start(line)
+    last  := doc.line_end(line)
+    point := position
+
+    on point == last ||
+        word_kind(text, point) == 0 => {
+        left := point
+        for left > first {
+            prior := previous_character(text, left)
+            on word_kind(text, prior) != 0 => {
+                left = prior
+                break
+            }
+            left = prior
+        }
+        right := point
+        for right < last && word_kind(text, right) == 0 {
+            right = next_character(text, right)
+        }
+        has_left := left < last && word_kind(text, left) != 0
+        on !has_left && right == last => return { start: point end: point }
+        column := display_column(text, first, point)
+        point = on has_left && (right == last || column - display_column(text, first, left) <= display_column(text, first, right) - column) {
+            yes   => left
+            else  => right
+        }
+    }
+    kind  := word_kind(text, point)
+    start := point
+
+    for start > first {
+        prior := previous_character(text, start)
+        on word_kind(text, prior) != kind => break
+        start = prior
+    }
+    end := point
+    for end < last && word_kind(text, end) == kind {
+        end = next_character(text, end)
+    }
+    return { start end }
+}
+
 impl View {
 
     pub position_viewport :: fn (self: ^Self, doc: ^Document, placement: u32) {
@@ -170,6 +231,7 @@ impl View {
         on self.selection.active < minimum => self.selection.active = minimum
         on self.selection.anchor > maximum => self.selection.anchor = maximum
         on self.selection.active > maximum => self.selection.active = maximum
+        self.update_linewise(doc)
         self.reset_column(doc)
     }
 
@@ -190,10 +252,14 @@ impl View {
         }
         on destination > doc.text().count => destination = doc.text().count
         on extend {
-            yes   => self.selection.active = destination
-            else  => self.selection.collapse(destination)
+            yes => {
+                self.selection.active = destination
+                on self.selection.unit == SelectionUnit.None => self.selection.unit = SelectionUnit.Character
+            }
+
+            else => self.selection.collapse(destination)
         }
-        self.linewise = no
+        self.update_linewise(doc)
         self.reveal = yes
         on !retain_column => self.reset_column(doc)
     }
@@ -233,10 +299,96 @@ impl View {
             yes   => 1
             else  => count
         }
+        selecting := self.state == Interaction.Normal && (extend || self.selection.unit != SelectionUnit.None || !self.selection.empty())
+
+        extending := extend || selecting
+        on selecting &&
+            self.selection.unit == SelectionUnit.None => self.selection.unit = SelectionUnit.Character
+        on selecting &&
+            !extend => {
+            on self.selection.unit {
+                Word => on direction {
+                    Left => {
+                        for _ in [0 .. amount] {
+                            position = word_start_before(text, position)
+                        }
+                        self.place(doc, position, yes)
+                        return
+                    }
+
+                    Right => {
+                        for _ in [0 .. amount] {
+                            position = word_end_after(text, position)
+                        }
+                        self.place(doc, position, yes)
+                        return
+                    }
+
+                    Up, Down => {
+                        target := on direction == Direction.Up {
+                            yes => on amount > line {
+                                yes   => 0
+                                else  => line - amount
+                            }
+
+                            else => on amount >= doc.lines.count - line {
+                                yes   => doc.lines.count - 1
+                                else  => line + amount
+                            }
+                        }
+                        on target == line => return
+                        position = self.position_column(doc, target)
+                        range := word_near_column(doc, target, position)
+
+                        position = on position < self.selection.anchor {
+                            yes   => range.start
+                            else  => range.end
+                        }
+                        self.place(doc, position, yes, retain_column = yes)
+                        return
+                    }
+
+                    else => {
+                    }
+                }
+
+                Line => on direction {
+                    Left, Up, Right, Down => {
+                        backwards := direction == Direction.Left || direction == Direction.Up
+                        for _ in [0 .. amount] {
+                            current := doc.line_at(position)
+                            position = on backwards {
+                                yes => on position > doc.line_start(current) {
+                                    yes => doc.line_start(current)
+
+                                    else => on current > 0 {
+                                        yes   => doc.line_start(current - 1)
+                                        else  => doc.line_start(0)
+                                    }
+                                }
+
+                                else => on current + 1 < doc.lines.count {
+                                    yes   => doc.line_start(current + 1)
+                                    else  => text.count
+                                }
+                            }
+                        }
+                        self.place(doc, position, yes)
+                        return
+                    }
+
+                    else => {
+                    }
+                }
+
+                else => {
+                }
+            }
+        }
         retain := no
         on direction {
             Left => {
-                on !extend && !self.selection.empty() {
+                on !extending && !self.selection.empty() {
                     yes   => position = self.selection.start()
                     else  => position = previous_character(text, position)
                 }
@@ -246,7 +398,7 @@ impl View {
             }
 
             Right => {
-                on !extend && !self.selection.empty() {
+                on !extending && !self.selection.empty() {
                     yes   => position = self.selection.end()
                     else  => position = next_character(text, position)
                 }
@@ -365,7 +517,14 @@ impl View {
                 return
             }
         }
-        self.place(doc, position, extend, retain_column = retain)
+        self.place(doc, position, extending, retain_column = retain)
+    }
+
+    pub update_linewise :: fn (self: ^Self, doc: ^Document) {
+        start := self.selection.start()
+        end   := self.selection.end()
+
+        self.linewise = self.selection.unit == SelectionUnit.Line && !self.selection.empty() && start == doc.line_start(doc.line_at(start)) && (end == doc.text().count || end == doc.line_start(doc.line_at(end)))
     }
 
     pub replace_selection :: fn (self : ^Self,
@@ -381,36 +540,25 @@ impl View {
     }
 
     pub select_word :: fn (self: ^Self, doc: ^Document, count: usize) {
+        self.selection.unit = SelectionUnit.Word
+        self.linewise = no
+        on !self.selection.empty() => return
         text  := doc.text()
         start := self.selection.active
 
         on start >= text.count => return
-        on self.selection.empty() {
-            yes => {
-                for start < text.count && word_kind(text, start) == 0 {
-                    start = next_character(text, start)
-                }
-                on start == text.count => return
-                kind := word_kind(text, start)
-                for start > doc.line_start(0) {
-                    prior := previous_character(text, start)
-                    on prior < doc.line_start(0) ||
-                        word_kind(text, prior) != kind => break
-                    start = prior
-                }
-                self.selection.anchor = start
-            }
-
-            else => {
-                start = self.selection.end()
-                for start < text.count &&
-                    word_kind(text, start) == 0 {
-                    start = next_character(text, start)
-                }
-                on start == text.count => return
-                self.selection.anchor = self.selection.start()
-            }
+        for start < text.count && word_kind(text, start) == 0 {
+            start = next_character(text, start)
         }
+        on start == text.count => return
+        kind := word_kind(text, start)
+        for start > doc.line_start(0) {
+            prior := previous_character(text, start)
+            on prior < doc.line_start(0) ||
+                word_kind(text, prior) != kind => break
+            start = prior
+        }
+        self.selection.anchor = start
         for index in [0 .. count] {
             next_start := start
             on index > 0 => {
@@ -434,6 +582,11 @@ impl View {
     }
 
     pub select_line :: fn (self: ^Self, doc: ^Document, count: usize) {
+        self.selection.unit = SelectionUnit.Line
+        on !self.selection.empty() => {
+            self.update_linewise(doc)
+            return
+        }
         line := doc.line_at(self.selection.active)
         on self.selection.empty() => self.selection.anchor = doc.line_start(line)
         end_line := line + count
@@ -556,10 +709,10 @@ test "word motions use run boundaries, counts and whole Unicode graphemes" {
     view.move(^doc, Direction.WordEnd, 1, yes)
     assert view.selection.anchor == 3 && view.selection.active == 6
     view.move(^doc, Direction.WordBack, 99, no)
-    assert view.selection.empty() && view.selection.active == 3
+    assert view.selection.anchor == 3 && view.selection.active == 3
 }
 
-test "explicitly extended word motions retain their anchor and lowercase motions clear selection" {
+test "word motions retain an active selection anchor" {
     doc : Document
     defer doc.release()
     on doc.load("one two, three") {
@@ -579,14 +732,16 @@ test "explicitly extended word motions retain their anchor and lowercase motions
     view.move(^doc, Direction.WordBack, 3, yes)
     assert view.selection.anchor == 4 && view.selection.active == 0
     view.move(^doc, Direction.WordForward, 1, no)
-    assert view.selection.empty() && view.selection.active == 4
+    assert view.selection.anchor == 4 && view.selection.active == 4
     view.select_line(^doc, 1)
     view.move(^doc, Direction.WordEnd, 1, yes)
+    assert view.linewise
+    view.move(^doc, Direction.Left, 1, yes)
     assert !view.linewise
     assert doc.history.count == 0
 }
 
-test "whole-word selection starts inside words and extends through later words" {
+test "whole-word starters preserve existing ranges and word movement extends them" {
     doc : Document
     defer doc.release()
     on doc.load("one two, three  ") {
@@ -602,16 +757,18 @@ test "whole-word selection starts inside words and extends through later words" 
     view.select_word(^doc, 1)
     assert view.selection.anchor == 0 && view.selection.active == 3
     view.select_word(^doc, 1)
+    assert view.selection.anchor == 0 && view.selection.active == 3
+    view.move(^doc, Direction.Right, 1, no)
     assert view.selection.anchor == 0 && view.selection.active == 7
-    view.select_word(^doc, 1)
+    view.move(^doc, Direction.Right, 1, no)
     assert view.selection.active == 8
-    view.select_word(^doc, 99)
+    view.move(^doc, Direction.Right, 1, no)
     assert view.selection.active == 14
     view.select_word(^doc, 1)
     assert view.selection.active == 14
-    view.selection = { anchor: 7 active: 4 }
+    view.selection = { anchor: 7 active: 4 ... }
     view.select_word(^doc, 1)
-    assert view.selection.anchor == 4 && view.selection.active == 8
+    assert view.selection.anchor == 7 && view.selection.active == 4
     view.place(^doc, 5, no)
     view.select_word(^doc, 2)
     assert view.selection.anchor == 4 && view.selection.active == 8
@@ -629,7 +786,7 @@ test "whole-word selection starts inside words and extends through later words" 
     assert view.selection.anchor == 3 && view.selection.active == "﻿👩‍"
         +"💻".count
 
-    view.select_word(^doc, 2)
+    view.move(^doc, Direction.Right, 2, no)
     assert view.selection.anchor == 3 && view.selection.active == doc.text().count
 }
 
@@ -663,4 +820,88 @@ test "viewport placement and scrolling preserve selection" {
     view.rows = 1
     view.position_viewport(^doc, 'b'.as(u32))
     assert view.top == 12
+}
+
+test {
+
+    exercise_selection_units :: fn () -> void\EditError {
+        doc : Document
+        defer doc.release()
+        doc.load("one two three\nfour five six\n\nlast")?
+        view : View
+        view.place(^doc, 1, no)
+        view.select_word(^doc, 1)
+        assert view.selection.anchor == 0 && view.selection.active == 3
+        view.move(^doc, Direction.Right, 1, no)
+        assert view.selection.active == 7
+        view.move(^doc, Direction.Left, 1, yes)
+        assert view.selection.active == 6 && view.selection.unit == SelectionUnit.Word
+        view.move(^doc, Direction.Right, 1, no)
+        assert view.selection.active == 7
+        view.move(^doc, Direction.Right, 1, no)
+        assert view.selection.active == 13
+        view.select_line(^doc, 1)
+        assert view.selection.anchor == 0 && view.selection.active == 13 && !view.linewise
+        view.move(^doc, Direction.Right, 1, no)
+        assert view.selection.active == 14 && view.linewise
+        view.move(^doc, Direction.Down, 1, no)
+        assert view.selection.active == 28 && view.linewise
+        view.move(^doc, Direction.Left, 1, yes)
+        assert view.selection.active == 27 && !view.linewise
+        assert view.selection.unit == SelectionUnit.Line
+        view.move(^doc, Direction.Down, 1, no)
+        assert view.selection.active == 28 && view.linewise
+        view.place(^doc, 4, no)
+        view.select_word(^doc, 1)
+        view.move(^doc, Direction.Left, 1, no)
+        assert view.selection.empty() && view.selection.unit == SelectionUnit.Word
+        view.move(^doc, Direction.Left, 1, no)
+        assert view.selection.anchor == 4 && view.selection.active == 0
+        view.move(^doc, Direction.Right, 1, yes)
+        assert view.selection.active == 1 && view.selection.unit == SelectionUnit.Word
+        view.move(^doc, Direction.Left, 1, no)
+        assert view.selection.active == 0
+        view.place(^doc, 4, no)
+        view.select_word(^doc, 1)
+        column := view.preferred
+        view.move(^doc, Direction.Down, 1, no)
+        assert view.selection.anchor == 4 && view.selection.active == 23
+        assert view.preferred == column
+        view.move(^doc, Direction.Down, 1, no)
+        assert view.selection.active == 28 && view.preferred == column
+        view.move(^doc, Direction.Up, 2, no)
+        assert view.selection.active == 7 && view.preferred == column
+        assert doc.history.count == 0
+        doc.load("﻿é👩‍💻\r\n字")?
+        view.place(^doc, 3, no)
+        view.move(^doc, Direction.Right, 1, yes)
+        assert view.selection.active == "﻿é".count
+        view.move(^doc, Direction.Right, 1, no)
+        assert view.selection.anchor == 3 && view.selection.active == "﻿é"
+            +"👩‍💻".count
+
+        view.move(^doc, Direction.Right, 1, no)
+        assert view.selection.active == "﻿é👩‍💻\r\n".count
+        view.move(^doc, Direction.Left, 99, no)
+        assert view.selection.active == 3
+        view.selection.collapse(view.selection.active)
+        view.move(^doc, Direction.Right, 1, no)
+        assert view.selection.empty() && view.selection.unit == SelectionUnit.None
+        view.state = Interaction.Insert
+        view.move(^doc, Direction.Right, 1, yes)
+        view.move(^doc, Direction.Left, 1, no)
+        assert view.selection.empty()
+    }
+
+}
+
+test "selection units extend fine-tune switch and survive reversed empty ranges" {
+    on exercise_selection_units() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error.show()
+        }
+    }
 }
