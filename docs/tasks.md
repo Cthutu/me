@@ -13,6 +13,13 @@ tasks; optional ideas and open interaction choices remain labelled as such.
   build pass. Commit 1417f70 is pushed to origin/main and installed on Windows;
   installed/release hashes match. Daily Nerd gate evidence is in testing.md.
 
+## T52 — Restore repeated selection starters — validating
+
+- Repeated w/W selects successive words; repeated q selects successive lines.
+- Preserve range and anchor when changing to a different unit. Keep counts and
+  Shift fine-tuning boundary restoration consistent with plain unit movement.
+- Add native and real-terminal regressions, then commit, push and install.
+
 ## T51 — Selection units — done
 
 - Implement the agreed character/word/line model, lowercase w and Z hover.

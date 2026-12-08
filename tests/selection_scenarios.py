@@ -87,6 +87,12 @@ def saved(session, path, expected):
 
 def run(binary, folder, session_type):
     cases = [
+        ('repeated-word', 'one two three four', b'wwwiX', b'X four'),
+        ('counted-repeat', 'one two three four', b'w2wiX', b'X four'),
+        ('repeat-alias', 'one two three four', b'wWWiX', b'X four'),
+        ('repeated-line', 'one\ntwo\nthree\nfour', b'qqqiX', b'Xfour'),
+        ('counted-line-repeat', 'one\ntwo\nthree\nfour', b'q2qiX', b'Xfour'),
+        ('repeat-fine-tune', 'one two three', b'wwHwiX', b'X three'),
         ('word', 'one two three', b'wlHliX', b'X three'),
         ('character', 'é👩‍💻 tail', b'LliX', b'X tail'),
         ('shift-arrow', 'é👩‍💻 tail', b'\x1b[1;2CliX', b'X tail'),
@@ -128,7 +134,7 @@ def run(binary, folder, session_type):
     original = b'one two three\none two three'
     path.write_bytes(original)
     with session_type(binary, folder, path.name) as session:
-        session.send('[wlHliX')
+        session.send('[wwHwiX')
         session.send(b'\x1b')
         session.send(']j')
         session.send(b'\x1b[H')

@@ -4508,8 +4508,6 @@ test "hjkl preserve graphemes and preferred columns while q keeps linewise selec
     editor.character(^scratch, 'q'.as(u32))
     assert view.linewise && view.selection.start() == 0 && view.selection.end() == 17
     editor.character(^scratch, 'q'.as(u32))
-    assert view.selection.end() == 17
-    editor.character(^scratch, 'j'.as(u32))
     assert view.selection.end() == doc.text().count
     editor.character(^scratch, 'h'.as(u32))
     assert view.selection.anchor == 0 && view.selection.active == 17 && view.linewise

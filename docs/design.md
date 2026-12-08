@@ -2465,11 +2465,14 @@ first restores the word boundary before subsequent movement adds another word.
 Escape leaves selection mode and collapses to the active end. Keep `q` for line
 selection, with h/k extending towards the previous line and l/j towards the next.
 Move symbol hover to uppercase `Z`, freeing Shift+K while preserving Space k for
-pane focus. With no selection, starters select the current unit; with an existing
-selection, they preserve the exact range and anchor and change the movement unit.
+pane focus. With no selection, starters select the current unit; changing an
+existing selection to a different unit preserves the exact range and anchor.
+Matt clarified that repeating the current starter extends forwards: www selects
+three words, qqq three lines. Counts extend by that many units; Shift fine-tuning
+retains the unit, so the next repeated starter first restores its boundary.
 Subsequent movement aligns the active end to the new unit boundary. Structural
 units remain open in questions.md. These rules supersede the earlier Normal
-movement-clears-selection and repeated-W/q extension policies.
+movement-clears-selection policy.
 
 Implementation choices for evaluation: W remains an alias of w. Word runs use
 the existing Unicode word classification (punctuation is a separate run).
@@ -2477,7 +2480,7 @@ Vertical word selection retains the preferred display column; whitespace chooses
 the nearest word on that logical line, ties preferring the preceding word. Empty
 lines use the corresponding character position. Selection mode persists through
 an empty range until Escape or an operation that collapses selection. Counts on
-starters apply only when selecting a fresh range. Fine-tuned line selections are
+starters apply to fresh selections and repeats, but not unit switches. Fine-tuned line selections are
 characterwise for clipboard operations unless their exact range covers complete
 lines. Other navigation keys retain their destinations and extend active ranges.
 

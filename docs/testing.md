@@ -12,15 +12,15 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **4**
-  (pulled viewport controls, LSP assistance, T49 and T50 on Windows).
+- Completed rounds since the latest broad Linux validation: **6**
+  (pulled viewport controls, LSP assistance, T49–T52 on Windows).
 - Latest full native run: 2026-12-02 T48, **261 tests passed**.
 - Latest full Linux terminal coverage: 2026-12-02 T48, **92 scenarios passed**
   across the initial two passed scenarios and all 90 resumed scenarios after the
   legacy Output Ctrl+G fix. See the T48 entry below.
 - Latest Windows full native run: 2026-12-08 T51, **268 tests passed**, followed
   by one new focused selection-lifecycle regression passing. Windows cadence
-  resets to zero; Linux coverage remains separate.
+  has one completed round since that gate (T52); Linux coverage remains separate.
 - Latest Windows terminal run: 2026-12-08 T51, ConPTY passed Unicode/CRLF saves,
   continuation, discovery, formatting, real LSP/F12 navigation and the LSP panel.
   The panel scenario verifies file integrity after process exit.
@@ -406,3 +406,17 @@ ME 9728299 is pushed to origin/main. `just install` completed using the installe
 merged Nerd compiler; installed/release ME SHA-256 hashes match. Installed Nerd
 and its source release executable also match. Both repositories are clean after
 the final evidence commit; Nerd remains on compile-progress as requested.
+
+## T52 — Repeated selection starters — 8 December 2026
+
+Repeating the current word/line starter now extends forwards by that unit;
+changing units still preserves the exact range. Reuse unit movement so counts,
+empty ranges and fine-tuned boundary restoration remain consistent. No compiler
+bug or workaround was involved; today's Nerd full gate was not repeated.
+
+All 43 view/module tests and the focused editor line-selection regression pass.
+Real Windows ConPTY release checks pass www, w2w, mixed w/W aliases, qqq, q2q,
+fine-tuned repeated w and macro replay/undo, alongside the existing selection and
+snapshot migration scenarios. Reviewed Nerd formatting, just check, release and
+Python syntax checks pass. Logs: `_tmp/repeat-starters-*.log`. Full ME suites were
+not repeated; Windows cadence round one. Linux PTY execution remains unverified.

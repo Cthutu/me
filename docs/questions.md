@@ -48,9 +48,10 @@ new user agreements and remain open to hands-on feedback.
   line, and l/j towards the next line.
 - Agreed: move symbol hover from Shift+K to uppercase `Z` in Normal mode.
   Preserve Space k for focusing the pane above.
-- Agreed: with no selection, a starter selects the current unit. With an existing
-  selection, it preserves the exact range and anchor and changes the movement
-  unit; subsequent movement aligns the active end to the new unit boundary.
+- Agreed: with no selection, a starter selects the current unit. Changing an
+  existing selection's unit preserves its exact range and anchor. Repeating its
+  current starter extends forwards (www selects three words; qqq three lines).
+  Fine-tuned endpoints first align to the unit boundary, like plain movement.
 - Lowercase `w` selects the current word; subsequent `l` includes the next word.
 - Shift+HJKL/cursor keys start character selection when no selection is active.
   During selection they fine-tune the active end: H/L by character, J/K to a

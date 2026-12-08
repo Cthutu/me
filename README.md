@@ -110,7 +110,7 @@ these letters remain literal text in Insert and prompts.
 | `a` / `A` | Insert after character / at line end |
 | `I` | Insert at first non-whitespace |
 | `o` / `O` | New line below / above with intelligent indentation |
-| `w` (also `W`) | Select the current word, or change an existing selection's movement unit to words |
+| `w` (also `W`) | Select the current word; repeat to extend; switch an existing selection to word units |
 | `e` / `b` | Current or next word end / previous word start |
 | Shift+HJKL / Shift+arrows | Start character selection, or fine-tune the active end by character |
 | `Z` | Symbol hover |
@@ -119,7 +119,7 @@ these letters remain literal text in Insert and prompts.
 | `f` then a character | Label visible matches in the focused pane, then type a label to jump |
 | F2 | Prompt for a Nerd symbol rename and apply on Enter |
 | F5 / F7 | Run / build or lint the saved current file using its mode |
-| `q` | Select the current line, or change an existing selection's movement unit to lines |
+| `q` | Select the current line; repeat to extend; switch an existing selection to line units |
 | `y` / `x` / `v` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` / `cc` | Change a selection / current line and enter Insert; line changes retain indentation and the line ending |
 | `d` | Delete an existing selection immediately; otherwise begin pending `dd` |
@@ -238,8 +238,10 @@ Backspace without configuration or enhanced keyboard reporting.
 
 Positive Normal counts prefix arrows, `h`/`j`/`k`/`l`, word/paragraph/page
 movement, `w`/`e`/`b`, `W`, `*` and `q`. For example, `3j` moves down three lines and `3q` selects
-three lines; `qjj` also selects three lines. Repeating a starter preserves the
-exact existing range and anchor and changes only its movement unit.
+three lines; `qjj` or `qqq` also selects three lines. Repeating the current
+starter extends forwards by its unit: `www` selects three words, as does `w2w`.
+Changing to a different starter preserves the exact range and anchor and changes
+only its movement unit. Repeats after Shift fine-tuning first restore the boundary.
 Word ends are caret boundaries after the final whole grapheme. `w` initially
 selects the entire word containing the caret, including text before it; on
 whitespace it selects the next word. `wl` extends through the next word,
