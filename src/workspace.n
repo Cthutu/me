@@ -1,9 +1,11 @@
 use buffer
 use c_syntax
 use codec
+use doctor
 use document
 use formatter
 use keyboard
+use language_syntax
 use line_metadata
 use markdown
 use modes
@@ -39,7 +41,9 @@ pub SaveTarget :: plex {
 }
 
 pub DocumentEntry :: plex {
-    navigation_identity u64  -- Runtime-only identity for unnamed jump targets.
+    navigation_identity u64   -- Runtime-only identity for unnamed jump targets.
+    report_mode         bool  -- Runtime-only generated doctor report
+                              --     presentation.
     text                Document
     path                [..]u8
     disk                [..]u8
@@ -51,8 +55,10 @@ pub DocumentEntry :: plex {
     syntax              ?MarkdownSyntax
     c_syntax            ?CSyntax
     nerd_syntax         ?NerdSyntax
+    language_syntax     ?LanguageSyntax
     python_syntax       ?PythonSyntax
-    language_identity   u64  -- Runtime-only provider identity; never persisted.
+    language_identity   u64   -- Runtime-only provider identity; never
+                              --     persisted.
 }
 
 impl DocumentEntry {
@@ -66,6 +72,8 @@ impl DocumentEntry {
     }
 
     pub release_syntax :: fn (self: ^Self) {
+        on self.language_syntax => [cache] cache.release()
+        self.language_syntax = nil
         on self.python_syntax => [cache] {
             cache.release()
         }
@@ -94,6 +102,9 @@ impl DocumentEntry {
     -- This optional typed store is attached on demand. Plain Text never needs
     -- line rows; leaving a highlighted mode releases its metadata and observer.
     pub update_syntax :: fn (self: ^Self) -> usize {
+        on self.language_syntax => [cache] {
+            on self.file_mode() != cache.mode => self.release_syntax()
+        }
         on self.file_mode() == FileMode.C => {
             on self.syntax != nil ||
                 self.nerd_syntax != nil ||
@@ -117,6 +128,37 @@ impl DocumentEntry {
             observed.reset(self.text.storage.revision(), self.text.lines.count)
             self.text.line_changes = observed
             self.c_syntax = cache
+            return analysed
+        }
+        on self.file_mode() == FileMode.Json ||
+            self.file_mode() == FileMode.Yaml ||
+            self.file_mode() == FileMode.CSharp => {
+            on self.python_syntax != nil ||
+                self.syntax != nil ||
+                self.c_syntax != nil ||
+                self.nerd_syntax != nil => self.release_syntax()
+            cache := on self.language_syntax {
+                current  => current
+                else     => LanguageSyntax { mode: self.file_mode() ... }
+            }
+            observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
+            prefix   : usize = 0
+            suffix   : usize = 0
+
+            on self.language_syntax != nil &&
+                observed.base_revision == cache.revision &&
+                observed.observed_revision == self.text.storage.revision() => {
+                prefix = observed.prefix
+                suffix = observed.suffix
+            }
+            analysed := cache.update(self.text.text(),
+                                     self.text.lines[..],
+                                     self.text.storage.revision(),
+                                     prefix,
+                                     suffix)
+            observed.reset(self.text.storage.revision(), self.text.lines.count)
+            self.text.line_changes = observed
+            self.language_syntax = cache
             return analysed
         }
         on self.file_mode() == FileMode.Python => {
@@ -201,6 +243,8 @@ impl DocumentEntry {
     pub syntax_style :: fn (self   : ^Self,
                             line   : usize,
                             offset : usize) -> SyntaxStyle {
+        on self.report_mode => return doctor_style(self.text.text()[self.text.line_start(line)..self.text.line_end(line)])
+        on self.language_syntax => [cache] return cache.line_style(line, offset)
         on self.python_syntax => [cache] return cache.line_style(line, offset)
         on self.c_syntax => [cache] return cache.line_style(line, offset)
         on self.nerd_syntax {
@@ -216,6 +260,7 @@ impl DocumentEntry {
     }
 
     pub file_mode :: fn (self: ^Self) -> FileMode {
+        on self.report_mode => return FileMode.Doctor
         return recognise_mode(bytes_text(self.path))
     }
 
@@ -2210,4 +2255,52 @@ test "Python optional metadata converges after edits and is released on mode cha
     own(^entry.path, "/plain.txt")
     assert entry.update_syntax() == 0
     assert entry.python_syntax == nil && entry.text.line_changes == nil
+}
+
+test "new language caches converge after multiline edits undo and mode changes" {
+    entry : DocumentEntry
+    defer entry.release()
+    own(^entry.path, "/config.yaml")
+    on entry.text.load("""
+    body: |
+      literal
+    next: true
+    """) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert entry.update_syntax() == 4
+    assert entry.update_syntax() == 0
+    assert entry.syntax_style(1, 2) == SyntaxStyle.String
+    on entry.text.edit({ start: 6 end: 7 }, "x") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    _ := entry.update_syntax()
+    assert entry.syntax_style(1, 2) == SyntaxStyle.Text
+    _ := entry.text.undo_edit()
+    _ := entry.update_syntax()
+
+    assert entry.syntax_style(1, 2) == SyntaxStyle.String
+    own(^entry.path, "/config.json")
+    _ := entry.update_syntax()
+    on entry.language_syntax => [cache] {
+        assert cache.mode == FileMode.Json
+    }
+    own(^entry.path, "/source.cs")
+    _ := entry.update_syntax()
+    on entry.language_syntax => [cache] {
+        assert cache.mode == FileMode.CSharp
+    }
+    own(^entry.path, "/source.n")
+    _ := entry.update_syntax()
+    assert entry.language_syntax == nil && entry.nerd_syntax != nil
 }

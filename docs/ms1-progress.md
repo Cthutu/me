@@ -1,5 +1,14 @@
 # MS1 progress
 
+## T55/T56 — Language tools and doctor — 8 December 2026
+
+JSON, YAML and C# recognition, incremental highlighting, indentation, brace
+matching, external language servers and formatting are implemented. C# uses
+the existing checked rename flow. :doctor checks tool discovery and runs
+nerd doctor asynchronously, opening a coloured report buffer. Windows process
+capture preserves failing exit codes and both output streams. See languages.md
+for setup and limits, and testing.md for validation and platform scope.
+
 **MS1 complete: implemented, runnable, and debug/release regression-tested.**
 This tracker and PanelCraft are manually maintained, not automatic local-file
 refreshes. See the [README](../README.md) for usage and explicit limitations.

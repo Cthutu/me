@@ -6,6 +6,7 @@ use editor
 use key_diagnostics
 use labelled_find
 use language_assist
+use language_tools
 use leader_menu
 use modes
 use native
@@ -89,21 +90,22 @@ GUTTER_INK   :: 0xd6b35a.as(Colour)
 
 syntax_ink :: fn (style: SyntaxStyle) -> Colour {
     return on style {
-        Text      => INK
-        Heading   => 0x82b9f0.as(Colour)
-        Marker    => 0xd6b35a.as(Colour)
-        Code      => 0xa9cd91.as(Colour)
-        Emphasis  => 0xd6a2dd.as(Colour)
-        Strong    => 0xf0bd82.as(Colour)
-        Link      => 0x73c8ce.as(Colour)
-        Rule      => MUTED
-        Keyword   => 0xc792ea.as(Colour)
-        Type      => 0x82b9f0.as(Colour)
-        Literal   => 0xf0bd82.as(Colour)
-        Number    => 0xf0bd82.as(Colour)
-        String    => 0xa9cd91.as(Colour)
-        Comment   => MUTED
-        Operator  => 0x73c8ce.as(Colour)
+        Text           => INK
+        Heading        => 0x82b9f0.as(Colour)
+        Marker         => 0xd6b35a.as(Colour)
+        Code           => 0xa9cd91.as(Colour)
+        Emphasis       => 0xd6a2dd.as(Colour)
+        Strong         => 0xf0bd82.as(Colour)
+        Link           => 0x73c8ce.as(Colour)
+        Rule           => MUTED
+        Keyword        => 0xc792ea.as(Colour)
+        Type           => 0x82b9f0.as(Colour)
+        Literal        => 0xf0bd82.as(Colour)
+        Number         => 0xf0bd82.as(Colour)
+        String         => 0xa9cd91.as(Colour)
+        Comment        => MUTED
+        Operator       => 0x73c8ce.as(Colour)
+        DoctorFailure  => 0xff7777.as(Colour)
     }
 }
 
@@ -199,11 +201,18 @@ impl Terminal {
             }
         }
         self.editor.output_job.poll()
+        self.editor.poll_doctor(^self.scratch)
         self.editor.poll_format(^self.scratch)
         self.editor.poll_repeat(^self.scratch)
         self.editor.language.poll(^self.scratch, ^self.editor.workspace)
         self.editor.python_language.python = yes
         self.editor.python_language.poll(^self.scratch, ^self.editor.workspace)
+        self.editor.json_language.mode = FileMode.Json
+        self.editor.yaml_language.mode = FileMode.Yaml
+        self.editor.csharp_language.mode = FileMode.CSharp
+        self.editor.json_language.poll(^self.scratch, ^self.editor.workspace)
+        self.editor.yaml_language.poll(^self.scratch, ^self.editor.workspace)
+        self.editor.csharp_language.poll(^self.scratch, ^self.editor.workspace)
         self.editor.poll_navigation(^self.scratch)
         self.editor.poll_assistance(^self.scratch)
         self.editor.poll_rename(^self.scratch)
@@ -1195,7 +1204,7 @@ impl Terminal {
                           ink,
                           paper,
                           label.count)
-                on (entry.file_mode() == FileMode.Nerd || entry.file_mode() == FileMode.Python) &&
+                on (assisted_mode(entry.file_mode()) || entry.file_mode() == FileMode.Python) &&
                     language_current => {
                     severity := client.line_severity(bytes_text(entry.path),
                                                      line)
@@ -1295,7 +1304,7 @@ impl Terminal {
             on !finding &&
                 self.alt_held &&
                 language_current &&
-                (entry.file_mode() == FileMode.Nerd || entry.file_mode() == FileMode.Python) &&
+                (assisted_mode(entry.file_mode()) || entry.file_mode() == FileMode.Python) &&
                 position >= end &&
                 column + 2 >= horizontal &&
                 column + 2 - horizontal < view.columns => {
@@ -1328,7 +1337,7 @@ impl Terminal {
             for x in [0.as(usize) .. width] {
                 self.set(x, status_y, ' '.as(u32), INK, status_paper)
             }
-            has_language := (entry.file_mode() == FileMode.Nerd || entry.file_mode() == FileMode.Python) && entry.path.count > 0
+            has_language := (assisted_mode(entry.file_mode()) || entry.file_mode() == FileMode.Python) && entry.path.count > 0
             badge := on width < 32 || (has_language && width < 72) {
                 yes => on inserting { yes => " I " else => " N " }
 

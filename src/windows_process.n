@@ -137,10 +137,11 @@ on "windows" {
             self.process = nil
         }
 
-        pub start :: fn (self       : ^Self,
-                         scratch    : ^arena,
-                         executable : string,
-                         arguments  : []string) -> void\string {
+        pub start :: fn (self        : ^Self,
+                         scratch     : ^arena,
+                         executable  : string,
+                         arguments   : []string,
+                         merge_error : bool = no) -> void\string {
             self.close()
             success := no
             defer on !success => self.close()
@@ -196,7 +197,10 @@ on "windows" {
             startup.dwFlags = 0x100
             startup.hStdInput = child_in
             startup.hStdOutput = child_out
-            startup.hStdError = quiet
+            startup.hStdError = on merge_error {
+                yes   => child_out
+                else  => quiet
+            }
             -- Own the complete process tree, including abnormal editor shutdown.
             self.job = CreateJobObjectW(nil, nil)
             on self.job == nil => return "Cannot create child process job"!

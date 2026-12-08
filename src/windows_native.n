@@ -196,7 +196,7 @@ on "windows" {
             }
             start = end + 1
         }
-        return "Cannot find installed nerd.exe on PATH"!
+        return scratch.pr($"Cannot find installed {tool}.exe on PATH")!
     }
 
     pub atomic_write :: fn (scratch        : ^arena,

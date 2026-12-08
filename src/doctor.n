@@ -1,0 +1,132 @@
+use ansi
+use language_tools
+use native
+use std.text
+use std.time
+use syntax
+use tool_process
+
+pub doctor_style :: fn (line: string) -> SyntaxStyle {
+    on line.starts_with("[PASS]")            => return SyntaxStyle.String
+    on line.starts_with("[FAIL]")            => return SyntaxStyle.DoctorFailure
+    on line.starts_with("[MISSING]")         => return SyntaxStyle.Marker
+    on line.starts_with("[FOUND]")           => return SyntaxStyle.Link
+    on line.starts_with("[RUNNING]")         => return SyntaxStyle.Emphasis
+    on line.starts_with("ME tooling report") => return SyntaxStyle.Heading
+    return SyntaxStyle.Text
+}
+
+-- Separate from Run/Build so checking tools never replaces command output.
+pub Doctor :: plex {
+    process ToolProcess
+    started Instant
+    active  bool
+    report  [..]u8
+}
+
+impl Doctor {
+
+    pub release :: fn (self: ^Self) {
+        self.process.release()
+        self.report.free()
+    }
+
+    append :: fn (self: ^Self, value: string) {
+        start := self.report.count
+        self.report.resize_undefined_to(start + value.count)
+        self.report[start..] = value.as([]u8)
+    }
+
+    pub start :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on self.active => return "Doctor is already running"!
+        self.report.clear()
+        self.append("""
+            ME tooling report
+
+            """)
+        on "windows" {
+            self.append("""
+                Platform: Windows
+                """)
+        }
+        on "linux" {
+            self.append("""
+                Platform: Linux
+                """)
+        }
+        self.append("""
+            Checks use this editor's inherited PATH and working folder.
+            """
+            +"FOUND means located, not tested. Missing optional tools do not prevent editing.\n\n")
+        for tool in ["nerd", "ruff", "uv", "node", "dotnet", "vscode-json-langu"
+    +"age-server", "yaml-language-server", "csharp-ls", "prettier", "csharpier"] {
+            on resolve_tool(scratch, tool^) {
+                launch  => self.append(scratch.pr($"[FOUND] {tool^}: {launch.executable} {launch.script}\n"))
+                error!  => self.append(scratch.pr($"[MISSING] {tool^}: {error}\n"))
+            }
+        }
+        self.append("""
+
+            Tool roles
+            """
+            +"nerd: Nerd language server, formatting, Run/Build and compiler health probe.\n"
+            +"ruff: Python diagnostics and formatting; uv: Python Run.\n"
+            +"node: JavaScript language-tool runtime; dotnet: C# tool runtime/SDK.\n"
+            +"JSON: vscode-json-language-server; YAML: yaml-language-server; both use prettier.\n"
+            +"C#: csharp-ls language server and csharpier formatter.\n"
+            +"JSON/YAML tools: npm install -g vscode-langservers-extracted yaml-language-server prettier\n"
+            +"C# tools: dotnet tool install -g csharp-ls; dotnet tool install -g csharpier\n"
+            +"Install missing tools and put their executable directory on PATH, then restart ME.\n"
+            +"Tools are optional; this command never installs or changes configuration.\n\n")
+        on self.process.start(scratch, ["nerd", "doctor"]) {
+            _success => {
+                self.started = now()
+                self.active = yes
+            }
+
+            error! => self.append(scratch.pr($"[FAIL] nerd doctor could not start: {error}\n"))
+        }
+    }
+
+    -- Returns yes exactly once when a running probe has produced its report.
+    pub poll :: fn (self: ^Self, scratch: ^arena) -> bool {
+        on !self.active => return no
+        self.process.poll()
+        timed_out := self.process.running && elapsed(self.started, now()) >= from_ms(60000)
+        on timed_out => self.process.cancel()
+        on self.process.running => return no
+        self.active = no
+        on timed_out {
+            yes => self.append("""
+                [FAIL] nerd doctor exceeded 60 seconds and was stopped.
+                """)
+
+            else => {
+                status := on self.process.code == 0 {
+                    yes   => "PASS"
+                    else  => "FAIL"
+                }
+                self.append(scratch.pr($"[{status}] nerd doctor exited with code {self.process.code}\n"))
+            }
+        }
+        self.append("""
+
+            --- nerd doctor output ---
+            """)
+        -- Render controls visibly, never pass process escape sequences to the terminal.
+        plain := ansi_text(bytes_text(self.process.output), 0, 0)
+        defer plain.release()
+        self.append(display_text(scratch, bytes_text(plain.bytes)))
+        self.append("\n")
+        return yes
+    }
+
+}
+
+test "doctor report colours distinguish discovery from verified health" {
+    assert doctor_style("[PASS] nerd doctor") == SyntaxStyle.String
+    assert doctor_style("[FAIL] exit 1") == SyntaxStyle.DoctorFailure
+    assert doctor_style("[FOUND] nerd") == SyntaxStyle.Link
+    assert doctor_style("[MISSING] ruff") == SyntaxStyle.Marker
+    assert doctor_style("regular output") == SyntaxStyle.Text
+}

@@ -5,6 +5,10 @@ pub FileMode :: enum {
     Nerd
     C
     Python
+    Json
+    Yaml
+    CSharp
+    Doctor
 }
 
 pub recognise_mode :: fn (path: string) -> FileMode {
@@ -12,7 +16,8 @@ pub recognise_mode :: fn (path: string) -> FileMode {
     dot           := path.count
 
     for index, byte in path {
-        on byte^ == '/' => {
+        on byte^ == '/' ||
+            byte^ == '\\' => {
             start = index + 1
             dot   = path.count
         }
@@ -20,9 +25,12 @@ pub recognise_mode :: fn (path: string) -> FileMode {
     }
     on dot < start || dot == path.count => return FileMode.PlainText
     suffix := path[dot..]
-    on suffix == ".c" || suffix == ".h"    => return FileMode.C
-    on suffix == ".py" || suffix == ".pyi" => return FileMode.Python
-    on suffix == ".n"                      => return FileMode.Nerd
+    on suffix == ".c" || suffix == ".h"      => return FileMode.C
+    on suffix == ".py" || suffix == ".pyi"   => return FileMode.Python
+    on suffix == ".n"                        => return FileMode.Nerd
+    on suffix == ".json"                     => return FileMode.Json
+    on suffix == ".yaml" || suffix == ".yml" => return FileMode.Yaml
+    on suffix == ".cs" || suffix == ".csx"   => return FileMode.CSharp
     for expected in [".md", ".markdown"] {
         on suffix.count != expected.count => again
         matches := yes
@@ -43,16 +51,23 @@ pub mode_label :: fn (mode: FileMode) -> string {
         Nerd       => "Nerd"
         C          => "C"
         Python     => "Python"
+        Json       => "JSON"
+        Yaml       => "YAML"
+        CSharp     => "C#"
+        Doctor     => "Doctor"
     }
 }
 
 pub default_indent :: fn (mode: FileMode) -> usize {
     return on mode {
-        Markdown   => 2
-        PlainText  => 4
-        Nerd       => 4
-        C          => 4
-        Python     => 4
+        Markdown    => 2
+        PlainText   => 4
+        Nerd        => 4
+        C           => 4
+        Python      => 4
+        Json, Yaml  => 2
+        CSharp      => 4
+        Doctor      => 4
     }
 }
 
@@ -111,9 +126,11 @@ pub mode_action :: fn (mode: FileMode, build: bool) -> ?ModeAction {
 
 pub formatter_tool :: fn (mode: FileMode) -> string {
     return on mode {
-        Nerd    => "nerd"
-        Python  => "ruff"
-        else    => ""
+        Nerd        => "nerd"
+        Python      => "ruff"
+        Json, Yaml  => "prettier"
+        CSharp      => "csharpier"
+        else        => ""
     }
 }
 
@@ -149,4 +166,17 @@ test "Python mode provides Ruff formatting and mode-specific Run and Build hooks
     }
     assert mode_action(FileMode.Markdown, no) == nil
     assert mode_action(FileMode.C, yes) == nil
+}
+
+test "JSON YAML CSharp modes provide formatting and Windows path recognition" {
+    assert recognise_mode("data.json") == FileMode.Json
+    assert recognise_mode("config.yaml") == FileMode.Yaml
+    assert recognise_mode("config.yml") == FileMode.Yaml
+    assert recognise_mode("Program.cs") == FileMode.CSharp
+    assert recognise_mode("script.csx") == FileMode.CSharp
+    assert recognise_mode("C:\\folder.json\\no-extension") == FileMode.PlainText
+    assert recognise_mode("data.json.bak") == FileMode.PlainText
+    assert default_indent(FileMode.Yaml) == 2
+    assert formatter_tool(FileMode.Json) == "prettier"
+    assert formatter_tool(FileMode.CSharp) == "csharpier"
 }

@@ -2,6 +2,7 @@ use ansi
 use buffer
 use document
 use json
+use language_tools
 use modes
 use native
 
@@ -278,6 +279,7 @@ pub NerdLsp :: plex {
     has_completion       bool
     has_signature        bool
     has_hover            bool
+    mode                 FileMode
     python               bool
     pull_index           usize
     rename_id            u64
@@ -318,11 +320,35 @@ pub NerdLsp :: plex {
 impl NerdLsp {
 
     pub file_mode :: fn (self: ^Self) -> FileMode {
-        return on self.python { yes => FileMode.Python else => FileMode.Nerd }
+        return on self.python {
+            yes => FileMode.Python
+
+            else => on self.mode == FileMode.PlainText {
+                yes   => FileMode.Nerd
+                else  => self.mode
+            }
+        }
     }
 
     pub provider_label :: fn (self: ^Self) -> string {
-        return on self.python { yes => "Ruff" else => "Nerd" }
+        return on self.python {
+            yes   => "Ruff"
+            else  => mode_label(self.file_mode())
+        }
+    }
+
+    forget_diagnostics :: fn (self: ^Self, path: string) {
+        on self.file_mode() == FileMode.Nerd || self.python => return
+        for index, group in self.groups {
+            on bytes_text(group.path) == path => {
+                group.release()
+                for next in [index + 1 .. self.groups.count] {
+                    self.groups[next - 1] = self.groups[next]
+                }
+                _ := self.groups.pop()
+                return
+            }
+        }
     }
 
     clear_groups :: fn (self: ^Self, pending: bool) {
@@ -487,8 +513,21 @@ impl NerdLsp {
     }
 
     start :: fn (self: ^Self, scratch: ^arena, root: string) -> void\string {
-        executable       := installed_tool(scratch, on self.python { yes => "ruff" else => "nerd" })?
-        parent     : i64 = 0
+        launch                  := resolve_tool(scratch, server_tool(self.file_mode()))?
+        executable              := launch.executable
+        args       : [..]string
+
+        defer args.free()
+        on launch.script.count > 0 => args.push(launch.script)
+        on self.file_mode() {
+            Nerd        => args.push("lsp")
+            Python      => args.push("server")
+            Json, Yaml  => args.push("--stdio")
+
+            else => {
+            }
+        }
+        parent : i64 = 0
 
         on "linux" {
             environment           := read_file(scratch, "/proc/self/environ")?
@@ -505,11 +544,13 @@ impl NerdLsp {
                 offset += 1
             }
             env.push(nil)
-            arguments: [3]^i8 = [
-                executable.c_string(),
-                (on self.python { yes => "server" else => "lsp" }).c_string(),
-                nil,
-            ]
+            arguments : [..]^i8
+            defer arguments.free()
+            arguments.push(executable.c_string())
+            for argument in args {
+                arguments.push(argument.c_string())
+            }
+            arguments.push(nil)
             sockets : [2]i32
 
             on syscall(SYS_SOCKETPAIR, 1, 0x80001, 0, sockets.data.as(usize).as(u64), 0, 0).as(i64) < 0 => return "Cannot create Nerd LSP transport"!
@@ -554,7 +595,7 @@ impl NerdLsp {
 
         on "windows" {
             parent = GetCurrentProcessId().as(i64)
-            self.child.start(scratch, executable, [on self.python { yes => "server" else => "lsp" }])?
+            self.child.start(scratch, executable, args[..])?
             self.process = 1
         }
 
@@ -862,6 +903,7 @@ impl NerdLsp {
             on !found {
                 yes => {
                     self.notify(scratch, "textDocument/didClose", scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, bytes_text(self.documents[index].uri))}\}\}"))?
+                    self.forget_diagnostics(bytes_text(self.documents[index].path))
                     self.documents[index].release()
                     for next in [index + 1 .. self.documents.count] {
                         self.documents[next - 1] = self.documents[next]
@@ -897,19 +939,17 @@ impl NerdLsp {
             }
             document := ^self.documents[found]
             on !opening &&
-                !closed &&
+                (!closed || self.file_mode() != FileMode.Nerd && !self.python) &&
                 document.identity == entry.language_identity &&
                 document.revision == entry.text.storage.revision() => again
+            self.forget_diagnostics(bytes_text(entry.path))
             document.identity = entry.language_identity
             document.revision = entry.text.storage.revision()
             document.version += 1
             uri  := json_quote(scratch, bytes_text(document.uri))
             text := json_quote(scratch, entry.text.text())
 
-            language_id := on self.python {
-                yes   => "python"
-                else  => "nerd"
-            }
+            language_id := language_id(self.file_mode())
             on opening {
                 yes   => self.notify(scratch, "textDocument/didOpen", scratch.pr($"\{\"textDocument\":\{\"uri\":{uri},\"languageId\":\"{language_id}\",\"version\":{document.version},\"text\":{text}\}\}"))?
                 else  => self.notify(scratch, "textDocument/didChange", scratch.pr($"\{\"textDocument\":\{\"uri\":{uri},\"version\":{document.version}\},\"contentChanges\":[\{\"text\":{text}\}]\}"))?
@@ -921,6 +961,12 @@ impl NerdLsp {
             self.valid = no
             self.published = no
             self.clear_groups(yes)
+            on self.file_mode() != FileMode.Nerd &&
+                !self.python => {
+                self.valid = yes
+                self.barrier = 0
+                return
+            }
             self.serial += 1
             self.barrier = self.serial
             self.started = now()
@@ -938,11 +984,37 @@ impl NerdLsp {
     diagnostics :: fn (self    : ^Self,
                        scratch : ^arena,
                        params  : usize) -> void\string {
-        on self.python || self.barrier == 0 => return
+        on self.python => return
+        on self.file_mode() == FileMode.Nerd && self.barrier == 0 => return
         self.published = yes
         reader := ^self.reader
         path   := uri_path(scratch, reader.text(reader.field(params, "uri")))?
 
+        on self.file_mode() != FileMode.Nerd => {
+            -- Discard versioned stale publications. Providers without versions
+            -- can only offer their latest asynchronous result.
+            version := reader.integer(reader.field(params, "version"))
+            found   := no
+
+            for document in self.documents {
+                on bytes_text(document.path) == path => {
+                    found = yes
+                    on version => [value] {
+                        on value != document.version => return
+                    }
+                }
+            }
+            on !found => return
+            previous := self.pending
+            self.pending = self.groups
+            self.groups = previous
+            self.diagnostic_items(scratch, path, reader.field(params, "diagnostics"))?
+            previous = self.pending
+            self.pending = self.groups
+            self.groups = previous
+            self.valid = yes
+            return
+        }
         self.diagnostic_items(scratch, path, reader.field(params, "diagnostics"))?
     }
 
@@ -1087,6 +1159,27 @@ impl NerdLsp {
             raw := on node.kind == JsonKind.String {
                 yes   => json_quote(scratch, node.text)
                 else  => node.text
+            }
+            on method == "workspace/configuration" => {
+                items  := reader.field(reader.field(0, "params"), "items")
+                result := "["
+
+                on items < reader.nodes.count &&
+                    reader.nodes[items].kind == JsonKind.Array => {
+                    item := items + 1
+                    for item < reader.nodes[items].after {
+                        on item != items + 1 => result = scratch.pr($"{result},")
+                        result = scratch.pr($"{result}null")
+                        item   = reader.nodes[item].after
+                    }
+                }
+                self.queue(scratch, scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{raw},\"result\":{result}]\}"))?
+                return
+            }
+            on method == "client/registerCapability" ||
+                method == "window/workDoneProgress/create" => {
+                self.queue(scratch, scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{raw},\"result\":null\}"))?
+                return
             }
             self.queue(scratch, scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{raw},\"error\":\{\"code\":-32601,\"message\":\"Unsupported client request\"\}\}"))?
             return
@@ -2097,4 +2190,61 @@ test "Python Ruff pull batches retain current snapshots and reject late replies"
                    scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{first},\"result\":\{\"kind\":\"full\",\"items\":[]\}\}"))
     lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
     assert client.barrier == pending && !client.current(^workspace)
+}
+
+test "JSON asynchronous diagnostics accept current versions and reject stale publications" {
+    scratch : arena
+    defer scratch.done()
+    workspace : Workspace
+    workspace.lock_fd = -1
+    defer workspace.release()
+    workspace.add_empty()
+    own(^workspace.active_document().path, "/config.json")
+    workspace.add_empty()
+    own(^workspace.active_document().path, "/unchanged.json")
+    _                := workspace.focus_document(0)
+    client : NerdLsp
+
+    client.mode = FileMode.Json
+    client.ready = yes
+    client.serial = 1
+    defer client.release()
+    on client.sync(^scratch, ^workspace) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert client.barrier == 0 && client.current(^workspace)
+    lsp_test_frame(^client, ^scratch, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///config.json\",\"version\":1,\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":0}},\"message\":\"Expected value\",\"severity\":1}]}}")
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
+    assert client.groups.count == 1 && client.groups[0].items.count == 1
+    retained : DiagnosticGroup
+    own(^retained.path, "/unchanged.json")
+    client.groups.push(retained)
+    on workspace.active_document().text.edit({ start: 0 end: 0 }, "{}") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on client.sync(^scratch, ^workspace) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    lsp_test_frame(^client, ^scratch, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///config.json\",\"version\":1,\"diagnostics\":[]}}")
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
+    assert client.groups.count == 1 && bytes_text(client.groups[0].path) == "/u"
+        +"nchanged.json"
+    lsp_test_frame(^client, ^scratch, "{\"jsonrpc\":\"2.0\",\"id\":\"settings\",\"method\":\"workspace/configuration\",\"params\":{\"items\":[{\"section\":\"json\"},{\"section\":\"yaml\"}]}}")
+    lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
+    assert !client.failed
 }

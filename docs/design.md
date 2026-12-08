@@ -1,5 +1,14 @@
 # ME design
 
+## JSON, YAML, C# and doctor — agreed 8 December 2026
+
+Add JSON, YAML and C# support including language servers and formatting.
+Add `:doctor` to analyse language tooling and external dependencies on Windows
+and Linux, run `nerd doctor`, and generate a report buffer with coloured Doctor
+presentation. Provider choices, lexical highlighting, background execution,
+the 60-second probe limit and session-local report presentation are implementation
+choices described in [languages.md](languages.md), not additional requirements.
+
 This document records the initial design discussion. **Agreed** items reflect
 explicit agreement in that discussion. **Proposed** items are recommendations
 still subject to discussion. Examples illustrate possibilities, not promised

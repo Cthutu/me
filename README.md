@@ -1,5 +1,8 @@
 # ME — Matt's Editor
 
+See [Language tools and doctor](docs/languages.md) for JSON, YAML and C# support,
+tool installation and `:doctor` reports.
+
 ME is a modal Linux and Windows terminal editor written in **Nerd**, using `std.term`.
 MS1 is implemented and debug/release regression-tested, providing precise,
 Notepad-level text editing with persistent continuation,

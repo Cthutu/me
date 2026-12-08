@@ -1,0 +1,108 @@
+use modes
+use native
+use std.text
+
+pub server_tool :: fn (mode: FileMode) -> string {
+    return on mode {
+        Nerd    => "nerd"
+        Python  => "ruff"
+        Json    => "vscode-json-language-server"
+        Yaml    => "yaml-language-server"
+        CSharp  => "csharp-ls"
+        else    => ""
+    }
+}
+
+pub assisted_mode :: fn (mode: FileMode) => mode == FileMode.Nerd || mode == FileMode.Json || mode == FileMode.Yaml || mode == FileMode.CSharp
+
+pub language_id :: fn (mode: FileMode) -> string {
+    return on mode {
+        Json    => "json"
+        Yaml    => "yaml"
+        CSharp  => "csharp"
+        Python  => "python"
+        else    => "nerd"
+    }
+}
+
+pub ToolLaunch :: plex {
+    executable string
+    script     string
+}
+
+-- Windows npm command shims are shell scripts, not executables. Launch their
+-- known package entry points with Node directly, preserving literal arguments.
+pub resolve_tool :: fn (scratch: ^arena, tool: string) -> ToolLaunch\string {
+    on "windows" {
+        package := on tool {
+            "vscode-json-language-server" => "vscode-langservers-extracted/bin/"
+                +"vscode-json-language-server"
+            "yaml-language-server" => "yaml-language-server/bin/yaml-language-s"
+                +"erver"
+            "prettier" => "prettier/bin/prettier.cjs"
+            else => ""
+        }
+        on package.count > 0 => {
+            node := installed_tool(scratch, "node")?
+            path := environment(scratch, "PATH")
+            start : usize = 0
+            for start <= path.count {
+                end := start
+                for end < path.count && path[end] != ';' {
+                    end += 1
+                }
+                directory := on end == start {
+                    yes => "." else => path[start .. end]
+                }
+                on directory.count >= 2 && directory[0] == '"' && directory[directory.count - 1] == '"' => directory = directory[1 .. directory.count - 1]
+                script := scratch.pr($"{directory}/node_modules/{package}")
+                on metadata(scratch, script) => [info] {
+                    on (info.mode & 0xf000) == 0x8000 => return ToolLaunch {
+                        executable: node script
+                    }
+                }
+                start = end + 1
+            }
+            return scratch.pr($"Cannot find {tool}; install its npm package globally and add the npm prefix to PATH")!
+        }
+    }
+    executable := installed_tool(scratch, tool)?
+    return ToolLaunch {
+        executable ...
+    }
+}
+
+pub formatter_arguments :: fn (scratch   : ^arena,
+                               mode      : FileMode,
+                               filename  : string,
+                               temporary : string) -> []string {
+    args := scratch.alloc_array[string](4)
+    on mode {
+        Python => {
+            args[0] = "format"
+            args[1] = "--stdin-filename"
+            args[2] = filename
+            args[3] = "-"
+            return args
+        }
+
+        Json, Yaml => {
+            args[0] = "--stdin-filepath"
+            args[1] = filename
+            return args[..2]
+        }
+
+        CSharp => {
+            args[0] = "format"
+            args[1] = "--stdin-path"
+            args[2] = filename
+            return args[..3]
+        }
+
+        else => {
+            args[0] = "format"
+            args[1] = temporary
+            return args[..2]
+        }
+    }
+}

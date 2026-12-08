@@ -1,5 +1,35 @@
 # Test cadence
 
+## T55/T56 — Language tools and doctor — 8 December 2026
+
+The full Windows native suite passes 282 tests. Subsequent focused checks pass
+all nine rename tests and the asynchronous-diagnostics regression. Coverage
+includes new lexical state, cache invalidation/undo, mode changes, indentation,
+report colours and source-buffer preservation. A real failing command verifies
+Windows exit codes and combined output; the previous runner could lose an exit
+code after draining output. The command-completion count includes :doctor.
+
+Real Windows checks pass JSON/YAML/C# formatting and diagnostics, C# hover and
+rename, Nerd's doctor probe, report saving, original-buffer preservation and a
+missing-PATH report. The Windows/npm prefix was absent from PATH; it is now in
+the user PATH. Tested tools: vscode-langservers-extracted 4.10.0,
+yaml-language-server 2.0.0, CSharpier 1.4.2 and csharp-ls 0.28.0. Latest csharp-ls
+0.29.0 had invalid NuGet tool metadata. No Nerd compiler fix was required.
+
+Formatting was reviewed; type checking, release build, Python syntax and diff
+checks pass. Linux shares the implementation and real-tool scenarios, but was
+not executed on this Windows host. Today's recorded daily Nerd gate was reused.
+
+The full Windows terminal runner also passes: editing/continuation, discovery,
+Nerd formatter/LSP/navigation, mousewheel, selections, Home/line movement,
+bindings and the new real language/doctor scenarios. Evidence:
+`_tmp/languages-terminal.log`. Windows cadence resets to zero; Linux cadence is
+unchanged. Review additionally caught CSharpier's successful empty output for
+ignored paths; saves now reject empty output for non-empty source.
+The new native guard regression and a real ignored-file save both pass against
+the final release build, with original source bytes preserved. No broad suite
+was repeated for this isolated save guard.
+
 Keep writing regression tests. For routine iteration, invoke a small relevant
 set as needed; do not run the full suite or repeat a matrix of debug/release/
 installed checks after every change. Run `just test` and `just test-terminal`

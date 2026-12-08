@@ -1,4 +1,5 @@
 use characters
+use language_tools
 use modes
 use native
 use os.linux
@@ -78,8 +79,9 @@ on "linux" {
                          mode     : FileMode = FileMode.Nerd,
                          filename : string = "") -> void\string {
             self.cancel()
-            self.python = mode == FileMode.Python
-            executable := installed_tool(scratch, formatter_tool(mode))?
+            self.python = mode != FileMode.Nerd
+            launch     := resolve_tool(scratch, formatter_tool(mode))?
+            executable := launch.executable
             pid        := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
             directory  := ""
             created    := no
@@ -101,7 +103,7 @@ on "linux" {
             path := scratch.pr($"{directory}/source.n")
             own(^self.path, path)
             atomic_write(scratch, path, text, no)?
-            on mode == FileMode.Python => {
+            on self.python => {
                 own(^self.input, scratch.pr($"{directory}/input.py"))
                 atomic_write(scratch, bytes_text(self.input), text, no)?
             }
@@ -119,15 +121,17 @@ on "linux" {
                 offset += 1
             }
             env.push(nil)
-            arguments : [7]^i8 =
-                                 [executable.c_string(), "format".c_string(), path.c_string(), nil, nil, nil, nil]
-            on mode == FileMode.Python => {
-                arguments = [executable.c_string(), "format".c_string(), "--stdin-filename".c_string(), filename.c_string(), "-".c_string(), nil, nil]
+            arguments : [..]^i8
+            defer arguments.free()
+            arguments.push(executable.c_string())
+            for argument in formatter_arguments(scratch, mode, filename, path) {
+                arguments.push(argument.c_string())
             }
+            arguments.push(nil)
             source      : i32 = -1
             destination : i32 = -1
 
-            on mode == FileMode.Python => {
+            on self.python => {
                 source      = sys_open(bytes_text(self.input).c_string(), O_RDONLY | O_CLOEXEC, 0)
                 destination = sys_open(path.c_string(), O_WRONLY | O_TRUNC | O_CLOEXEC, 0)
                 on source < 0 ||
@@ -170,7 +174,7 @@ on "linux" {
                         return "Cannot isolate formatter"!
                     }
                 }
-                on mode == FileMode.Python => {
+                on self.python => {
                     on sys_dup2(source, 0) < 0 ||
                         sys_dup2(destination, 1) < 0 => {
                         sys_exit(127)
@@ -187,7 +191,7 @@ on "linux" {
 
         pub poll :: fn (self: ^Self, scratch: ^arena) -> ?string\string {
             provider := on self.python {
-                yes   => "Ruff"
+                yes   => "External"
                 else  => "Nerd"
             }
             on self.process <= 0 => return nil

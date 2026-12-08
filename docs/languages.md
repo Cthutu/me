@@ -1,0 +1,59 @@
+# Language tools and doctor
+
+JSON (`.json`), YAML (`.yaml`/`.yml`) and C# (`.cs`/`.csx`) have incremental
+lexical highlighting. JSON/YAML default to two-space indentation, C# to four.
+JSON/C# use paired-brace indentation and string/comment-aware brace matching;
+YAML continues mapping indentation and sequence markers. Validation comes from
+the language server. C# interpolated strings include their expressions in the
+string colour. JSONC is not claimed.
+
+| Language | Language server | Formatter |
+| --- | --- | --- |
+| JSON | vscode-json-language-server | prettier |
+| YAML | yaml-language-server | prettier |
+| C# | csharp-ls | csharpier |
+
+These optional executable tools are not libraries linked into ME. Install Node.js
+and a suitable .NET SDK, then install the tools:
+
+```text
+npm install -g vscode-langservers-extracted yaml-language-server prettier
+dotnet tool install -g csharp-ls
+dotnet tool install -g csharpier
+```
+
+Put the npm global executable prefix and .NET global tool directory on PATH.
+Windows launches known npm package scripts through Node directly; Linux uses
+executable commands on PATH. Restart ME after changing PATH. On the validation
+machine csharp-ls 0.29.0 failed installation (missing DotnetToolSettings.xml);
+0.28.0 installed with `--version 0.28.0`. This is an upstream package issue.
+
+Servers provide diagnostics and advertised completion, hover, signature and
+definition features. Existing controls apply: Z hover, Tab completion, F12
+definition, `:diagnostics` and `:lsp-restart`. C# uses the existing checked rename
+flow. Start ME in the project/solution folder for C# project discovery; a lone
+`.csx` file need not have project semantic information. Versioned stale diagnostic
+publications are rejected; servers omitting versions cannot offer that guarantee.
+
+Formatting on save uses the destination filename for configuration lookup, feeds
+unsaved text to the formatter and retains revision/conflict checks and the
+undoable format edit. Missing or failed formatters leave the file unsaved.
+Empty output for non-empty input also stops the save: CSharpier can return empty
+output for an ignored path. ME never interprets that as permission to erase text.
+
+## Doctor
+
+`:doctor` checks language tools and runtimes, resolves executable paths, and runs
+`nerd doctor` in the background with a 60-second limit. It opens an unnamed report
+buffer in Doctor mode. FOUND means located; PASS means the Nerd probe succeeded.
+Missing optional tools and failed probes have distinct colours. Both output
+streams are captured and terminal escape sequences are stripped. Search, copy
+and save the report with ordinary commands; existing source buffers are preserved.
+Doctor never installs tools or changes configuration. Report text participates
+in snapshots; its special presentation is session-local, so recovered reports
+use the usual file mode.
+
+References: [JSON server](https://github.com/hrsh7th/vscode-langservers-extracted),
+[YAML server](https://github.com/redhat-developer/yaml-language-server),
+[C# server](https://github.com/razzmatazz/csharp-language-server),
+[CSharpier CLI](https://csharpier.com/docs/CLI).

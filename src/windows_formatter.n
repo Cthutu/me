@@ -1,5 +1,6 @@
 on "windows" {
 
+    use language_tools
     use modes
     use native
     use os.windows
@@ -52,8 +53,9 @@ on "windows" {
                          mode     : FileMode = FileMode.Nerd,
                          filename : string = "") -> void\string {
             self.cancel()
-            self.python = mode == FileMode.Python
-            executable := installed_tool(scratch, formatter_tool(mode))?
+            self.python = mode != FileMode.Nerd
+            launch     := resolve_tool(scratch, formatter_tool(mode))?
+            executable := launch.executable
             root       := environment(scratch, "TEMP")
 
             on root.count == 0 => return "TEMP is unset; cannot format"!
@@ -75,7 +77,13 @@ on "windows" {
             atomic_write(scratch, bytes_text(self.path), text, no)?
             on self.python {
                 yes => {
-                    self.child.start(scratch, executable, ["format", "--stdin-filename", filename, "-"])?
+                    arguments : [..]string
+                    defer arguments.free()
+                    on launch.script.count > 0 => arguments.push(launch.script)
+                    for argument in formatter_arguments(scratch, mode, filename, bytes_text(self.path)) {
+                        arguments.push(argument^)
+                    }
+                    self.child.start(scratch, executable, arguments[..])?
                     own(^self.input_text, text)
                 }
 
@@ -88,7 +96,7 @@ on "windows" {
         pub poll :: fn (self: ^Self, scratch: ^arena) -> ?string\string {
             on self.process == 0 => return nil
             provider := on self.python {
-                yes   => "Ruff"
+                yes   => "External"
                 else  => "Nerd"
             }
             on self.python &&
@@ -128,8 +136,9 @@ on "windows" {
                     on code != 0 => return scratch.pr($"{provider} format failed; file not saved")!
                     on !self.python => {
                         info := on metadata(scratch, bytes_text(self.path)) {
-                            value  => value
-                            else   => return "Cannot inspect Nerd formatter "
+                            value => value
+
+                            else => return "Cannot inspect Nerd formatter "
                                 +"output; file not saved"!
                         }
                         on info.size > 67108864 ||

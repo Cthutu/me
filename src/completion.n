@@ -35,6 +35,7 @@ COMMAND_NAMES :: [
     "buffer",
     "buffers",
     "diagnostics",
+    "doctor",
     "e",
     "files",
     "keys",

@@ -475,6 +475,7 @@ pub RenameRevision :: plex {
 }
 
 pub RenameSession :: plex {
+    mode            FileMode
     pending         bool
     previewing      bool
     highlighting    bool
@@ -507,12 +508,13 @@ impl RenameSession {
     pub capture :: fn (self: ^Self, workspace: ^Workspace, name: string) {
         self.cancel()
         own(^self.name, name)
+        self.mode = workspace.active_document().file_mode()
         self.view_id = workspace.surface.view_id
         self.document_id = workspace.active_view().document_id
         self.selection_start = workspace.active_view().interaction.selection.anchor
         self.selection_end = workspace.active_view().interaction.selection.active
         for id, entry in workspace.documents {
-            on entry.file_mode() == FileMode.Nerd &&
+            on entry.file_mode() == self.mode &&
                 entry.path.count > 0 => self.dependencies.push(RenameRevision { id identity: entry.language_identity revision: entry.text.storage.revision() })
         }
         self.pending = yes
@@ -525,8 +527,7 @@ impl RenameSession {
             workspace.active_view().interaction.selection.active != self.selection_end => return no
         count : usize = 0
         for id, entry in workspace.documents {
-            on entry.file_mode() != FileMode.Nerd ||
-                entry.path.count == 0 => again
+            on entry.file_mode() != self.mode || entry.path.count == 0 => again
             on count >= self.dependencies.count => return no
             known := self.dependencies[count]
             on known.id != id ||

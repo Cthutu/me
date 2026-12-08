@@ -13,6 +13,9 @@ new user agreements and remain open to hands-on feedback.
 
 ## Latest decisions
 
+- T55/T56: JSON, YAML and C# include language servers and formatting; `:doctor`
+  analyses tooling on Windows/Linux, runs `nerd doctor` and opens a coloured report.
+
 - T54: Normal q quits with snapshot preservation; Ctrl+Q is unbound. v selects
   lines, y copies, x cuts, p pastes, and n/N selects next/previous search matches.
   This supersedes q line selection, v paste and p previous-match bindings below.

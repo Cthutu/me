@@ -141,7 +141,7 @@ impl ToolProcess {
             }
         }
         on "windows" {
-            self.child.start(scratch, executable, arguments[1..])?
+            self.child.start(scratch, executable, arguments[1..], merge_error = yes)?
             self.child.finish_input()
             self.running = yes
         }
@@ -220,7 +220,8 @@ impl ToolProcess {
         on "windows" {
             on self.child.poll() {
                 result => on result => [code] {
-                    on !drained => return self.code = code.as(i32)
+                    self.code = code.as(i32)
+                    on !drained => return
                     self.running = no
                     self.child.close()
                 }
@@ -233,4 +234,33 @@ impl ToolProcess {
         }
     }
 
+}
+
+test {
+
+    use std.time
+
+}
+
+test "tool process preserves a real failing exit code and captured diagnostics" {
+    scratch : arena
+    defer scratch.done()
+    process : ToolProcess
+    defer process.release()
+    on process.start(^scratch, ["nerd", "--me-invalid-test-command"]) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    started := now()
+    for process.running && elapsed(started, now()) < from_ms(10000) {
+        process.poll()
+        sleep_ms(1)
+    }
+    assert !process.running
+    assert process.code != 0
+    assert process.output.count > 0
 }

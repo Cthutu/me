@@ -1,0 +1,455 @@
+use modes
+use syntax
+
+pub LanguageState :: plex {
+    quote            u8
+    verbatim         bool
+    raw              usize
+    comment          bool
+    scalar           bool
+    scalar_indent    usize
+    interpolated     bool
+    expression_depth usize
+    inner_quote      u8
+}
+
+pub LanguageLine :: plex {
+    input  LanguageState
+    output LanguageState
+    length usize
+    spans  [..]SyntaxSpan
+}
+
+impl LanguageLine {
+
+    pub release :: fn (self: ^Self) {
+        self.spans.free()
+    }
+
+    add :: fn (self: ^Self, start: usize, end: usize, style: SyntaxStyle) {
+        on end > start => self.spans.push(SyntaxSpan { start end style })
+    }
+
+}
+
+identifier :: fn (byte: u8) => byte >= 128 || byte == '_' || byte >= 'a' && byte <= 'z' || byte >= 'A' && byte <= 'Z'
+
+digit :: fn (byte: u8) => byte >= '0' && byte <= '9'
+
+space :: fn (byte: u8) => byte == ' ' || byte == '\t' || byte == '\r'
+
+word_style :: fn (word: string, mode: FileMode) -> SyntaxStyle {
+    on word == "true" ||
+        word == "false" ||
+        word == "null" => return SyntaxStyle.Literal
+    on mode == FileMode.Yaml &&
+        (word == "True" || word == "False" || word == "Null" || word == "TRUE" || word == "FALSE" || word == "NULL" || word == "~") => return SyntaxStyle.Literal
+    on mode != FileMode.CSharp => return SyntaxStyle.Text
+    return on word {
+        "bool", "byte", "sbyte", "char", "decimal", "double", "float", "int", "uint", "nint", "nuint", "long", "ulong", "short", "ushort", "object", "string", "void"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     => SyntaxStyle.Type
+        "abstract", "as", "base", "break", "case", "catch", "checked", "class", "const", "continue", "default", "delegate", "do", "else", "enum", "event", "explicit", "extern", "finally", "fixed", "for", "foreach", "goto", "if", "implicit", "in", "interface", "internal", "is", "lock", "namespace", "new", "operator", "out", "override", "params", "private", "protected", "public", "readonly", "ref", "return", "sealed", "sizeof", "stackalloc", "static", "struct", "switch", "this", "throw", "try", "typeof", "unchecked", "unsafe", "using", "virtual", "volatile", "while", "async", "await", "record", "init", "required", "var", "yield", "get", "set", "with", "when", "where", "partial", "global", "file", "scoped"  => SyntaxStyle.Keyword
+        else                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              => SyntaxStyle.Text
+    }
+}
+
+lex_line :: fn (text  : string,
+                input : LanguageState,
+                mode  : FileMode) -> LanguageLine {
+    line : LanguageLine
+    line.input = input
+    line.output = input
+    line.length = text.count
+    on line.length > 0 && text[line.length - 1] == '\r' => line.length -= 1
+    indent : usize = 0
+    for indent < line.length && space(text[indent]) {
+        indent += 1
+    }
+    on mode == FileMode.Yaml &&
+        line.output.scalar => {
+        on indent == line.length ||
+            indent > line.output.scalar_indent => {
+            line.add(0, line.length, SyntaxStyle.String)
+            return line
+        }
+        line.output.scalar = no
+    }
+    position : usize = 0
+    for position < line.length {
+        start := position
+        on line.output.comment => {
+            for position < line.length {
+                on position + 1 < line.length &&
+                    text[position] == '*' &&
+                    text[position + 1] == '/' => {
+                    position += 2
+                    line.output.comment = no
+                    break
+                }
+                position += 1
+            }
+            line.add(start, position, SyntaxStyle.Comment)
+            again
+        }
+        on line.output.quote != 0 => {
+            for position < line.length {
+                byte := text[position]
+                on line.output.raw > 0 => {
+                    count : usize = 0
+                    for position + count < line.length &&
+                        text[position + count] == '"' {
+                        count += 1
+                    }
+                    on count >= line.output.raw => {
+                        position += count
+                        line.output.quote = 0
+                        line.output.raw = 0
+                        break
+                    }
+                    position += 1
+                    again
+                }
+                on mode == FileMode.CSharp &&
+                    line.output.interpolated => {
+                    on line.output.expression_depth > 0 => {
+                        position += 1
+                        on line.output.inner_quote != 0 {
+                            yes => {
+                                on byte == '\\' && position < line.length {
+                                    yes => position += 1
+
+                                    else => on byte == line.output.inner_quote => line.output.inner_quote = 0
+                                }
+                            }
+
+                            else => {
+                                on byte == '"' ||
+                                    byte == '\'' => line.output.inner_quote = byte
+                                on byte == '{' => line.output.expression_depth += 1
+                                on byte == '}' => line.output.expression_depth -= 1
+                            }
+                        }
+                        again
+                    }
+                    on byte == '{' => {
+                        position += 1
+                        on position < line.length && text[position] == '{' {
+                            yes   => position += 1
+                            else  => line.output.expression_depth = 1
+                        }
+                        again
+                    }
+                }
+                position += 1
+                on byte == line.output.quote => {
+                    on (line.output.verbatim || mode == FileMode.Yaml && byte == '\'') &&
+                        position < line.length &&
+                        text[position] == byte => {
+                        position += 1
+                        again
+                    }
+                    line.output.quote = 0
+                    line.output.verbatim = no
+                    line.output.interpolated = no
+                    break
+                }
+                on byte == '\\' &&
+                    !line.output.verbatim &&
+                    (mode != FileMode.Yaml || line.output.quote == '"') &&
+                    position < line.length => position += 1
+            }
+            line.add(start, position, SyntaxStyle.String)
+            again
+        }
+        byte := text[position]
+        on space(byte) => {
+            position += 1
+            again
+        }
+        on mode == FileMode.CSharp &&
+            position + 1 < line.length &&
+            byte == '/' => {
+            on text[position + 1] == '/' => {
+                line.add(start, line.length, SyntaxStyle.Comment)
+                break
+            }
+            on text[position + 1] == '*' => {
+                line.add(start, start + 2, SyntaxStyle.Comment)
+                position += 2
+                line.output.comment = yes
+                again
+            }
+        }
+        on byte == '#' &&
+            (mode == FileMode.Yaml && (position == 0 || space(text[position - 1])) || mode == FileMode.CSharp && position == indent) => {
+            line.add(start,
+                     line.length,
+                     on mode == FileMode.Yaml { yes => SyntaxStyle.Comment else => SyntaxStyle.Marker })
+            break
+        }
+        on byte == '"' ||
+            (byte == '\'' && mode != FileMode.Json) ||
+            mode == FileMode.CSharp && (byte == '@' || byte == '$') => {
+            cursor := position
+            on mode == FileMode.CSharp => {
+                for cursor < line.length &&
+                    (text[cursor] == '@' ||
+                        text[cursor] == '$') {
+                    on text[cursor] == '@' => line.output.verbatim = yes
+                    on text[cursor] == '$' => line.output.interpolated = yes
+                    cursor += 1
+                }
+            }
+            on cursor < line.length &&
+                (text[cursor] == '"' || text[cursor] == '\'') => {
+                line.output.quote = text[cursor]
+                position = cursor + 1
+                on mode == FileMode.CSharp &&
+                    text[cursor] == '"' => {
+                    count : usize = 0
+                    for cursor + count < line.length &&
+                        text[cursor + count] == '"' {
+                        count += 1
+                    }
+                    on count >= 3 => {
+                        line.output.raw = count
+                        position = cursor + count
+                    }
+                }
+                line.add(start, position, SyntaxStyle.String)
+                again
+            }
+            line.output.verbatim = no
+            line.output.interpolated = no
+        }
+        on mode == FileMode.Yaml &&
+            (byte == '|' || byte == '>') &&
+            (position == indent || space(text[position - 1])) => {
+            line.output.scalar = yes
+            line.output.scalar_indent = indent
+            line.add(start, line.length, SyntaxStyle.Marker)
+            break
+        }
+        on mode == FileMode.Yaml &&
+            (byte == '&' || byte == '*' || byte == '!') => {
+            position += 1
+            for position < line.length &&
+                !space(text[position]) &&
+                text[position] != ',' &&
+                text[position] != ']' &&
+                text[position] != '}' {
+                position += 1
+            }
+            line.add(start, position, SyntaxStyle.Link)
+            again
+        }
+        on identifier(byte) ||
+            digit(byte) ||
+            byte == '-' ||
+            byte == '~' => {
+            position += 1
+            for position < line.length &&
+                (identifier(text[position]) ||
+                    digit(text[position]) ||
+                    text[position] == '.' ||
+                    text[position] == '_' ||
+                    mode == FileMode.Yaml &&
+                        (text[position] == '-' ||
+                            text[position] == '/' ||
+                            text[position] == '#')) {
+                position += 1
+            }
+            word  := text[start..position]
+            style := word_style(word, mode)
+
+            on digit(byte) ||
+                byte == '-' && word.count > 1 && digit(word[1]) => style = SyntaxStyle.Number
+            on mode == FileMode.Yaml &&
+                position < line.length &&
+                text[position] == ':' &&
+                (position + 1 == line.length || space(text[position + 1])) => style = SyntaxStyle.Type
+            line.add(start, position, style)
+            again
+        }
+        position += 1
+        line.add(start, position, SyntaxStyle.Operator)
+    }
+    on mode == FileMode.Json ||
+        mode == FileMode.CSharp && !line.output.verbatim && line.output.raw == 0 => {
+        line.output.quote = 0
+        line.output.interpolated = no
+        line.output.expression_depth = 0
+        line.output.inner_quote = 0
+    }
+    return line
+}
+
+pub LanguageSyntax :: plex {
+    mode     FileMode
+    ready    bool
+    revision u64
+    lines    [..]LanguageLine
+}
+
+impl LanguageSyntax {
+
+    pub release :: fn (self: ^Self) {
+        for line in self.lines {
+            line.release()
+        }
+        self.lines.free()
+    }
+
+    -- Prefix/suffix are known unchanged by edit notifications, never hashes.
+    -- Reuse suffix rows as soon as their entering lexer state matches again.
+    -- Return the number of lines actually analysed (zero on a cached repaint).
+    pub update :: fn (self     : ^Self,
+                      text     : string,
+                      starts   : []usize,
+                      revision : u64,
+                      prefix   : usize,
+                      suffix   : usize) -> usize {
+        on self.ready && self.revision == revision => return 0
+        first := on self.ready {
+            yes   => prefix
+            else  => 0.as(usize)
+        }
+        on first > self.lines.count => first = self.lines.count
+        on first > starts.count => first = starts.count
+        retained := on self.ready {
+            yes   => suffix
+            else  => 0.as(usize)
+        }
+        on retained > self.lines.count - first => retained = self.lines.count - first
+        on retained > starts.count - first => retained = starts.count - first
+        on starts.count == self.lines.count {
+            yes => {
+                -- Ordinary character edits retain the line table allocation.
+                for index in [first .. self.lines.count - retained] {
+                    self.lines[index].release()
+                    self.lines[index] = LanguageLine { ... }
+                }
+            }
+
+            else => {
+                next : [..]LanguageLine
+                next.resize_to(starts.count)
+                for index in [0.as(usize) .. first] {
+                    next[index] = self.lines[index]
+                }
+                for index in [0.as(usize) .. retained] {
+                    next[starts.count - retained + index] = self.lines[self.lines.count - retained + index]
+                }
+                for index in [first .. self.lines.count - retained] {
+                    self.lines[index].release()
+                }
+                self.lines.free()
+                self.lines = next
+            }
+        }
+        state : LanguageState
+        on first > 0 => state = self.lines[first - 1].output
+        analysed : usize = 0
+        for index in [first .. starts.count] {
+            on index >= starts.count - retained &&
+                self.lines[index].input == state => break
+            self.lines[index].release()
+            end := on index + 1 < starts.count {
+                yes   => starts[index + 1] - 1
+                else  => text.count
+            }
+            self.lines[index] = lex_line(text[starts[index]..end],
+                                         state,
+                                         self.mode)
+            state    = self.lines[index].output
+            analysed += 1
+        }
+        self.ready = yes
+        self.revision = revision
+        return analysed
+    }
+
+    pub line_style :: fn (self     : ^Self,
+                          line     : usize,
+                          position : usize) -> SyntaxStyle {
+        on line >= self.lines.count ||
+            position >= self.lines[line].length => return SyntaxStyle.Text
+        spans         := self.lines[line].spans[..]
+        lower : usize = 0
+        upper         := spans.count
+
+        for lower < upper {
+            middle := lower + (upper - lower) / 2
+            on spans[middle].end <= position {
+                yes   => lower = middle + 1
+                else  => upper = middle
+            }
+        }
+        on lower < spans.count &&
+            spans[lower].start <= position => return spans[lower].style
+        return SyntaxStyle.Text
+    }
+
+}
+
+test "JSON lexer separates escaped strings numbers and structural braces" {
+    line := lex_line("{\"key\":\"a\\\"{b\",\"ok\":true,\"n\":-12.5}",
+                     LanguageState { ... },
+                     FileMode.Json)
+    defer line.release()
+    assert line.spans[0].style == SyntaxStyle.Operator
+    assert line.spans[line.spans.count - 1].style == SyntaxStyle.Operator
+    assert line.output.quote == 0
+    found := no
+    for span in line.spans {
+        on span.style == SyntaxStyle.Literal => found = yes
+    }
+    assert found
+}
+
+test "CSharp lexer carries comments verbatim raw strings and nested interpolation quotes" {
+    first := lex_line("/* comment", LanguageState { ... }, FileMode.CSharp)
+    defer first.release()
+    assert first.output.comment
+    next := lex_line("end */ public class C", first.output, FileMode.CSharp)
+    defer next.release()
+    assert !next.output.comment
+    verbatim := lex_line("var s = @\"one",
+                         LanguageState { ... },
+                         FileMode.CSharp)
+    defer verbatim.release()
+    assert verbatim.output.verbatim
+    end := lex_line("two\"\"three\";", verbatim.output, FileMode.CSharp)
+    defer end.release()
+    assert end.output.quote == 0
+    raw := lex_line("var s = \"\"\"", LanguageState { ... }, FileMode.CSharp)
+    defer raw.release()
+    assert raw.output.raw == 3
+    close := lex_line("{literal}\"\"\";", raw.output, FileMode.CSharp)
+    defer close.release()
+    assert close.output.raw == 0
+    interpolation := lex_line("var s = $\"{Call(\"nested\")} end\";",
+                              LanguageState { ... },
+                              FileMode.CSharp)
+    defer interpolation.release()
+    assert interpolation.spans[interpolation.spans.count - 2].style == SyntaxStyle.String
+    assert interpolation.spans[interpolation.spans.count - 1].style == SyntaxStyle.Operator
+}
+
+test "YAML lexer retains block scalar and quoted state until dedent" {
+    first := lex_line("message: |", LanguageState { ... }, FileMode.Yaml)
+    defer first.release()
+    assert first.output.scalar
+    second := lex_line("  # literal { text }", first.output, FileMode.Yaml)
+    defer second.release()
+    assert second.spans.count == 1 && second.spans[0].style == SyntaxStyle.String
+    third := lex_line("enabled: true # comment", second.output, FileMode.Yaml)
+    defer third.release()
+    assert !third.output.scalar
+    assert third.spans[0].style == SyntaxStyle.Type
+    assert third.spans[third.spans.count - 1].style == SyntaxStyle.Comment
+    quoted := lex_line("name: 'one", LanguageState { ... }, FileMode.Yaml)
+    defer quoted.release()
+    end := lex_line("two''three'", quoted.output, FileMode.Yaml)
+    defer end.release()
+    assert end.output.quote == 0
+}

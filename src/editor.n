@@ -8,6 +8,7 @@ use buffer
 use characters
 use codec
 use completion
+use doctor
 use document
 use file_picker
 use formatter
@@ -16,6 +17,7 @@ use key_diagnostics
 use keyboard
 use labelled_find
 use language_assist
+use language_tools
 use leader_menu
 use modes
 use motions
@@ -137,7 +139,12 @@ pub Editor :: plex {
     save_all_next             usize
     language                  NerdLsp
     python_language           NerdLsp
+    json_language             NerdLsp
+    yaml_language             NerdLsp
+    csharp_language           NerdLsp
+    assist_mode               FileMode
     output_job                ToolProcess
+    doctor_job                Doctor
     output_command            [..]u8
     output_visible            bool
     workspace                 Workspace
@@ -204,7 +211,11 @@ impl Editor {
         self.formatting.release()
         self.language.release()
         self.python_language.release()
+        self.json_language.release()
+        self.yaml_language.release()
+        self.csharp_language.release()
         self.output_job.release()
+        self.doctor_job.release()
         self.output_command.free()
         self.workspace.release()
         self.completion.release()
@@ -226,6 +237,15 @@ impl Editor {
         on mode == FileMode.Python => {
             self.python_language.python = yes
             return ^self.python_language
+        }
+        on mode == FileMode.Json => {
+            self.json_language.mode = mode return ^self.json_language
+        }
+        on mode == FileMode.Yaml => {
+            self.yaml_language.mode = mode return ^self.yaml_language
+        }
+        on mode == FileMode.CSharp => {
+            self.csharp_language.mode = mode return ^self.csharp_language
         }
         return ^self.language
     }
@@ -249,6 +269,20 @@ impl Editor {
     pub open_output :: fn (self: ^Self) {
         self.open_lsp_issues()
         self.output_visible = yes
+    }
+    pub show_doctor_report :: fn (self: ^Self) {
+        self.workspace.add_empty()
+        entry := self.workspace.active_document()
+        entry.report_mode = yes
+        on entry.text.load(bytes_text(self.doctor_job.report)) {
+            _success => {
+            }
+            _error! => self.tell("Cannot load doctor report")
+        }
+        self.changed()
+    }
+    pub poll_doctor :: fn (self: ^Self, scratch: ^arena) {
+        on self.doctor_job.poll(scratch) => self.show_doctor_report()
     }
     pub output_report :: fn (self: ^Self, scratch: ^arena) -> string {
         state := on self.output_job.running {
@@ -318,6 +352,15 @@ impl Editor {
                 }
             }
         }
+        on entry.language_syntax => [cache] {
+            for line, row in cache.lines {
+                for span in row.spans {
+                    on span.style == SyntaxStyle.String || span.style == SyntaxStyle.Comment => excluded.push(TextRange {
+                        start: entry.text.line_start(line) + span.start end: entry.text.line_start(line) + span.end
+                    })
+                }
+            }
+        }
         on entry.python_syntax => [cache] {
             for line, row in cache.lines {
                 for span in row.spans {
@@ -361,6 +404,7 @@ impl Editor {
     cancel_rename :: fn (self: ^Self) {
         self.renaming.cancel()
         self.language.cancel_rename()
+        self.csharp_language.cancel_rename()
     }
 
     pub rename_symbol :: fn (self: ^Self) -> string {
@@ -373,7 +417,7 @@ impl Editor {
     }
 
     rename_prompt :: fn (self: ^Self, scratch: ^arena) -> void\string {
-        on self.workspace.active_document().file_mode() != FileMode.Nerd || self.workspace.active_document().path.count == 0 => return "Rename needs a named Nerd buffer"!
+        on (self.workspace.active_document().file_mode() != FileMode.Nerd && self.workspace.active_document().file_mode() != FileMode.CSharp) || self.workspace.active_document().path.count == 0 => return "Rename needs a named Nerd or C# buffer"!
         on self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != 0 => return "Rename needs Normal mode with no prompt"!
         self.cancel_rename()
         self.cancel_definition()
@@ -386,7 +430,7 @@ impl Editor {
             entry := self.workspace.active_document()
             (line, character) := cursor_coordinates(^entry.text, self.workspace.active_view().interaction.selection.active)
             -- A same-name rename supplies semantic ranges only; never apply it.
-            on self.language.rename(scratch, ^self.workspace, bytes_text(entry.path), line, character, name) {
+            on self.active_language().rename(scratch, ^self.workspace, bytes_text(entry.path), line, character, name) {
                 _ok => {
                     self.renaming.capture(^self.workspace, name)
                     self.renaming.highlighting = yes
@@ -399,7 +443,7 @@ impl Editor {
     finish_rename :: fn (self: ^Self, scratch: ^arena) {
         name := scratch.pr(bytes_text(self.prompt))
         on !valid_rename_name(name) => {
-            self.tell("Enter a valid Nerd identifier")
+            self.tell("Enter a valid identifier")
             return
         }
         on name == self.rename_symbol() => {
@@ -419,9 +463,9 @@ impl Editor {
     }
 
     start_rename :: fn (self: ^Self, scratch: ^arena, name: string) -> void\string {
-        on !valid_rename_name(name) => return "Expected a Nerd identifier "
+        on !valid_rename_name(name) => return "Expected an identifier "
             +"after :rename"!
-        on self.workspace.active_document().file_mode() != FileMode.Nerd || self.workspace.active_document().path.count == 0 => return "Rename needs a named Nerd buffer"!
+        on (self.workspace.active_document().file_mode() != FileMode.Nerd && self.workspace.active_document().file_mode() != FileMode.CSharp) || self.workspace.active_document().path.count == 0 => return "Rename needs a named Nerd or C# buffer"!
         on self.formatting.active => return "Wait for the current save before "
             +"renaming"!
         self.cancel_rename()
@@ -429,7 +473,7 @@ impl Editor {
         self.find.cancel()
         entry := self.workspace.active_document()
         (line, character) := cursor_coordinates(^entry.text, self.workspace.active_view().interaction.selection.active)
-        self.language.rename(scratch, ^self.workspace, bytes_text(entry.path), line, character, name)?
+        self.active_language().rename(scratch, ^self.workspace, bytes_text(entry.path), line, character, name)?
         self.renaming.capture(^self.workspace, name)
         self.tell("Finding symbol references for rename…")
     }
@@ -439,15 +483,15 @@ impl Editor {
         expected_prompt := on self.renaming.highlighting {
             yes => 'R'.as(u32) else => 0
         }
-        on !self.renaming.current(^self.workspace) || self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != expected_prompt || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || (self.recording.active && !self.recording_waiting) || self.find.active || self.formatting.active || self.definition_pending || self.language.failed || !self.language.current(^self.workspace) => {
+        on !self.renaming.current(^self.workspace) || self.workspace.active_view().interaction.state != Interaction.Normal || self.prompt_kind != expected_prompt || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || (self.recording.active && !self.recording_waiting) || self.find.active || self.formatting.active || self.definition_pending || self.active_language().failed || !self.active_language().current(^self.workspace) => {
             self.cancel_rename()
             self.tell("Rename cancelled: buffer, position or language state "
                 +"changed")
             return
         }
-        on !self.renaming.pending || !self.language.rename_done => return
-        on self.language.rename_error.count > 0 => {
-            error := scratch.pr(bytes_text(self.language.rename_error))
+        on !self.renaming.pending || !self.active_language().rename_done => return
+        on self.active_language().rename_error.count > 0 => {
+            error := scratch.pr(bytes_text(self.active_language().rename_error))
             on self.renaming.highlighting => {
                 self.cancel_rename() self.tell(error) return
             }
@@ -456,10 +500,10 @@ impl Editor {
             self.prompt_open('R'.as(u32), initial = name)
             self.tell(error) return
         }
-        on self.renaming.plan.parse(scratch, bytes_text(self.language.rename_reply), ^self.workspace, ^self.language, keep_unchanged = self.renaming.highlighting) {
+        on self.renaming.plan.parse(scratch, bytes_text(self.active_language().rename_reply), ^self.workspace, self.active_language(), keep_unchanged = self.renaming.highlighting) {
             _success => {
                 self.renaming.pending = no
-                self.language.cancel_rename()
+                self.active_language().cancel_rename()
                 on self.renaming.highlighting => return
                 name := scratch.pr(bytes_text(self.renaming.name))
                 on self.apply_rename(scratch) {
@@ -552,25 +596,32 @@ impl Editor {
     cancel_definition :: fn (self: ^Self) {
         self.definition_pending = no
         self.language.cancel_definition()
+        self.json_language.cancel_definition()
+        self.yaml_language.cancel_definition()
+        self.csharp_language.cancel_definition()
     }
 
     pub cancel_assistance :: fn (self: ^Self) {
         self.assist_ui.clear()
         self.language.cancel_assist()
+        self.json_language.cancel_assist()
+        self.yaml_language.cancel_assist()
+        self.csharp_language.cancel_assist()
     }
 
     pub schedule_assistance :: fn (self: ^Self, kind: u32) {
         self.cancel_assistance()
         entry := self.workspace.active_document()
         view := ^self.workspace.active_view().interaction
-        on entry.file_mode() != FileMode.Nerd || entry.path.count == 0 || self.prompt_kind != 0 || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.find.active => return
+        on !assisted_mode(entry.file_mode()) || entry.path.count == 0 || self.prompt_kind != 0 || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.find.active => return
         on (kind == 'h'.as(u32) && view.state != Interaction.Normal) || (kind != 'h'.as(u32) && view.state != Interaction.Insert) => return
         supported := on kind {
-            'c'.as(u32) => self.language.has_completion
-            's'.as(u32) => self.language.has_signature
-            else => self.language.has_hover
+            'c'.as(u32) => self.active_language().has_completion
+            's'.as(u32) => self.active_language().has_signature
+            else => self.active_language().has_hover
         }
         on !supported => return
+        self.assist_mode = entry.file_mode()
         self.assist_ui.kind = kind
         self.assist_ui.pending = yes
         self.assist_ui.view_id = self.workspace.surface.view_id
@@ -584,7 +635,7 @@ impl Editor {
         on ui.kind == 0 || self.workspace.surface.view_id != ui.view_id => return no
         entry := self.workspace.active_document()
         view := ^self.workspace.active_view().interaction
-        return entry.language_identity == ui.identity && entry.text.storage.revision() == ui.revision && view.selection.active == ui.caret && view.selection.empty() && self.prompt_kind == 0 && !self.picker.active && !self.leader && !self.lsp_issues && !self.confirmation.active && !self.overwrite.active && !self.diagnostics.active && !self.find.active && !self.recording.active && !self.language.failed && (on ui.kind == 'h'.as(u32) {
+        return entry.file_mode() == self.assist_mode && entry.language_identity == ui.identity && entry.text.storage.revision() == ui.revision && view.selection.active == ui.caret && view.selection.empty() && self.prompt_kind == 0 && !self.picker.active && !self.leader && !self.lsp_issues && !self.confirmation.active && !self.overwrite.active && !self.diagnostics.active && !self.find.active && !self.recording.active && !self.active_language().failed && (on ui.kind == 'h'.as(u32) {
             yes => view.state == Interaction.Normal else => view.state == Interaction.Insert
         })
     }
@@ -597,10 +648,10 @@ impl Editor {
         }
         on !ui.pending => return
         on !ui.sent => {
-            on !self.language.current(^self.workspace) => return
+            on !self.active_language().current(^self.workspace) => return
             entry := self.workspace.active_document()
             (line, column) := cursor_coordinates(^entry.text, ui.caret)
-            on self.language.assist(scratch, ^self.workspace, bytes_text(entry.path), line, column, ui.kind) {
+            on self.active_language().assist(scratch, ^self.workspace, bytes_text(entry.path), line, column, ui.kind) {
                 _ok => ui.sent = yes
                 error! => {
                     self.tell(error) self.cancel_assistance()
@@ -608,16 +659,16 @@ impl Editor {
             }
             return
         }
-        on !self.language.assist_done => return
+        on !self.active_language().assist_done => return
         ui.pending = no
-        on ui.parse(bytes_text(self.language.assist_reply), ^self.workspace.active_document().text) {
+        on ui.parse(bytes_text(self.active_language().assist_reply), ^self.workspace.active_document().text) {
             _ok => {
             }
             error! => {
                 self.tell(error) self.cancel_assistance()
             }
         }
-        self.language.cancel_assist()
+        self.active_language().cancel_assist()
     }
 
     pub accept_assistance :: fn (self: ^Self, scratch: ^arena) -> void\string {
@@ -637,10 +688,10 @@ impl Editor {
         on self.workspace.active_view().interaction.state != Interaction.Normal => return "Go-to-definition requires Normal mode"!
         self.cancel_definition()
         entry := self.workspace.active_document()
-        on entry.file_mode() != FileMode.Nerd || entry.path.count == 0 => return "Go-to-definition needs a named Nerd buffer"!
+        on !assisted_mode(entry.file_mode()) || entry.path.count == 0 => return "Go-to-definition needs a named language buffer"!
         self.definition_origin.release()
         self.definition_origin = self.current_location()
-        self.language.definition(scratch, ^self.workspace, bytes_text(entry.path), self.definition_origin.line, self.definition_origin.character)?
+        self.active_language().definition(scratch, ^self.workspace, bytes_text(entry.path), self.definition_origin.line, self.definition_origin.character)?
         self.definition_view = self.workspace.surface.view_id
         self.definition_identity = entry.language_identity
         self.definition_revision = entry.text.storage.revision()
@@ -717,23 +768,23 @@ impl Editor {
         on !self.definition_pending => return
         entry := self.workspace.active_document()
         view := ^self.workspace.active_view().interaction
-        on self.workspace.surface.view_id != self.definition_view || entry.language_identity != self.definition_identity || entry.text.storage.revision() != self.definition_revision || bytes_text(entry.path) != bytes_text(self.definition_origin.path) || view.selection.active != self.definition_caret || view.selection.anchor != self.definition_anchor || view.state != Interaction.Normal || self.prompt_kind != 0 || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.language.failed || !self.language.current(^self.workspace) => {
+        on self.workspace.surface.view_id != self.definition_view || entry.language_identity != self.definition_identity || entry.text.storage.revision() != self.definition_revision || bytes_text(entry.path) != bytes_text(self.definition_origin.path) || view.selection.active != self.definition_caret || view.selection.anchor != self.definition_anchor || view.state != Interaction.Normal || self.prompt_kind != 0 || self.picker.active || self.leader || self.lsp_issues || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.recording.active || self.active_language().failed || !self.active_language().current(^self.workspace) => {
             self.cancel_definition()
             self.tell("Definition request cancelled: buffer, position or "
                 +"language state changed")
             return
         }
-        on !self.language.definition_done => return
-        on self.language.definition_error.count > 0 => {
-            self.tell(bytes_text(self.language.definition_error))
+        on !self.active_language().definition_done => return
+        on self.active_language().definition_error.count > 0 => {
+            self.tell(bytes_text(self.active_language().definition_error))
             self.cancel_definition()
             return
         }
         target := JumpLocation {
-            line: self.language.definition_line character: self.language.definition_character ...
+            line: self.active_language().definition_line character: self.active_language().definition_character ...
         }
         defer target.release()
-        own(^target.path, bytes_text(self.language.definition_path))
+        own(^target.path, bytes_text(self.active_language().definition_path))
         on self.visit_location(scratch, ^target, strict = yes) {
             _success => {
                 self.workspace.active_view().interaction.position_viewport(^self.workspace.active_document().text, 'd'.as(u32))
@@ -1464,6 +1515,8 @@ impl Editor {
     finish_format :: fn (self: ^Self, scratch: ^arena, formatted: string) -> void\string {
         job := ^self.formatting
         id := job.document_id
+        on formatted.trim().count == 0 && self.workspace.documents[id].text.text().trim().count > 0 => return "Formatter returned empty output for non-empty text (possibly an ignored "
+            +"file); file not saved"!
         current := metadata(scratch, bytes_text(job.path))
         on job.stamp {
             expected => {
@@ -1565,6 +1618,15 @@ impl Editor {
         }
         on command == "output" => {
             self.open_output() return
+        }
+        on command == "doctor" => {
+            self.doctor_job.start(scratch)?
+            on self.doctor_job.active {
+                yes => self.tell("Doctor running in background; report opens "
+                    +"when complete")
+                else => self.show_doctor_report()
+            }
+            return
         }
         on command == "diagnostics" => {
             self.open_lsp_issues()
@@ -1871,7 +1933,17 @@ impl Editor {
             }
             on last > line_start && doc.content[last - 1] == ':' && entry.syntax_style(line, last - 1 - line_start) == SyntaxStyle.Operator => prefix = deeper(scratch, base, self.indent_width())
         }
-        on mode == FileMode.Nerd => {
+        on mode == FileMode.Yaml && !above => {
+            last := limit
+            for last > line_start &&
+                (whitespace(doc.content[last - 1]) ||
+                    entry.syntax_style(line, last - 1 - line_start) == SyntaxStyle.Comment) {
+                last -= 1
+            }
+            on last > line_start && (doc.content[last - 1] == ':' || doc.content[last - 1] == '|' || doc.content[last - 1] == '>') && entry.syntax_style(line, last - 1 - line_start) != SyntaxStyle.String => prefix = deeper(scratch, base, self.indent_width())
+            on prefix == base && limit >= line_start + base.count + 2 && doc.text()[line_start + base.count .. line_start + base.count + 2] == "- " && entry.syntax_style(line, base.count) != SyntaxStyle.String => prefix = scratch.pr($"{base}- ")
+        }
+        on mode == FileMode.Nerd || mode == FileMode.Json || mode == FileMode.CSharp => {
             last := limit
             for last > line_start {
                 position := last - 1
@@ -2573,7 +2645,7 @@ impl Editor {
                     yes => self.newline(scratch, 0)?
                     else => {
                         payload := text
-                        on entry.file_mode() == FileMode.Nerd && text.count == 1 && (text[0] == '}' || text[0] == ']' || text[0] == ')') && view.selection.empty() => {
+                        on (entry.file_mode() == FileMode.Nerd || entry.file_mode() == FileMode.Json || entry.file_mode() == FileMode.CSharp) && text.count == 1 && (text[0] == '}' || text[0] == ']' || text[0] == ')') && view.selection.empty() => {
                             line := doc.line_at(view.selection.active)
                             start := doc.line_start(line)
                             prefix := doc.text()[start .. view.selection.active]
@@ -3469,10 +3541,10 @@ impl Editor {
                     on self.execute(scratch, Command.InsertText(text)) {
                         _success => {
                             kind : u32 = 0
-                            for trigger in self.language.completion_triggers {
+                            for trigger in self.active_language().completion_triggers {
                                 on rune == trigger^.as(u32) => kind = 'c'.as(u32)
                             }
-                            for trigger in self.language.signature_triggers {
+                            for trigger in self.active_language().signature_triggers {
                                 on rune == trigger^.as(u32) => kind = 's'.as(u32)
                             }
                             on kind == 0 && prior_kind == 'c'.as(u32) && (rune > 127 || identifier_byte(rune.as(u8))) => kind = prior_kind
@@ -3703,7 +3775,7 @@ test {
         own(^editor.workspace.folder, "/no-such-completion-folder")
         editor.prompt_open(':'.as(u32))
         editor.execute(^scratch, Command.Tab)?
-        assert editor.completion.active && editor.completion.items.count == 19
+        assert editor.completion.active && editor.completion.items.count == 20
         assert bytes_text(editor.prompt) == ""
         editor.prompt_insert("e")
         assert bytes_text(editor.prompt) == "e"
@@ -6056,7 +6128,7 @@ test "rename field preselects the symbol and retains invalid names without edits
     assert editor.prompt_kind == 'R'.as(u32) && bytes_text(editor.prompt) == "n"
         +"ew-name"
 
-    assert bytes_text(editor.message) == "Enter a valid Nerd identifier"
+    assert bytes_text(editor.message) == "Enter a valid identifier"
     editor.prompt_delete(yes)
     assert bytes_text(editor.prompt) == "new-nam"
     editor.prompt_cancel()
@@ -6648,4 +6720,131 @@ test "command recording crosses deliberate buffers and groups replay edits aroun
         one
         Btwo
         """
+}
+
+test "doctor report preserves source and uses dedicated buffer colours" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    editor.workspace.add_empty()
+    on editor.workspace.active_document().text.load("keep unsaved source") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    own(^editor.doctor_job.report, """
+        ME tooling report
+        [PASS] probe
+        [FAIL] probe
+        """)
+    editor.show_doctor_report()
+    assert editor.workspace.documents.count == 2
+    assert editor.workspace.documents[0].text.text() == "keep unsaved source"
+    entry := editor.workspace.active_document()
+    assert entry.path.count == 0 && entry.file_mode() == FileMode.Doctor
+    assert entry.syntax_style(1, 0) == SyntaxStyle.String
+    assert entry.syntax_style(2, 0) == SyntaxStyle.DoctorFailure
+}
+
+test "JSON CSharp paired indentation and YAML mapping and list continuation" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    for path in ["/data.json", "/Source.cs"] {
+        entry := editor.workspace.active_document()
+        own(^entry.path, path^)
+        on entry.text.load("{}") {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        editor.workspace.active_view().interaction.selection.collapse(1)
+        on editor.newline(^scratch, 0) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        expected := on entry.file_mode() == FileMode.Json {
+            yes   => "{\n  \n}"
+            else  => "{\n    \n}"
+        }
+        assert entry.text.text() == expected
+    }
+    entry := editor.workspace.active_document()
+    own(^entry.path, "/config.yaml")
+    on entry.text.load("items:") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    editor.workspace.active_view().interaction.selection.collapse(6)
+    on editor.newline(^scratch, 0) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert entry.text.text() == "items:\n  "
+    on entry.text.load("- one") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    editor.workspace.active_view().interaction.selection.collapse(5)
+    on editor.newline(^scratch, 0) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert entry.text.text() == "- one\n- "
+}
+
+test "empty formatter output never erases non-empty text" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    on editor.workspace.active_document().text.load("public class C {}") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.finish_format(^scratch, "") {
+        _ok => {
+            assert no
+        }
+
+        error! => {
+            assert error.starts_with("Formatter returned empty output")
+        }
+    }
+    assert editor.workspace.active_document().text.text() == "public class C {}"
 }
