@@ -334,6 +334,12 @@ impl Keyboard {
             self.delete_count = 0
             return Command.DeleteLines(count)
         }
+        on rune == '0'.as(u32) &&
+            self.count == 0 => return Command.Move {
+            direction : Direction.Home
+            count     : 1
+            extend    : no
+        }
         on rune >= '0'.as(u32) &&
             rune <= '9'.as(u32) => {
             on self.count >= 100000 => {
@@ -1016,6 +1022,44 @@ test "viewport chords are Normal only and Escape cancels" {
     _ := keyboard.key({ scan_code: Escape action: Press ... })
 
     assert !keyboard.viewport_pending
+}
+
+test "zero is Home while embedded zero remains part of a count" {
+    keyboard : Keyboard
+    on keyboard.character('0'.as(u32), Interaction.Normal) {
+        command => on command {
+            Move { direction, count, extend } => {
+                assert direction == Direction.Home && count == 1 && !extend
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.character('0'.as(u32), Interaction.Insert) == nil
+    _ := keyboard.character('1'.as(u32), Interaction.Normal)
+    _ := keyboard.character('0'.as(u32), Interaction.Normal)
+
+    on keyboard.character('j'.as(u32), Interaction.Normal) {
+        command => on command {
+            Move { direction, count, extend: _ } => {
+                assert direction == Direction.Down && count == 10
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
 }
 
 test "viewport prefix cannot leak into go-to commands" {

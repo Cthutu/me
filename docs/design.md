@@ -2487,3 +2487,30 @@ lines. Other navigation keys retain their destinations and extend active ranges.
 Continuation v5 stores the unit independently of linewise clipboard treatment.
 Versions 1–4 infer Line for linewise selections, Character for other nonempty
 ranges and None for empty ranges. All recovered buffers still start in Normal.
+
+## Staged Home and moving line selections — T53, 8 December 2026
+
+Agreed: Normal 0 is equivalent to Home. Successive presses go to the first
+non-whitespace character, column 1, then the top of the file. Alt+Left/H undoes
+cursor jumps (Matt clarified H; J was a typo). Alt+Up/Down moves line selections
+up/down; paragraph/function units will join this operation when implemented.
+
+Delivery choices: Home and 0 share per-view transient stages; coincident targets
+still advance the stage. The third stage stays at the editable file start, after
+any BOM. Other navigation/edits restart the sequence. Insert Home and Shift+Home
+use the same stages; 0 is literal outside Normal, or a count digit after 1–9.
+Home's changed destinations enter existing cursor history; Alt+L is the forward
+alias alongside Alt+Right. Runtime buffer identities support unnamed targets
+without confusing them when buffer indices change; closed unnamed targets fail
+without navigating to a different buffer. Stages/identities are not persisted.
+
+MoveSelection is a semantic command, currently supporting complete line ranges.
+Partial line ranges are rejected. A move rotates the selected block past one or
+counted neighbouring lines in a single edit, preserves reversed selection and
+the line unit, and does not touch the clipboard. Counts clamp at document edges;
+edge no-ops add no history. Internal line endings move with their block, while
+the separator between blocks and the final ending stay in their structural
+positions, preserving mixed endings and missing final newlines. The terminal
+empty line after a final newline is not a movable neighbour. Undo/redo uses the
+ordinary caret/history policy; macro persistence includes the new operation.
+New structural units remain future work, not part of this implementation.

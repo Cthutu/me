@@ -1942,3 +1942,12 @@ migrates versions 1–4. Structural sf selection remains an open design topic.
 Windows native, ConPTY selection/migration/macro and real-LSP checks pass;
 see testing.md for counts and compiler-fix evidence. ME 9728299 is pushed to
 origin/main and installed on Windows, with matching installed/release hashes.
+
+## T53 staged Home and moving line selections — 8 December 2026
+
+Home/Normal 0 now stages through indentation, column one and file start, with
+Alt+Left/H jump-back and Alt+Right/L forwards. Unnamed jump targets use stable
+runtime identities. Alt+Up/Down moves complete line selections, preserving the
+selection and ordinary history/macro semantics, including missing final newlines.
+Partial line ranges report an error. Paragraph/function units remain future
+work. Native and real-terminal verification details are in testing.md.

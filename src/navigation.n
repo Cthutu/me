@@ -56,9 +56,10 @@ pub cursor_position :: fn (doc       : ^Document,
 }
 
 pub JumpLocation :: plex {
-    path      [..]u8
-    line      usize
-    character usize
+    buffer_identity u64
+    path            [..]u8
+    line            usize
+    character       usize
 }
 
 impl JumpLocation {
@@ -68,7 +69,11 @@ impl JumpLocation {
     }
 
     pub same :: fn (self: ^Self, other: ^Self) -> bool {
-        return bytes_text(self.path) == bytes_text(other.path) && self.line == other.line && self.character == other.character
+        same_buffer := on self.path.count == 0 && other.path.count == 0 {
+            yes   => self.buffer_identity == other.buffer_identity
+            else  => bytes_text(self.path) == bytes_text(other.path)
+        }
+        return same_buffer && self.line == other.line && self.character == other.character
     }
 
 }
@@ -88,7 +93,7 @@ impl JumpHistory {
     }
 
     pub push :: fn (self: ^Self, location: ^JumpLocation) {
-        entry := JumpLocation { line: location.line character: location.character ... }
+        entry := JumpLocation { buffer_identity: location.buffer_identity line: location.line character: location.character ... }
         own(^entry.path, bytes_text(location.path))
         self.entries.push(entry)
         on self.entries.count > 256 => {

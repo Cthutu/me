@@ -77,6 +77,10 @@ pub Command :: enum {
     SearchNext(bool)
     Error(string)
     ChangeLine
+    MoveSelection {
+        backwards bool
+        count     usize
+    }
 }
 
 pub Clipboard :: plex {
@@ -85,6 +89,8 @@ pub Clipboard :: plex {
 }
 
 pub View :: plex {
+    home_stage         usize
+    home_position      usize
     viewport_placement u32
     selection          Selection
     state              Interaction
@@ -224,6 +230,7 @@ impl View {
     }
 
     pub repair :: fn (self: ^Self, doc: ^Document) {
+        self.home_stage = 0
         minimum := doc.line_start(0)
         maximum := doc.text().count
 
@@ -246,6 +253,7 @@ impl View {
                      position      : usize,
                      extend        : bool,
                      retain_column : bool = no) {
+        self.home_stage = 0
         destination := on position < doc.line_start(0) {
             yes   => doc.line_start(0)
             else  => position
@@ -299,6 +307,7 @@ impl View {
             yes   => 1
             else  => count
         }
+        on direction != Direction.Home => self.home_stage = 0
         selecting := self.state == Interaction.Normal && (extend || self.selection.unit != SelectionUnit.None || !self.selection.empty())
 
         extending := extend || selecting
@@ -426,9 +435,23 @@ impl View {
                 retain   = yes
             }
 
-            Home => position = on position == doc.first_text(line) {
-                yes   => doc.line_start(line)
-                else  => doc.first_text(line)
+            Home => {
+                stage := on self.home_position == position {
+                    yes   => self.home_stage
+                    else  => 0
+                }
+                position = on stage {
+                    0     => doc.first_text(line)
+                    1     => doc.line_start(line)
+                    else  => doc.line_start(0)
+                }
+                self.place(doc, position, extending)
+                self.home_stage = on stage < 2 {
+                    yes   => stage + 1
+                    else  => 2
+                }
+                self.home_position = position
+                return
             }
 
             End    => position = doc.line_end(line)
@@ -539,7 +562,66 @@ impl View {
         self.reset_column(doc)
     }
 
+    -- Rotate the selected complete lines past neighbouring lines in one edit.
+    -- Separators at the two block boundaries stay in their structural slots,
+    -- including an absent final newline; internal line endings move with text.
+    pub move_lines :: fn (self      : ^Self,
+                          doc       : ^Document,
+                          scratch   : ^arena,
+                          backwards : bool,
+                          count     : usize) -> void\EditError {
+        on !self.linewise || self.selection.empty() => return
+        first := doc.line_at(self.selection.start())
+        last  := doc.line_at(self.selection.end())
+
+        on last > first &&
+            self.selection.end() == doc.line_start(last) => last -= 1
+        final := doc.lines.count - 1
+        on final > 0 && doc.line_start(final) == doc.text().count => final -= 1
+        available := on backwards { yes => first else => final - last }
+        amount    := on count < available { yes => count else => available }
+
+        on amount == 0 => return
+        start_line := on backwards { yes => first - amount else => first }
+        pivot_line := on backwards { yes => first else => last + 1 }
+        last_line  := on backwards { yes => last else => last + amount }
+        start      := doc.line_start(start_line)
+        pivot      := doc.line_start(pivot_line)
+        left_end   := doc.line_end(pivot_line - 1)
+        right_end  := doc.line_end(last_line)
+
+        end := on last_line + 1 < doc.lines.count {
+            yes   => doc.line_start(last_line + 1)
+            else  => doc.text().count
+        }
+        text         := doc.text()
+        replacement  := scratch.pr($"{text[pivot..right_end]}{text[left_end..pivot]}{text[start..left_end]}{text[right_end..end]}")
+        reversed     := self.selection.active < self.selection.anchor
+        _            := doc.edit({ start end }, replacement)?
+        new_first    := on backwards { yes => first - amount else => first + amount }
+        new_end_line := new_first + last - first + 1
+        new_start    := doc.line_start(new_first)
+
+        new_end := on new_end_line < doc.lines.count {
+            yes   => doc.line_start(new_end_line)
+            else  => doc.text().count
+        }
+        self.selection.anchor = on reversed {
+            yes   => new_end
+            else  => new_start
+        }
+        self.selection.active = on reversed {
+            yes   => new_start
+            else  => new_end
+        }
+        self.home_stage = 0
+        self.reveal = yes
+        self.update_linewise(doc)
+        self.reset_column(doc)
+    }
+
     pub select_word :: fn (self: ^Self, doc: ^Document, count: usize) {
+        self.home_stage = 0
         on self.selection.unit == SelectionUnit.Word => {
             self.move(doc, Direction.Right, count, no)
             return
@@ -586,6 +668,7 @@ impl View {
     }
 
     pub select_line :: fn (self: ^Self, doc: ^Document, count: usize) {
+        self.home_stage = 0
         on self.selection.unit == SelectionUnit.Line => {
             self.move(doc, Direction.Right, count, no)
             return
@@ -899,6 +982,93 @@ test {
         assert view.selection.empty()
     }
 
+}
+
+test {
+
+    exercise_home_and_line_moves :: fn () -> void\EditError {
+        doc : Document
+        defer doc.release()
+        scratch : arena
+        defer scratch.done()
+        doc.load("top\n  middle\nlast")?
+        view : View
+        view.place(^doc, 10, no)
+        view.move(^doc, Direction.Home, 1, no)
+        assert view.selection.active == 6
+        view.move(^doc, Direction.Home, 1, no)
+        assert view.selection.active == 4
+        view.move(^doc, Direction.Home, 1, no)
+        assert view.selection.active == 0
+        view.place(^doc, 4, no)
+        view.move(^doc, Direction.Home, 1, no)
+        assert view.selection.active == 6
+        view.move(^doc, Direction.Right, 1, no)
+        view.move(^doc, Direction.Home, 1, no)
+        assert view.selection.active == 6
+        view.move(^doc, Direction.Home, 1, yes)
+        assert view.selection.anchor == 6 && view.selection.active == 4
+        view.move(^doc, Direction.Home, 1, yes)
+        assert view.selection.anchor == 6 && view.selection.active == 0
+
+        doc.load("﻿top\r\n  é\r\nlast")?
+        view.place(^doc, 12, no)
+        for _ in [0 .. 3] {
+            view.move(^doc, Direction.Home, 1, no)
+        }
+        assert view.selection.active == 3
+
+        for source in [
+    "a\nb\nc\nd",
+    """
+        a
+        b
+        c
+        d
+        """,
+] {
+            doc.load(source^)?
+            view.place(^doc, 2, no)
+            view.select_line(^doc, 2)
+            view.move_lines(^doc, ^scratch, yes, 1)?
+            assert doc.text()[..7] == "b\nc\na\nd"
+            assert view.selection.anchor == 0 && view.selection.active == 4
+            assert doc.applied == 1
+            view.move_lines(^doc, ^scratch, yes, 99)?
+            assert doc.applied == 1
+            view.move_lines(^doc, ^scratch, no, 99)?
+            assert doc.text()[..7] == "a\nd\nb\nc"
+            assert view.selection.start() == 4 && view.selection.end() == doc.text().count
+            assert view.selection.unit == SelectionUnit.Line && view.linewise
+            _ := doc.undo_edit()
+            assert doc.text()[..7] == "b\nc\na\nd"
+            _ := doc.redo_edit()
+            assert doc.text()[..7] == "a\nd\nb\nc"
+        }
+        doc.load("﻿a\r\nb\n字")?
+        view.place(^doc, 8, no)
+        view.select_line(^doc, 1)
+        view.selection.anchor = doc.text().count
+        view.selection.active = 8
+        view.move_lines(^doc, ^scratch, yes, 1)?
+        assert doc.text() == "﻿a\r\n字\nb"
+        assert view.selection.anchor == 10 && view.selection.active == 6
+        view.move_lines(^doc, ^scratch, no, 1)?
+        assert doc.text() == "﻿a\r\nb\n字"
+        assert view.selection.active == 8 && view.selection.anchor == doc.text().count
+    }
+
+}
+
+test "Home stages and line movement preserve selection boundaries and line endings" {
+    on exercise_home_and_line_moves() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error.show()
+        }
+    }
 }
 
 test "selection units extend fine-tune switch and survive reversed empty ranges" {

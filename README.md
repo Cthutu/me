@@ -99,9 +99,10 @@ these letters remain literal text in Insert and prompts.
 | Normal Space d d | Open the scrolling Diagnostics panel |
 | Normal Space d n or F8 / Space d p | Jump to the next / previous diagnostic |
 | Normal `gd` / F12 | Go to definition through Nerd LSP; `g` waits for a suffix |
-| Alt+Left/Right | Backwards/forwards through jump cursor positions |
+| Alt+Left/Right or Alt+H/L | Backwards/forwards through jump cursor positions, including Home movements |
 | Ctrl+Left/Right or Ctrl+H/L | Word movement |
-| Home / End | First non-whitespace, then line start / line end |
+| Home (also Normal `0`) / End | Successive Home presses: first non-whitespace, column 1, top of file / line end |
+| Alt+Up/Down | Move a complete line selection up/down, keeping it selected; one undoable edit |
 | Ctrl+Home/End | Document edges |
 | Page Up/Down | Visible-page movement |
 | Ctrl+Page Up/Down | Paragraph movement |
@@ -254,6 +255,21 @@ column. The original unit survives fine-tuning: `wlH` selects `one tw`, the next
 `l` restores `one two`, and another `l` includes `three`. Fine-tuned line ranges
 use characterwise clipboard operations until they cover complete lines again.
 `E` and `B` have no Normal-mode binding. Letters remain literal in Insert/prompts.
+
+Home and Normal `0` share a three-stage sequence, even when two destinations
+coincide. Other navigation restarts it; after the third stage, Home stays at the
+top. `0` within a count remains a digit (`10j`), and is literal in Insert/prompts.
+Changed Home destinations enter cursor jump history, including unnamed buffers.
+Alt+Left/H walks back through them; Alt+Right/L walks forwards. Shift+Home uses
+the same stages while extending the selection.
+
+Alt+Up/Down moves complete selected lines past their neighbours. Counts move
+past several lines in one edit. The selection keeps its direction and line unit;
+the clipboard is unchanged. File-edge moves stop without changing text/history.
+A partial-line range reports `Select complete lines to move`. Internal line
+endings travel with each block; separators between the swapped blocks and the
+presence/absence of the final newline are preserved. Paragraph/function movement
+will use this operation when those selection units are implemented.
 
 `*` uses the whole Unicode letter/digit/underscore word at the active caret,
 ignores partial and differently cased words, and wraps. `%` requires a brace

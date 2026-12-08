@@ -40,6 +40,7 @@ pub recordable :: fn (command: Command) -> bool {
         Tab,
         Delete,
         DeleteLines(_),
+        MoveSelection { backwards: _, count: _ },
         Escape,
         Duplicate,
         SelectWord(_),
@@ -231,6 +232,7 @@ impl RepeatRecording {
                 Change                                      => 18
                 ChangeLine                                  => 19
                 CommandLine(_)                              => 20
+                MoveSelection { backwards: _, count: _ }    => 21
                 else                                        => 0
             }
             first  : u64 = 0
@@ -238,6 +240,11 @@ impl RepeatRecording {
             third  : u64 = 0
 
             on action.command {
+                MoveSelection { backwards, count } => {
+                    first = count.as(u64)
+                    third = on backwards { yes => 1 else => 0 }
+                }
+
                 Move { direction, count, extend } => {
                     first = count.as(u64)
                     for index, value in REPEAT_DIRECTIONS {
@@ -328,6 +335,7 @@ impl RepeatRecording {
                 18    => Command.Change
                 19    => Command.ChangeLine
                 20    => Command.CommandLine(text)
+                21    => Command.MoveSelection { backwards: third == 1 count: first.as(usize) }
                 else  => return "Unknown recording action"!
             }
             loaded.append(command, 0, 0)
@@ -444,6 +452,8 @@ test "recording codec round trips every supported command and byte filenames" {
         Command.Tab,
         Command.Delete,
         Command.DeleteLines(3),
+        Command.MoveSelection { backwards : yes count : 3 },
+        Command.MoveSelection { backwards : no  count : 1 },
         Command.Escape,
         Command.Duplicate,
         Command.SelectWord(4),

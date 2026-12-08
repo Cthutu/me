@@ -12,16 +12,15 @@ Track the count manually here when completing work. A combined implementation
 round counts once, regardless of how many related tasks it closes. After a full
 validation round, reset the count and record its results.
 
-- Completed rounds since the latest broad Linux validation: **6**
-  (pulled viewport controls, LSP assistance, T49–T52 on Windows).
+- Completed rounds since the latest broad Linux validation: **7**
+  (pulled viewport controls, LSP assistance, T49–T53 on Windows).
 - Latest full native run: 2026-12-02 T48, **261 tests passed**.
 - Latest full Linux terminal coverage: 2026-12-02 T48, **92 scenarios passed**
   across the initial two passed scenarios and all 90 resumed scenarios after the
   legacy Output Ctrl+G fix. See the T48 entry below.
-- Latest Windows full native run: 2026-12-08 T51, **268 tests passed**, followed
-  by one new focused selection-lifecycle regression passing. Windows cadence
-  has one completed round since that gate (T52); Linux coverage remains separate.
-- Latest Windows terminal run: 2026-12-08 T51, ConPTY passed Unicode/CRLF saves,
+- Latest Windows full native run: 2026-12-08 T53, **272 tests passed**. Windows
+  cadence resets to zero; Linux coverage remains separate.
+- Latest Windows terminal run: 2026-12-08 T53, ConPTY passed Unicode/CRLF saves,
   continuation, discovery, formatting, real LSP/F12 navigation and the LSP panel.
   The panel scenario verifies file integrity after process exit.
   Wheel, selection-unit/migration/macro and real LSP assistance checks also pass.
@@ -423,3 +422,30 @@ not repeated; Windows cadence round one. Linux PTY execution remains unverified.
 
 Fix db22b5c is pushed to origin/main. `just install` completed on Windows and
 installed/release ME SHA-256 hashes match.
+
+## T53 — Staged Home and moving line selections — 8 December 2026
+
+Normal 0 and Home share first-non-whitespace, column-one and file-start stages.
+Changed Home destinations enter cursor history with Alt+Left/H and Alt+Right/L;
+unnamed buffers use stable runtime identities. Complete line selections move
+with Alt+Up/Down, counts, retained direction/unit, one edit, unchanged clipboard
+and persistent macro playback. Partial ranges are rejected explicitly.
+
+Full native suite: 272 passed, including Home stages, mixed key input, counts,
+Insert literals, Shift extension, unnamed jump-back/forward, line selection
+retention, release-event suppression, undo/redo and recording codec round trips.
+Focused view checks additionally cover Unicode/BOM, mixed CRLF/LF, reversed
+selections, missing/final newlines and edge no-ops. Reviewed Nerd formatting,
+type checking, release build and Python syntax checks pass. No compiler bug or
+workaround; the daily full Nerd gate was not repeated.
+
+Real ConPTY scenarios verify each 0/Home stage by saved bytes, mixed 0/Home,
+Alt+arrow and Alt+H/L history, 10j, line up/down/counts, CRLF and final-newline
+fidelity, undo/redo, selected-block replacement and macro playback after restart.
+Linux shares these scenarios, but its PTY runner was not executed on Windows.
+Evidence: `_tmp/home-lines-*.log`.
+
+The broader Windows terminal runner also passes existing open/save, continuation,
+discovery, formatter, LSP/F12, issues-panel, wheel and selection suites. A further
+focused history regression confirms closed unnamed targets cannot alias another
+buffer after document indices shift. It passes without repeating the full gate.

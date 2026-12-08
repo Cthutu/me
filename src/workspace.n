@@ -39,19 +39,20 @@ pub SaveTarget :: plex {
 }
 
 pub DocumentEntry :: plex {
-    text              Document
-    path              [..]u8
-    disk              [..]u8
-    disk_exists       bool
-    missing           bool
-    conflict          bool
-    stamp             ?Stat
-    candidate         ?Stat
-    syntax            ?MarkdownSyntax
-    c_syntax          ?CSyntax
-    nerd_syntax       ?NerdSyntax
-    python_syntax     ?PythonSyntax
-    language_identity u64  -- Runtime-only provider identity; never persisted.
+    navigation_identity u64  -- Runtime-only identity for unnamed jump targets.
+    text                Document
+    path                [..]u8
+    disk                [..]u8
+    disk_exists         bool
+    missing             bool
+    conflict            bool
+    stamp               ?Stat
+    candidate           ?Stat
+    syntax              ?MarkdownSyntax
+    c_syntax            ?CSyntax
+    nerd_syntax         ?NerdSyntax
+    python_syntax       ?PythonSyntax
+    language_identity   u64  -- Runtime-only provider identity; never persisted.
 }
 
 impl DocumentEntry {

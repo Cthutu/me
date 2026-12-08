@@ -13,6 +13,15 @@ tasks; optional ideas and open interaction choices remain labelled as such.
   build pass. Commit 1417f70 is pushed to origin/main and installed on Windows;
   installed/release hashes match. Daily Nerd gate evidence is in testing.md.
 
+## T53 — Staged Home and moving line selections — validating
+
+- Add Normal 0 as Home, preserving embedded count zero and Insert literals.
+- Share Home's three stages and record changed destinations in jump history;
+  Alt+Left/H back, Alt+Right/L forwards, including unnamed buffers.
+- Move complete line selections with Alt+Up/Down, retaining selection and normal
+  undo/redo, counts, line-ending fidelity and macro persistence.
+- Paragraph/function selection units remain future work.
+
 ## T52 — Restore repeated selection starters — done
 
 - Repeated w/W selects successive words; repeated q selects successive lines.

@@ -125,6 +125,7 @@ pub Editor :: plex {
     renaming                  RenameSession
     find                      LabelledFind
     jumps                     JumpHistory
+    jump_identities           u64
     definition_origin         JumpLocation
     definition_pending        bool
     definition_view           usize
@@ -279,6 +280,11 @@ impl Editor {
     current_location :: fn (self: ^Self) -> JumpLocation {
         location : JumpLocation
         entry := self.workspace.active_document()
+        on entry.navigation_identity == 0 => {
+            self.jump_identities += 1
+            entry.navigation_identity = self.jump_identities
+        }
+        location.buffer_identity = entry.navigation_identity
         own(^location.path, bytes_text(entry.path))
         (line, character) := cursor_coordinates(^entry.text, self.workspace.active_view().interaction.selection.active)
         location.line = line
@@ -647,6 +653,21 @@ impl Editor {
     -- Preflight against unsaved open text, or a temporary document, before
     -- mounting anything. Invalid/missing targets leave the current pane alone.
     visit_location :: fn (self: ^Self, scratch: ^arena, location: ^JumpLocation, strict: bool) -> void\string {
+        on location.buffer_identity != 0 => {
+            for id, entry in self.workspace.documents {
+                on entry.navigation_identity != location.buffer_identity => again
+                position := cursor_position(^entry.text, location.line, location.character, strict = strict)?
+                on !self.workspace.focus_document(id) => return "Navigation "
+                    +"buffer has no view"!
+                view := ^self.workspace.active_view().interaction
+                view.state = Interaction.Normal
+                view.place(^self.workspace.active_document().text, position, no)
+                self.changed()
+                return
+            }
+        }
+        on location.path.count == 0 => return "Navigation buffer has been "
+            +"closed"!
         path := bytes_text(location.path)
         info := metadata(scratch, path)
         found := no
@@ -735,10 +756,10 @@ impl Editor {
         defer origin.release()
         self.visit_location(scratch, ^self.jumps.entries[destination], strict = no)?
         -- Forward returns to the position actually left, including local moves.
-        on origin.path.count > 0 => {
+        on origin.path.count > 0 || origin.buffer_identity != 0 => {
             self.jumps.entries[self.jumps.index].release()
             replacement := JumpLocation {
-                line: origin.line character: origin.character ...
+                buffer_identity: origin.buffer_identity line: origin.line character: origin.character ...
             }
             own(^replacement.path, bytes_text(origin.path))
             self.jumps.entries[self.jumps.index] = replacement
@@ -2348,6 +2369,14 @@ impl Editor {
         doc := ^entry.text
         -- These are state-changing command kinds, not a blanket Ctrl rule.
         on command {
+            Move {
+                direction: Direction.Home, count: _, extend: _
+            }
+            => {
+            }
+            else => view.home_stage = 0
+        }
+        on command {
             Save, Undo, Redo, Duplicate => view.state = Interaction.Normal else => {
             }
         }
@@ -2471,7 +2500,17 @@ impl Editor {
                 direction, count, extend
             }
             => {
-                view.move(doc, direction, count, extend)
+                on direction == Direction.Home {
+                    yes => {
+                        origin := self.current_location()
+                        defer origin.release()
+                        view.move(doc, direction, count, extend)
+                        target := self.current_location()
+                        defer target.release()
+                        on !origin.same(^target) => self.jumps.record(^origin, ^target)
+                    }
+                    else => view.move(doc, direction, count, extend)
+                }
                 self.highlights = no
                 self.active_match = nil
                 self.dirty = yes
@@ -2721,6 +2760,18 @@ impl Editor {
                     }
                     _error! => return "Cannot paste"!
                 }
+            }
+            MoveSelection {
+                backwards, count
+            }
+            => {
+                on view.selection.unit != SelectionUnit.Line || !view.linewise || view.selection.empty() => return "Select complete lines to move"!
+                on view.move_lines(doc, scratch, backwards, count) {
+                    _ok => {
+                    }
+                    _error! => return "Cannot move selected lines"!
+                }
+                self.dirty = yes
             }
             ChangeLine => self.change_line()?
             Change => {
@@ -3127,9 +3178,19 @@ impl Editor {
             return
         }
         on key.modifiers == TERM_MOD_ALT && self.prompt_kind == 0 && !self.picker.active && !self.confirmation.active && !self.leader => {
+            amount := on self.workspace.active_view().keyboard.count > 0 {
+                yes => self.workspace.active_view().keyboard.count
+                else => 1
+            }
             command : ?Command = on key.scan_code {
-                ArrowLeft => Command.JumpBack
-                ArrowRight => Command.JumpForward
+                ArrowLeft, H => Command.JumpBack
+                ArrowRight, L => Command.JumpForward
+                ArrowUp => Command.MoveSelection {
+                    backwards: yes count: amount
+                }
+                ArrowDown => Command.MoveSelection {
+                    backwards: no count: amount
+                }
                 else => nil
             }
             on command => [value] {
@@ -6172,6 +6233,113 @@ test {
         assert editor.workspace.active_view().interaction.selection.active == 1
     }
 
+}
+
+test {
+
+    exercise_home_line_commands :: fn () -> void\string {
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        editor.workspace.add_empty()
+        doc := ^editor.workspace.active_document().text
+        on doc.load("top\n  middle\nlast") {
+            _ok => {
+            }
+
+            _error! => return "Home fixture failed"!
+        }
+        view := ^editor.workspace.active_view().interaction
+        view.place(doc, 10, no)
+        repeat_keys(^editor, ^scratch, "0")
+        assert view.selection.active == 6
+        editor.key(^scratch, { scan_code: Home ... })
+        assert view.selection.active == 4
+        repeat_keys(^editor, ^scratch, "0")
+        assert view.selection.active == 0
+        editor.key(^scratch,
+                   { scan_code: ArrowLeft modifiers: TERM_MOD_ALT ... })
+        assert view.selection.active == 4
+        editor.key(^scratch, { scan_code: H modifiers: TERM_MOD_ALT ... })
+        assert view.selection.active == 6
+        editor.key(^scratch,
+                   { scan_code: ArrowLeft modifiers: TERM_MOD_ALT ... })
+        assert view.selection.active == 10
+        editor.key(^scratch,
+                   { scan_code: ArrowRight modifiers: TERM_MOD_ALT ... })
+        assert view.selection.active == 6
+        editor.key(^scratch, { scan_code: L modifiers: TERM_MOD_ALT ... })
+        assert view.selection.active == 4
+        assert doc.applied == 0
+        -- Non-Home navigation restarts the sequence, even when it lands at the
+        -- first non-whitespace column already.
+        repeat_keys(^editor, ^scratch, "ll0")
+        assert view.selection.active == 6 && view.home_stage == 1
+
+        on doc.load("head\none\ntwo\ntail") {
+            _ok => {
+            }
+
+            _error! => return "Line movement fixture failed"!
+        }
+        view.place(doc, 5, no)
+        repeat_keys(^editor, ^scratch, "qq")
+        own(^editor.clipboard.bytes, "keep")
+        editor.key(^scratch, { scan_code: ArrowUp modifiers: TERM_MOD_ALT ... })
+        assert doc.text() == "one\ntwo\nhead\ntail" && doc.applied == 1
+        assert view.selection.start() == 0 && view.selection.end() == 8 && view.linewise
+        editor.key(^scratch,
+                   { scan_code: ArrowDown modifiers: TERM_MOD_ALT action: Release ... })
+        assert doc.applied == 1
+        editor.key(^scratch,
+                   { scan_code: ArrowDown modifiers: TERM_MOD_ALT ... })
+        assert doc.text() == "head\none\ntwo\ntail" && doc.applied == 2
+        assert view.selection.start() == 5 && view.selection.end() == 13
+        assert bytes_text(editor.clipboard.bytes) == "keep"
+        editor.execute(^scratch, Command.Undo)?
+        assert doc.text() == "one\ntwo\nhead\ntail"
+        editor.execute(^scratch, Command.Redo)?
+        assert doc.text() == "head\none\ntwo\ntail"
+        view.place(doc, 5, no)
+        repeat_keys(^editor, ^scratch, "qH")
+        editor.key(^scratch, { scan_code: ArrowUp modifiers: TERM_MOD_ALT ... })
+        assert doc.applied == 2 && bytes_text(editor.message) == "Select "
+            +"complete lines to move"
+
+        origin := editor.current_location()
+        defer origin.release()
+        editor.workspace.add_empty()
+        replacement := editor.current_location()
+        defer replacement.release()
+        assert origin.buffer_identity != replacement.buffer_identity
+        editor.visit_location(^scratch, ^origin, strict = no)?
+        assert editor.workspace.active_view().document_id == 0
+        editor.workspace.kill_document(0, yes)?
+        on editor.visit_location(^scratch, ^origin, strict = no) {
+            _ok => {
+                assert no
+            }
+
+            error! => {
+                assert error == "Navigation buffer has been closed"
+            }
+        }
+        assert editor.workspace.active_document().navigation_identity == replacement.buffer_identity
+    }
+
+}
+
+test "Home jump history and Alt line movement integrate with unnamed buffers and undo" {
+    on exercise_home_line_commands() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
 }
 
 test "selection lifecycle preserves other views clipboard precision and empty-mode Escape replay" {
