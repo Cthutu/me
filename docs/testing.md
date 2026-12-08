@@ -1,5 +1,21 @@
 # Test cadence
 
+## T57 — Doctor report restrictions — 8 December 2026
+
+All 284 native tests and the full Windows terminal runner pass. Three focussed
+Doctor tests cover blocked editing commands, direct document mutation, plain and
+forced saves, selection/copy and closing without force. Real ConPTY checks prove
+the restrictions survive restart, rejected saves create no file, Ctrl+W removes
+the report immediately, and the original source remains unchanged. Shared legacy
+fixtures exercise migration from snapshot versions 1–5 to version 6, including
+retained word selection in v5. The new report flag is validated on decoding.
+
+Source formatting was reviewed; the debug build, Python syntax and diff checks
+pass. Broader checks were run because the snapshot format changed. Evidence:
+`_tmp/doctor-readonly-terminal.log`. Windows cadence resets to zero. Linux tests
+share the updated scenarios but were not executed here. Today's daily Nerd gate
+was reused; no compiler fix was needed.
+
 ## T55/T56 — Language tools and doctor — 8 December 2026
 
 The full Windows native suite passes 282 tests. Subsequent focused checks pass

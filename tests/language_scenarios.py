@@ -76,6 +76,10 @@ def run_semantics_and_doctor(binary, folder, Session):
         assert source.read_text(encoding='utf-8').count('Renamed') == 2, (source.read_text(encoding='utf-8'), bytes(session.output[-4000:]))
         session.command('q!')
     print('PASS real CSharp hover and rename', flush=True)
+    run_doctor(binary, folder, Session)
+
+
+def run_doctor(binary, folder, Session):
     working = folder / 'doctor'
     working.mkdir()
     source = working / 'keep.txt'
@@ -83,17 +87,30 @@ def run_semantics_and_doctor(binary, folder, Session):
     with Session(binary, working, str(source)) as session:
         session.command('doctor')
         await_text(session, b'ME tooling report', timeout=70)
+        session.send('i')
+        await_text(session, b'read-only')
         session.command('w report.txt')
-        report = working / 'report.txt'
-        deadline = time.monotonic() + 10
-        while not report.exists() and time.monotonic() < deadline:
-            session.drain(.1)
-        text = report.read_text(encoding='utf-8')
-        assert '[PASS] nerd doctor exited with code 0' in text, text
-        for tool in ('nerd', 'ruff', 'vscode-json-language-server', 'yaml-language-server', 'csharp-ls', 'prettier', 'csharpier'):
-            assert '[FOUND] ' + tool + ':' in text, text
+        await_text(session, b'cannot be saved')
+        assert not (working / 'report.txt').exists()
+        session.quit()
+    snapshot = next((working / 'home').rglob('snapshot'))
+    text = snapshot.read_bytes()
+    assert b'[PASS] nerd doctor exited with code 0' in text
+    for tool in ('nerd', 'ruff', 'vscode-json-language-server', 'yaml-language-server', 'csharp-ls', 'prettier', 'csharpier'):
+        assert ('[FOUND] ' + tool + ':').encode() in text
+    with Session(binary, working) as session:
+        await_text(session, b'ME tooling report')
+        session.send('i')
+        await_text(session, b'read-only')
+        session.command('w! forbidden.txt')
+        await_text(session, b'cannot be saved')
+        assert not (working / 'forbidden.txt').exists()
+        session.send(b'\x17')
+        session.command('buffers')
+        await_text(session, b'keep.txt')
         assert source.read_text(encoding='utf-8') == 'original content'
-        session.command('q!')
+        session.quit()
+    assert b'ME tooling report' not in snapshot.read_bytes()
     print('PASS real doctor report and original buffer preservation', flush=True)
 
     working = folder / 'doctor-missing'
@@ -103,15 +120,10 @@ def run_semantics_and_doctor(binary, folder, Session):
     with Session(binary, working, **options) as session:
         session.command('doctor')
         await_text(session, b'ME tooling report')
-        session.command('w report.txt')
-        report = working / 'report.txt'
-        deadline = time.monotonic() + 10
-        while not report.exists() and time.monotonic() < deadline:
-            session.drain(.1)
-        text = report.read_text(encoding='utf-8')
-        assert '[MISSING] nerd:' in text and '[FAIL] nerd doctor could not start:' in text, text
-        assert '[PASS]' not in text
-        session.command('q!')
+        session.quit()
+    text = next((working / 'home').rglob('snapshot')).read_bytes()
+    assert b'[MISSING] nerd:' in text and b'[FAIL] nerd doctor could not start:' in text
+    assert b'[PASS]' not in text
     print('PASS missing tools produce an actionable doctor failure report', flush=True)
 
 

@@ -1,12 +1,18 @@
 # ME design
 
+## Doctor report lifecycle — agreed 8 December 2026
+
+Doctor reports are read-only and non-savable. Ctrl+W closes them immediately.
+Selection, navigation, search and copy remain available. Save-all skips reports;
+recovered reports retain their presentation and restrictions.
+
 ## JSON, YAML, C# and doctor — agreed 8 December 2026
 
 Add JSON, YAML and C# support including language servers and formatting.
 Add `:doctor` to analyse language tooling and external dependencies on Windows
 and Linux, run `nerd doctor`, and generate a report buffer with coloured Doctor
 presentation. Provider choices, lexical highlighting, background execution,
-the 60-second probe limit and session-local report presentation are implementation
+and the 60-second probe limit are implementation
 choices described in [languages.md](languages.md), not additional requirements.
 
 This document records the initial design discussion. **Agreed** items reflect

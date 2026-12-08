@@ -274,6 +274,7 @@ impl Editor {
         self.workspace.add_empty()
         entry := self.workspace.active_document()
         entry.report_mode = yes
+        entry.text.read_only = yes
         on entry.text.load(bytes_text(self.doctor_job.report)) {
             _success => {
             }
@@ -1766,6 +1767,8 @@ impl Editor {
         on verb != "w" && verb != "ww" && verb != "w!" => return "Unknown "
             +"command"!
         id := self.workspace.active_view().document_id
+        on self.workspace.documents[id].report_mode => return "Doctor reports "
+            +"cannot be saved"!
         on filename.count == 0 && self.workspace.documents[id].path.count == 0 => {
             self.prompt_open(':'.as(u32), initial = "w ")
             self.save_all_pending = pending
@@ -2561,6 +2564,17 @@ impl Editor {
                 }
                 Save, Undo, Redo, Duplicate => self.prompt_cancel()
                 else => return
+            }
+        }
+        on entry.report_mode => {
+            on command {
+                EnterInsert(_), InsertText(_), Backspace, DeleteWordBack, Tab, Delete, DeleteLines(_), Undo, Redo, Duplicate, Cut, Paste, Change, ChangeLine, MoveSelection {
+                    backwards: _, count: _
+                }
+                => return "Doctor reports are read-only"!
+                Save => return "Doctor reports cannot be saved"!
+                else => {
+                }
             }
         }
         old_revision := doc.storage.revision()
@@ -6847,4 +6861,87 @@ test "empty formatter output never erases non-empty text" {
         }
     }
     assert editor.workspace.active_document().text.text() == "public class C {}"
+}
+
+test "doctor reports reject edits and saves and close without force" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    own(^editor.doctor_job.report, """
+        ME tooling report
+        [PASS] probe
+        """)
+    editor.show_doctor_report()
+    for command in [Command.EnterInsert('i'.as(u32)), Command.InsertText("x"), Command.Cut, Command.Paste, Command.Delete, Command.DeleteLines(1), Command.Change, Command.ChangeLine, Command.Duplicate, Command.Undo, Command.Redo, Command.Save, Command.MoveSelection { backwards: no count: 1 }] {
+        on editor.execute(^scratch, command^) {
+            _ok => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+        assert editor.workspace.active_document().text.text() == bytes_text(editor.doctor_job.report)
+        assert editor.workspace.active_view().interaction.state == Interaction.Normal
+    }
+    for text in ["w", "w! report.txt", "ww report.txt"] {
+        on editor.execute(^scratch, Command.CommandLine(text^)) {
+            _ok => {
+                assert no
+            }
+
+            error! => {
+                assert error == "Doctor reports cannot be saved"
+            }
+        }
+        assert editor.prompt_kind == 0
+    }
+    on editor.workspace.save_target(^scratch, 1, "report.txt") {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+    entry := editor.workspace.active_document()
+    on entry.text.edit({ start: 0 end: 0 }, "x") {
+        _ok => {
+            assert no
+        }
+
+        error! => {
+            assert error == EditError.ReadOnly
+        }
+    }
+    assert !entry.modified()
+    on editor.execute(^scratch, Command.SelectLine(1)) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on editor.execute(^scratch, Command.Copy) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert editor.clipboard.bytes.count > 0
+    on editor.execute(^scratch, Command.CloseBuffer) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert editor.workspace.documents.count == 1 && !editor.workspace.active_document().report_mode
 }

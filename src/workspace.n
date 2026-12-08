@@ -42,8 +42,7 @@ pub SaveTarget :: plex {
 
 pub DocumentEntry :: plex {
     navigation_identity u64   -- Runtime-only identity for unnamed jump targets.
-    report_mode         bool  -- Runtime-only generated doctor report
-                              --     presentation.
+    report_mode         bool  -- Persisted Doctor presentation and save policy.
     text                Document
     path                [..]u8
     disk                [..]u8
@@ -265,6 +264,7 @@ impl DocumentEntry {
     }
 
     pub modified :: fn (self: ^Self) -> bool {
+        on self.report_mode     => return no
         on self.path.count == 0 => return self.text.text().count > 0
         return !self.disk_exists || self.missing || self.text.text() != bytes_text(self.disk)
     }
@@ -652,7 +652,7 @@ impl Workspace {
         encoded : Encoder
         defer encoded.bytes.free()
         self.record_access()
-        encoded.text("ME/MS1/5")
+        encoded.text("ME/MS1/6")
         encoded.text(bytes_text(self.folder))
         encoded.number(self.documents.count.as(u64))
         for entry in self.documents {
@@ -663,6 +663,10 @@ impl Workspace {
                 else  => 0
             })
             encoded.number(on entry.missing {
+                yes   => 1
+                else  => 0
+            })
+            encoded.number(on entry.report_mode {
                 yes   => 1
                 else  => 0
             })
@@ -782,7 +786,7 @@ impl Workspace {
         version := reader.text()?
 
         on (version != "ME/MS1/1" && version != "ME/MS1/2" && version != "ME/MS"
-            +"1/3" && version != "ME/MS1/4" && version != "ME/MS1/5") ||
+            +"1/3" && version != "ME/MS1/4" && version != "ME/MS1/5" && version != "ME/MS1/6") ||
             reader.text()? != bytes_text(self.folder) => return "Continuation "
             +"version or folder mismatch"!
         documents := reader.number()?
@@ -796,7 +800,13 @@ impl Workspace {
             own(^entry.disk, reader.text()?)
             entry.disk_exists = reader.number()? != 0
             entry.missing = reader.number()? != 0
+            on version == "ME/MS1/6" => {
+                flag := reader.number()?
+                on flag > 1 => return "Invalid continuation report flag"!
+                entry.report_mode = flag == 1
+            }
             reader.document(^entry.text, legacy = version == "ME/MS1/1")?
+            entry.text.read_only = entry.report_mode
             -- Force content verification after restart: the disk may have
             -- changed while ME was not running.
             entry.stamp = nil
@@ -823,7 +833,7 @@ impl Workspace {
                 else  => Interaction.Normal
             }
             view.linewise = reader.number()? != 0
-            view.selection.unit = on version == "ME/MS1/5" {
+            view.selection.unit = on version == "ME/MS1/5" || version == "ME/MS1/6" {
                 yes => on reader.number()? {
                     0     => SelectionUnit.None
                     1     => SelectionUnit.Character
@@ -860,7 +870,7 @@ impl Workspace {
         on self.surface.view_id >= self.views.count => return "Invalid "
             +"continuation layout"!
         on version == "ME/MS1/3" || version == "ME/MS1/4" || version == "ME/MS1"
-    +"/5" {
+    +"/5" || version == "ME/MS1/6" {
             yes => {
                 count := reader.number()?.as(usize)
                 on count != self.documents.count => return "Invalid "
@@ -883,7 +893,8 @@ impl Workspace {
 
             else => self.record_access()
         }
-        on version == "ME/MS1/4" || version == "ME/MS1/5" {
+        on version == "ME/MS1/4" || version == "ME/MS1/5" || version == "ME/MS1"
+    +"/6" {
             yes => {
                 _ := self.decode_pane(^reader, 0, 0)?
                 on self.panes.nodes[self.panes.focused].split ||
@@ -902,6 +913,7 @@ impl Workspace {
                            document_id : usize,
                            filename    : string) -> SaveTarget\string {
         entry := ^self.documents[document_id]
+        on entry.report_mode => return "Doctor reports cannot be saved"!
         path := on filename.count > 0 {
             yes   => absolute_path(scratch, bytes_text(self.folder), expand_home_path(scratch, filename)?)
             else  => bytes_text(entry.path)

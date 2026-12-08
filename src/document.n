@@ -15,6 +15,7 @@ pub EditRecord :: plex {
 -- rebuilt on mutation, never on navigation or repaint. Incremental indexing is
 -- an optimisation still required before claiming large-file performance.
 pub Document :: plex {
+    read_only    bool
     storage      GapBuffer
     content      [..]u8
     lines        [..]usize
@@ -212,6 +213,7 @@ impl Document {
     pub extend_forward_edit :: fn (self  : ^Self,
                                    range : TextRange,
                                    text  : string) -> TextChange\EditError {
+        on self.read_only => return ReadOnly!
         on self.applied == 0 ||
             self.applied != self.history.count => return InvalidRange!
         record       := ^self.history[self.applied - 1]
@@ -254,6 +256,7 @@ impl DocumentEdits for Document {
     pub edit :: fn (self  : ^Self,
                     range : TextRange,
                     text  : string) -> TextChange\EditError {
+        on self.read_only => return ReadOnly!
         -- Capture payloads before mutation, including borrowed replacement text.
         record : EditRecord
         record.start = range.start
@@ -290,6 +293,7 @@ impl DocumentEdits for Document {
     }
 
     pub undo_edit :: fn (self: ^Self) -> ?TextChange {
+        on self.read_only    => return nil
         on self.applied == 0 => return nil
         record := ^self.history[self.applied - 1]
         return on self.storage.replace({
@@ -308,6 +312,7 @@ impl DocumentEdits for Document {
     }
 
     pub redo_edit :: fn (self: ^Self) -> ?TextChange {
+        on self.read_only                     => return nil
         on self.applied == self.history.count => return nil
         record := ^self.history[self.applied]
         return on self.storage.replace({

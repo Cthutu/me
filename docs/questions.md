@@ -13,6 +13,8 @@ new user agreements and remain open to hands-on feedback.
 
 ## Latest decisions
 
+- T57: Doctor reports are read-only and non-savable; Ctrl+W closes them immediately.
+
 - T55/T56: JSON, YAML and C# include language servers and formatting; `:doctor`
   analyses tooling on Windows/Linux, runs `nerd doctor` and opens a coloured report.
 

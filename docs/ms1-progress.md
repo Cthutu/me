@@ -1,5 +1,12 @@
 # MS1 progress
 
+## T57 — Doctor reports — 8 December 2026
+
+Doctor buffers are read-only and non-savable, do not count as modified work, and
+close immediately with Ctrl+W. Snapshot v6 retains their restrictions and mode;
+versions 1–5 remain readable. Native and Windows terminal validation passes;
+see testing.md for coverage and platform scope.
+
 ## T55/T56 — Language tools and doctor — 8 December 2026
 
 JSON, YAML and C# recognition, incremental highlighting, indentation, brace

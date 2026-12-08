@@ -34,11 +34,13 @@ def continuation_versions(binary, folder, session_type):
         offset += count
         return value
 
-    assert text() == b'ME/MS1/5'
+    assert text() == b'ME/MS1/6'
     text()  # startup folder
     assert number() == 1
     text(); text()  # path and saved baseline
     number(); number()  # file flags
+    report_flag = offset
+    assert number() == 0
     text()  # document
     assert number() == 0 and number() == 0  # no history/caret hints to migrate
     view_start = offset
@@ -53,9 +55,9 @@ def continuation_versions(binary, folder, session_type):
     for _ in range(count):
         number()
     pane_start = offset
-    for version in (1, 2, 3, 4):
+    for version in (1, 2, 3, 4, 5):
         header = struct.pack('<Q', 8) + f'ME/MS1/{version}'.encode()
-        payload = header + data[16:view_start] + legacy
+        payload = header + data[16:report_flag] + data[report_flag + 8:view_start] + (data[view_start:access_start] if version == 5 else legacy)
         if version >= 3:
             payload += data[access_start:pane_start]
         if version >= 4:
@@ -65,9 +67,9 @@ def continuation_versions(binary, folder, session_type):
         with session_type(binary, folder) as session:
             # Legacy ranges have no word unit; infer character selection.
             session.send('liX')
-            saved(session, path, b'Xtwo three')
+            saved(session, path, b'X three' if version == 5 else b'Xtwo three')
             session.quit()
-        assert snapshot.read_bytes()[8:16] == b'ME/MS1/5'
+        assert snapshot.read_bytes()[8:16] == b'ME/MS1/6'
 
     damaged = bytearray(data[:-8])
     struct.pack_into('<Q', damaged, unit_offset, 99)

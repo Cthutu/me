@@ -901,13 +901,16 @@ def undo_caret(binary, folder):
         return value
     def encoded(value):
         return struct.pack("<Q", len(value)) + value
-    assert text() == b"ME/MS1/5"
+    assert text() == b"ME/MS1/6"
     old = bytearray(encoded(b"ME/MS1/1") + encoded(text()))
     documents = number()
     old.extend(struct.pack("<Q", documents))
+    report_flags = []
     for _ in range(documents):
         old.extend(encoded(text()) + encoded(text()))
         old.extend(struct.pack("<QQ", number(), number()))
+        report_flags.append(offset)
+        assert number() == 0
         old.extend(encoded(text()))
         applied, count = number(), number()
         old.extend(struct.pack("<QQ", applied, count))
@@ -916,6 +919,12 @@ def undo_caret(binary, folder):
             number()
             number()
     view_start = offset
+    legacy_prefix = bytearray()
+    cursor = 16
+    for flag in report_flags:
+        legacy_prefix.extend(data[cursor:flag])
+        cursor = flag + 8
+    legacy_prefix.extend(data[cursor:view_start])
     views = number()
     legacy_views = bytearray(struct.pack("<Q", views))
     for _ in range(views):
@@ -934,9 +943,9 @@ def undo_caret(binary, folder):
         session.send(b"\x13")
         assert path.read_bytes() == b"abcdX", "legacy history failed to recover"
         session.quit()
-    assert snapshot.read_bytes()[8:16] == b"ME/MS1/5", "legacy continuation was not upgraded"
+    assert snapshot.read_bytes()[8:16] == b"ME/MS1/6", "legacy continuation was not upgraded"
     # V2 already has caret hints, but no access-order tail.
-    old2 = encoded(b"ME/MS1/2") + data[16:view_start] + legacy_views
+    old2 = encoded(b"ME/MS1/2") + legacy_prefix + legacy_views
     checksum = 14695981039346656037
     for byte in old2:
         checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
@@ -944,10 +953,10 @@ def undo_caret(binary, folder):
     with Session(binary, folder) as session:
         assert b"version or folder mismatch" not in session.output
         session.quit()
-    assert snapshot.read_bytes()[8:16] == b"ME/MS1/5", "v2 continuation was not upgraded"
+    assert snapshot.read_bytes()[8:16] == b"ME/MS1/6", "v2 continuation was not upgraded"
 
     # V3 contains MRU access order but no pane tree.
-    old3 = encoded(b"ME/MS1/3") + data[16:view_start] + legacy_views + data[access_start:-24]
+    old3 = encoded(b"ME/MS1/3") + legacy_prefix + legacy_views + data[access_start:-24]
     checksum = 14695981039346656037
     for byte in old3:
         checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
@@ -955,7 +964,7 @@ def undo_caret(binary, folder):
     with Session(binary, folder) as session:
         assert b"version or folder mismatch" not in session.output
         session.quit()
-    assert snapshot.read_bytes()[8:16] == b"ME/MS1/5", "v3 continuation was not upgraded"
+    assert snapshot.read_bytes()[8:16] == b"ME/MS1/6", "v3 continuation was not upgraded"
 
 
 def backspace_modes(binary, folder):
@@ -2140,7 +2149,7 @@ def pane_controls(binary, folder):
         assert b"D" in path.read_bytes()
         session.quit()
     snapshot = next((folder / "home/.config/me").glob("*/snapshot"))
-    assert snapshot.read_bytes()[8:16] == b"ME/MS1/5"
+    assert snapshot.read_bytes()[8:16] == b"ME/MS1/6"
     with Session(binary, folder) as session:
         shown = screen(session)
         assert shown.count(path.read_bytes().splitlines()[0]) >= 3, shown
@@ -3511,12 +3520,13 @@ def nerd_format_history(binary, folder):
             value = data[offset:offset + count]
             offset += count
             return value
-        assert text() == b"ME/MS1/5"
+        assert text() == b"ME/MS1/6"
         assert text() == os.fsencode(folder)
         assert number() == 1
         assert text() == os.fsencode(path)
         assert text() == states[3], "undo/redo changed the saved baseline"
         assert number() == 1 and number() == 0  # Existing, present backing file.
+        assert number() == 0  # Ordinary document, not a Doctor report.
         assert text() == states[applied], "formatting undo restored different bytes"
         assert number() == applied and number() == 4, "history was cleared or regrouped"
         assert path.read_bytes() == states[3], "undo/redo rewrote the backing file"
