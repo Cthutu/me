@@ -15,6 +15,8 @@ pass. Broader checks were run because the snapshot format changed. Evidence:
 `_tmp/doctor-readonly-terminal.log`. Windows cadence resets to zero. Linux tests
 share the updated scenarios but were not executed here. Today's daily Nerd gate
 was reused; no compiler fix was needed.
+Commit 7ead758 is pushed to origin/main. `just install` completed the release build
+and Windows installation; installed/release SHA-256 hashes match.
 
 ## T55/T56 — Language tools and doctor — 8 December 2026
 

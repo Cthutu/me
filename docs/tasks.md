@@ -3,12 +3,14 @@
 This list backs the single PanelCraft task panel. Only explicit agreements become
 tasks; optional ideas and open interaction choices remain labelled as such.
 
-## T57 — Read-only, non-savable Doctor reports — validated
+## T57 — Read-only, non-savable Doctor reports — done
 
 Make reports read-only, reject all file saves, and allow immediate Ctrl+W close
 without an unsaved-work prompt. Preserve these restrictions on session recovery.
 All 284 native tests and the full Windows terminal runner pass, including Doctor
 recovery/close and migration from snapshot versions 1–5. See testing.md.
+Commit 7ead758 is pushed to origin/main and installed on Windows; installed and
+release SHA-256 hashes match.
 
 ## T55 — JSON, YAML and C# language support — done
 
