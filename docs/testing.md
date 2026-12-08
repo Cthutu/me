@@ -401,3 +401,8 @@ from compile-progress at that same revision, as requested. The installed compile
 accepts the original reproducer. Compiler gate logs are retained at
 `_tmp/nerd-selection-fix-results`; the clean merged fix worktree and local/remote
 temporary branch were removed after retention and process checks.
+
+ME 9728299 is pushed to origin/main. `just install` completed using the installed
+merged Nerd compiler; installed/release ME SHA-256 hashes match. Installed Nerd
+and its source release executable also match. Both repositories are clean after
+the final evidence commit; Nerd remains on compile-progress as requested.

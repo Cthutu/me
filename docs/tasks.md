@@ -13,15 +13,18 @@ tasks; optional ideas and open interaction choices remain labelled as such.
   build pass. Commit 1417f70 is pushed to origin/main and installed on Windows;
   installed/release hashes match. Daily Nerd gate evidence is in testing.md.
 
-## T51 — Selection units — implementation and validation in progress
+## T51 — Selection units — done
 
 - Implement the agreed character/word/line model, lowercase w and Z hover.
 - Preserve the unit during Shift fine-tuning and the range when changing units.
 - Persist selection units, migrate older snapshots, retain macro/history support.
 - Fix Nerd compiler bugs before continuing ME; nested returning on branches
   required fix 77a8c2d4, validated and pushed on fix-nested-result-return.
-- Await the other Nerd task before shared-checkout integration and installation,
-  as explicitly requested. Validation details are in testing.md.
+- After coordination, Nerd main and compile-progress include the fix at 2902dd85;
+  both are pushed to hub and installed directly from ~/nerd. Temporary fix
+  worktree and branch removed. Validation details are in testing.md.
+- ME 9728299 is pushed to origin/main and installed on Windows; installed/release
+  hashes match. Native, terminal, migration, macro and real-LSP checks pass.
 - Structural selection such as sf remains a separate open design topic.
 
 ## T0 — Replace the ME panels — completed
