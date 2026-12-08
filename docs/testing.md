@@ -1,5 +1,40 @@
 # Test cadence
 
+## Linux repository update — 8 December 2026
+
+Updated ME main from fe7326f to ce8161f and Nerd main from e74c0be4 to
+f254b7f4 before integration fixes. ME type checking, the debug build and all
+296 native tests pass on Linux. All 102 available terminal scenarios pass, with
+one external-tool scenario skipped. Successful scenarios were retained across
+resumed runs after test-harness corrections. Reviewed source formatting; excluded whitespace
+changes inside a Doctor multiline string and unrelated blank-line changes.
+
+The Linux terminal runner now reconstructs retained screen fragments for shared
+prompt assertions, expects the generic rename validation message, and cancels the
+new discard confirmation before continuing buffer-close and picker scenarios.
+It explicitly reports a skipped real-tool scenario when prerequisites are absent,
+rather than reporting a successful check. The JSON/YAML/C# scenario is skipped
+here because prettier, vscode-json-language-server, yaml-language-server,
+csharp-ls and csharpier are unavailable. These are test-harness corrections;
+production ME sources are unchanged. Windows checks were not rerun here.
+
+Nerd's new progress renderer initially failed strict C23 compilation on Linux
+because POSIX signal/clock declarations were hidden. Fix b40fde6d exposes the
+POSIX APIs before headers and adds a compile-only regression without _GNU_SOURCE.
+The full daily gate, retaining successful checks and resuming failed/blocked
+checks after the fix, totals 83 passed and 2 skipped. Evidence:
+`~/nerd/_test-results/20261208T174643Z-8ba6b1c5/summary.json` and
+`~/nerd/_test-results/20261208T174853Z-98971fef/summary.json`.
+Nerd main is pushed and installed directly from ~/nerd; installed compiler and
+modules match the checkout. The completed worktree and temporary branch were
+removed.
+
+ME evidence: `/tmp/me-update-20261208-{check,native,build,format}.log`,
+`/tmp/me-update-20261208-terminal-{retry,remaining,final,picker}.log`, and
+`/tmp/me-update-20261208-language-skip.log`. Logs are temporary local evidence.
+The retry log's language-tools PASS predates corrected skip accounting and must
+be excluded from the coverage count.
+
 ## T61 — Concise signature popup — 8 December 2026
 
 Show the signature alone in a popup sized to its content, with the current

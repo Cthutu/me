@@ -31,6 +31,9 @@ class Session:
         os.close(slave)
         self.drain(0.25)
 
+    def rendered_screen(self):
+        return screen(self)
+
     def drain(self, seconds=0.12):
         finish = time.monotonic() + seconds
         start = len(self.output)
@@ -314,6 +317,8 @@ def buffer_kill(binary, folder):
         session.quit()
     with Session(binary, folder) as session:
         session.command("kill")
+        await_screen(session, b"Discard unsaved changes")
+        session.send("n")
         assert session.process.poll() is None
         session.send(b"\x13")
         session.send("retained.txt\r")
@@ -1357,7 +1362,9 @@ def buffer_picker_close_selected(binary, folder):
         session.send("gamma")
         session.send(b"\x17")
         shown = screen(session)
-        assert b"unsaved" in shown and b"Buffers" in shown, "dirty refusal dismissed the picker"
+        assert b"Discard unsaved changes" in shown and b"Buffers" not in shown, shown
+        session.send("n")
+        session.send(",gamma")
         session.send(b"\x7f" * 5)
         session.send("no-match")
         session.send(b"\x17")
@@ -3968,7 +3975,7 @@ def rename_ux(binary, folder):
         session.send("\r")
         await_screen(session, b"Choose a different symbol name")
         session.send("bad-name\r")
-        await_screen(session, b"Enter a valid Nerd identifier")
+        await_screen(session, b"Enter a valid identifier")
         assert b"> bad-name" in screen(session)
         session.send(b"\x1b", 0.15)
         session.command("rename bad-name")
@@ -4055,6 +4062,15 @@ def rename_real(binary, folder):
 
 
 def language_tools_and_doctor(binary, folder):
+    import shutil
+    required = (
+        "nerd", "ruff", "prettier", "vscode-json-language-server",
+        "yaml-language-server", "csharp-ls", "csharpier",
+    )
+    missing = [tool for tool in required if not shutil.which(tool)]
+    if missing:
+        print("SKIP real JSON/YAML/C# tooling: missing " + ", ".join(missing), flush=True)
+        return False
     from language_scenarios import run
     run(binary, folder, Session)
 
@@ -4084,11 +4100,16 @@ def main():
     selected = [check for check in checks if args.filter in check.__name__]
     if not selected:
         parser.error(f"No PTY checks match {args.filter!r}")
+    passed = skipped = 0
     for check in selected:
         with tempfile.TemporaryDirectory(prefix=f"me-{check.__name__}-") as directory:
-            check(binary, Path(directory))
+            result = check(binary, Path(directory))
+        if result is False:
+            skipped += 1
+            continue
+        passed += 1
         print(f"PASS {check.__name__}", flush=True)
-    print("PTY integration checks passed", flush=True)
+    print(f"PTY integration checks passed: {passed} passed, {skipped} skipped", flush=True)
 
 
 if __name__ == "__main__":

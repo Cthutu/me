@@ -9,6 +9,10 @@ def await_text(session, value, timeout=40):
     while time.monotonic() < deadline:
         shown = re.sub(rb"\[(\d+)C", lambda match: b" " * int(match[1]), bytes(session.output))
         shown = re.sub(rb"\[[0-9;?]*[A-Za-z]", b"", shown)
+        # Linux retained rendering positions fragments separately; stripping
+        # cursor movements loses the spaces between words. Prefer its screen.
+        if hasattr(session, 'rendered_screen'):
+            shown = session.rendered_screen()
         if value.lower() in shown.lower():
             return
         session.drain(.1)
