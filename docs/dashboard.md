@@ -17,3 +17,16 @@ Status is hand-maintained, not an automatic local-file monitor. Record actual
 validation, commits, pushes and installation; do not equate a draft or a passing
 type check with a completed feature. Detailed design and implementation evidence
 remain in [design.md](design.md) and [ms1-progress.md](ms1-progress.md).
+
+## Linux PanelCraft server — 9 December 2026
+
+The Nerd space above is absent on this machine's connected server. Matt explicitly
+requested updating all panels, so refresh the existing agreed-task panel here:
+
+- Space: **ME — MS1**, `e2121672-6f18-4599-a95d-b9be2a1cbca6`
+- Panel: **ME · Agreed tasks**, `0f89156e-db4b-4010-87c2-ba0ebc3c765e`
+
+Use this server's current IDs and revision; retain the other server's mapping
+above for continuity. Do not recreate panels. The December 9 refresh reconciles
+T49–T61, viewport/LSP assistance, current branch/install state and Linux coverage.
+Earlier completed entries retain their historical evidence and relative order.

@@ -612,10 +612,11 @@ pending-command clarification; selected d remains immediate.
   type checking, Python compilation and diff checks. Required commit/push and
   release installation follow, with installed cancellation checked afterwards.
 
-### Agreed bug follow-ups — pending
+### Agreed bug follow-ups — delivered by T49
 
 - Persist completed macros across restarts and record `:` commands for playback;
   quitting must discard the draft and preserve the previous macro.
+- Delivered and installed by T49; this is no longer a pending task.
 
 ### T11 — Backspace retains Insert — done
 
@@ -1083,7 +1084,7 @@ installation follow; final revision and binary identity are recorded on the pane
 - PanelCraft returned Space not found; this document is the task record.
 
 
-### T41 — Rich diagnostics and inline summaries — done (installation pending)
+### T41 — Rich diagnostics and inline summaries — done
 
 - Preserve full multiline LSP messages and related notes/help in the scrolling
   issues panel; decode ANSI colours into display cells.
@@ -1102,7 +1103,7 @@ installation follow; final revision and binary identity are recorded on the pane
   checks during iteration, per Matt's instruction.
 
 
-### T42 — Compiler diagnostics and Alt-only right-aligned summaries — implemented
+### T42 — Compiler diagnostics and Alt-only right-aligned summaries — done
 
 - Right-align inline messages within each pane; show them only while Alt is held,
   preserving the gutter triangle. Unsupported key-release input keeps them hidden.
@@ -1263,5 +1264,23 @@ Ctrl+G, overwrite refusal and save failure stop later steps. Editing between
 commands remains grouped for undo; format retains its own step.
 
 Validation, commit/push and installation evidence are recorded in testing.md and
-ms1-progress.md. The configured PanelCraft space from docs/dashboard.md is absent
-on this machine's server; the legacy panel is deliberately left unchanged.
+ms1-progress.md. The original PanelCraft mapping is absent on this machine. Matt requested an
+all-panel refresh on 9 December; the existing local-server task panel is now
+updated using the alternate mapping in docs/dashboard.md.
+
+## Panel reconciliation — 9 December 2026
+
+The existing local-server panel is refreshed from this task record and verified
+results. T9 remains partial for customisation/configuration; T16's initial Nerd
+services, later completion/signature/hover and formatting/navigation deliveries
+are installed, while provider/recognition configuration remains open. T49 clears
+the old macro follow-up. T41's historical install block and T42's compiler-main
+integration wait are resolved: their work is retained in current main and the
+current editor/compiler are installed.
+
+ME main/origin/main is fad5035 and Nerd main/agent/main is b40fde6d. No outstanding
+branch commits or stashes remain. December 8 Linux coverage: 296 native tests,
+102 terminal scenarios passed, one external JSON/YAML/C# group skipped for absent
+tools. December 9 debug/release builds with 16 workers and CLI help pass; installed
+release matches. These Linux results do not replace recorded Windows evidence.
+Personal hello.n and test.txt stay local by Matt's explicit instruction.
