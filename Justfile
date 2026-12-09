@@ -18,14 +18,14 @@ default:
 
 build:
     mkdir -p _bin
-    {{nerd}} build main.n -o _bin/me{{exe}}
+    {{nerd}} build main.n -o _bin/me{{exe}} -j 16
 
 run *args: build
     _bin/me{{exe}} "$@"
 
 release:
     mkdir -p _bin
-    {{nerd}} build --release main.n -o _bin/me-release{{exe}}
+    {{nerd}} build --release main.n -o _bin/me-release{{exe}} -j 16
 
 install: release
     python3 build/install.py _bin/me-release{{exe}}

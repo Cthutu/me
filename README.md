@@ -51,6 +51,7 @@ The 1,093 generated Unicode conformance vectors occupy a marked test section in
 code or tests. The separate `tests/terminal.py` runner exercises real processes
 and terminal input on debug/release executables.
 
+Debug and release builds request 16 compiler workers (`-j 16`).
 Builds use the installed `nerd` and its matching installed modules. Generated
 outputs live in `_bin`, `_obj` and `_tmp`; `just clean` removes those outputs.
 See [toolchain status](docs/ms1-progress.md) for compiler fixes and validation.
