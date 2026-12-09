@@ -12,8 +12,10 @@ ME is a modal Linux and Windows terminal editor written in **Nerd**, using `std.
 MS1 is implemented and debug/release regression-tested, providing precise,
 Notepad-level text editing with persistent continuation,
 shared buffer history, and independent view state. MS2 adds split panes and a
-file picker with cancellable discovery under the startup folder. Facets and
-language services remain future work.
+file picker with cancellable discovery under the startup folder. Nerd, JSON,
+YAML and C# have language-server diagnostics, definitions, completion, hover
+and signatures, with rename and formatting where their tools support them;
+C, Python and Markdown have highlighting modes. Facets remain future work.
 
 ## Build and run
 
@@ -694,9 +696,9 @@ wrap/grow to half the terminal; Alt+Page Up/Down scroll overflow. Escape dismiss
 messages without changing caret/selection. `!C` marks checkpoint failure, `~` a
 non-persisting session, `!conflict` and `?missing` backing-file conditions.
 
-MS1 originally omitted the file picker and pane controls delivered above. Mouse
-support, desktop clipboard integration and general configuration remain
-unimplemented; language services beyond the initial Nerd diagnostics are future work.
+MS1 originally omitted the file picker, pane controls and language services
+delivered above. Mouse input beyond wheel scrolling, Linux desktop clipboard
+integration and general configuration remain unimplemented.
 Enter Insert before pasting from a terminal/desktop: Nerd does not yet expose
 bracketed-paste boundaries, so terminal newlines also trigger intelligent
 indentation. Internal clipboard paste retains its literal bytes. In legacy keyboard mode, the current Linux `std.term`
