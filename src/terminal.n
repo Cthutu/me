@@ -820,9 +820,10 @@ impl Terminal {
         }
         on signature => return
         title := on ui.kind {
-            'c'.as(u32)  => "Completion - arrows select, Tab/Enter accept, Esc "
+            'c'.as(u32) => "Completion - arrows select, Tab/Enter accept, Esc "
                 +"close"
-            else         => "Hover - PgUp/PgDn scroll, Esc close"
+
+            else => "Hover - PgUp/PgDn scroll, Esc close"
         }
         self.text(left + 1, top, title, MENU_KEY, MENU_CAP, inner)
     }

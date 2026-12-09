@@ -34,7 +34,7 @@ def continuation_versions(binary, folder, session_type):
         offset += count
         return value
 
-    assert text() == b'ME/MS1/6'
+    assert text() == b'ME/MS1/7'
     text()  # startup folder
     assert number() == 1
     text(); text()  # path and saved baseline
@@ -69,7 +69,7 @@ def continuation_versions(binary, folder, session_type):
             session.send('liX')
             saved(session, path, b'X three' if version == 5 else b'Xtwo three')
             session.quit()
-        assert snapshot.read_bytes()[8:16] == b'ME/MS1/6'
+        assert snapshot.read_bytes()[8:16] == b'ME/MS1/7'
 
     damaged = bytearray(data[:-8])
     struct.pack_into('<Q', damaged, unit_offset, 99)

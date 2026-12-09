@@ -2226,8 +2226,10 @@ test "JSON asynchronous diagnostics accept current versions and reject stale pub
     assert client.groups.count == 1 && client.groups[0].items.count == 1
     assert client.report(^scratch, ^workspace, path = "/unchanged.json") == "No"
         +" diagnostics"
+
     assert client.report(^scratch, ^workspace, path = "/config.json") != "No "
         +"diagnostics"
+
     retained : DiagnosticGroup
     own(^retained.path, "/unchanged.json")
     client.groups.push(retained)

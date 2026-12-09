@@ -1,5 +1,36 @@
 # ME design
 
+## Explicit buffer modes — agreed 9 December 2026
+
+`:m <mode>` switches the active buffer's file-type mode. Only text buffers with
+language-based modes may change; special modes such as `*doctor*` refuse.
+Provisional implementation choices (not yet agreed): `:m` alone reports the
+current mode and its source; `:m auto` restores filename recognition; names are
+case-insensitive with short aliases; the selection persists in continuation
+(snapshot `ME/MS1/7`) and survives save-as; format-on-save follows it.
+
+## Terminal panes — agreed 9 December 2026
+
+The backtick key opens a bash terminal mode in a new split, using the same
+placement logic as Space w s. Windows uses Git Bash; Linux uses bash. Shell
+configuration is deferred.
+
+Agreed 9 December 2026 in follow-up answers:
+
+- Shell-first emulation: bash/readline prompt editing, colours, cursor movement,
+  clearing, resize and scrollback. Full-screen programs may render poorly until
+  a later round.
+- Treat the terminal like a text buffer. Normal mode navigates, searches,
+  selects and copies its transcript; Insert mode sends input to bash, and
+  entering Insert moves the caret back to bash's live prompt/cursor.
+- Normal backtick focuses an existing terminal pane, otherwise opens one.
+- When bash exits its pane and buffer close. Terminals are not saved in
+  continuation, so a restart opens none.
+
+Provisional (not yet agreed): Escape in a terminal's Insert mode returns to
+Normal, as in other buffers, so it is not sent to bash; Alt-modified keys still
+reach bash. Terminal buffers are special and refuse `:m`.
+
 ## Signature popup — agreed 8 December 2026
 
 Show only the function signature, without a title, argument index or help text.

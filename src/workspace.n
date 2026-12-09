@@ -43,6 +43,8 @@ pub SaveTarget :: plex {
 pub DocumentEntry :: plex {
     navigation_identity u64   -- Runtime-only identity for unnamed jump targets.
     report_mode         bool  -- Persisted Doctor presentation and save policy.
+    -- Persisted :m choice; nil follows the filename.
+    mode_override       ?FileMode
     text                Document
     path                [..]u8
     disk                [..]u8
@@ -57,7 +59,7 @@ pub DocumentEntry :: plex {
     language_syntax     ?LanguageSyntax
     python_syntax       ?PythonSyntax
     language_identity   u64   -- Runtime-only provider identity; never
-                              --     persisted.
+    --     persisted.
 }
 
 impl DocumentEntry {
@@ -260,6 +262,7 @@ impl DocumentEntry {
 
     pub file_mode :: fn (self: ^Self) -> FileMode {
         on self.report_mode => return FileMode.Doctor
+        on self.mode_override => [mode] return mode
         return recognise_mode(bytes_text(self.path))
     }
 
@@ -660,7 +663,7 @@ impl Workspace {
         encoded : Encoder
         defer encoded.bytes.free()
         self.record_access()
-        encoded.text("ME/MS1/6")
+        encoded.text("ME/MS1/7")
         encoded.text(bytes_text(self.folder))
         encoded.number(self.documents.count.as(u64))
         for entry in self.documents {
@@ -678,6 +681,7 @@ impl Workspace {
                 yes   => 1
                 else  => 0
             })
+            encoded.number(mode_code(entry.mode_override))
             encoded.document(^entry.text)
         }
         encoded.number(self.views.count.as(u64))
@@ -794,7 +798,7 @@ impl Workspace {
         version := reader.text()?
 
         on (version != "ME/MS1/1" && version != "ME/MS1/2" && version != "ME/MS"
-            +"1/3" && version != "ME/MS1/4" && version != "ME/MS1/5" && version != "ME/MS1/6") ||
+            +"1/3" && version != "ME/MS1/4" && version != "ME/MS1/5" && version != "ME/MS1/6" && version != "ME/MS1/7") ||
             reader.text()? != bytes_text(self.folder) => return "Continuation "
             +"version or folder mismatch"!
         documents := reader.number()?
@@ -808,10 +812,17 @@ impl Workspace {
             own(^entry.disk, reader.text()?)
             entry.disk_exists = reader.number()? != 0
             entry.missing = reader.number()? != 0
-            on version == "ME/MS1/6" => {
+            on version == "ME/MS1/6" ||
+                version == "ME/MS1/7" => {
                 flag := reader.number()?
                 on flag > 1 => return "Invalid continuation report flag"!
                 entry.report_mode = flag == 1
+            }
+            on version == "ME/MS1/7" => {
+                entry.mode_override = mode_from_code(reader.number()?)?
+                on entry.report_mode &&
+                    entry.mode_override != nil => return "Invalid continuation "
+                    +"mode for a report"!
             }
             reader.document(^entry.text, legacy = version == "ME/MS1/1")?
             entry.text.read_only = entry.report_mode
@@ -841,7 +852,7 @@ impl Workspace {
                 else  => Interaction.Normal
             }
             view.linewise = reader.number()? != 0
-            view.selection.unit = on version == "ME/MS1/5" || version == "ME/MS1/6" {
+            view.selection.unit = on version == "ME/MS1/5" || version == "ME/MS1/6" || version == "ME/MS1/7" {
                 yes => on reader.number()? {
                     0     => SelectionUnit.None
                     1     => SelectionUnit.Character
@@ -878,7 +889,7 @@ impl Workspace {
         on self.surface.view_id >= self.views.count => return "Invalid "
             +"continuation layout"!
         on version == "ME/MS1/3" || version == "ME/MS1/4" || version == "ME/MS1"
-    +"/5" || version == "ME/MS1/6" {
+    +"/5" || version == "ME/MS1/6" || version == "ME/MS1/7" {
             yes => {
                 count := reader.number()?.as(usize)
                 on count != self.documents.count => return "Invalid "
@@ -902,7 +913,7 @@ impl Workspace {
             else => self.record_access()
         }
         on version == "ME/MS1/4" || version == "ME/MS1/5" || version == "ME/MS1"
-    +"/6" {
+    +"/6" || version == "ME/MS1/7" {
             yes => {
                 _ := self.decode_pane(^reader, 0, 0)?
                 on self.panes.nodes[self.panes.focused].split ||

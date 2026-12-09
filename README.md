@@ -552,6 +552,14 @@ capability reporting, not detection of every terminal-specific protocol.
 | `:buffer N` | Focus a retained document's view in the single pane |
 | `:kill` | Kill active buffer and all its views; refuse unsaved work |
 | `:kill!` | Kill active buffer and all its views, discarding unsaved work |
+| `:m [mode]` | Show the active buffer's mode, or select `text`, `markdown`, `nerd`, `c`, `python`, `json`, `yaml` or `csharp`; `auto` follows the filename again |
+
+`:m` names are case-insensitive, with short forms `md`, `py`, `yml`, `cs` and
+`c#`. The selection replaces filename recognition for highlighting, indentation,
+F5/F7 hooks, language servers and format-on-save, persists in continuation and
+survives saving under another name. Special buffers such as `*doctor*` refuse
+mode changes. A language server may still treat a file by its extension; prettier
+receives an explicit parser.
 
 ### Command and filename completion
 

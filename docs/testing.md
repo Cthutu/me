@@ -1,5 +1,27 @@
 # Test cadence
 
+## T62 — `:m` buffer mode selection — 9 December 2026
+
+`:m <mode>` selects a text-buffer mode case-insensitively (with aliases), `:m`
+reports the mode and its source, and `:m auto` returns to filename detection.
+Doctor reports refuse. Selections persist in continuation snapshot ME/MS1/7;
+v6 snapshots still load. Prettier receives an explicit `--parser` so selected
+JSON/YAML modes format any filename.
+
+All 292 native tests pass (`just test`, _tmp/native-test.log) after reformatting.
+The Windows ConPTY scenario tests/windows_modes.py passes
+(_tmp/modes-terminal.log); the shared Linux scenario `explicit_mode_selection`
+in tests/terminal.py is unverified here. Cadence round two since T58–T60's full
+gate; the full Windows terminal suite was not repeated.
+
+Three Nerd compiler fixes preceded this: dynamic-array `append` sources in both
+backends, comments in `on` arms keeping the structured layout, and idempotent
+alignment of wrapped `on` arms. They are merged to Nerd main b28fe8e5, pushed
+and installed from ~/nerd with focussed fixture checks. Nerd's 9 December
+daily gate passed on b40fde6d (75 passed, 8 skipped). From 9 December, Nerd's
+full suite runs on Matt's home PC, not this Windows machine. The fixed formatter
+relaid src/editor.n, which the earlier fallback had flattened.
+
 ## Linux repository update — 8 December 2026
 
 Updated ME main from fe7326f to ce8161f and Nerd main from e74c0be4 to

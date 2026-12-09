@@ -35,10 +35,11 @@ npm_package :: fn (tool: string) -> string {
         "vscode-json-language-server" => "vscode-langservers-extracted/bin/vsc"
             +"ode-json-language-server"
 
-        "yaml-language-server"  => "yaml-language-server/bin/yaml-langua"
+        "yaml-language-server" => "yaml-language-server/bin/yaml-langua"
             +"ge-server"
-        "prettier"              => "prettier/bin/prettier.cjs"
-        else                    => ""
+
+        "prettier"  => "prettier/bin/prettier.cjs"
+        else        => ""
     }
 }
 
@@ -119,10 +120,17 @@ pub formatter_arguments :: fn (scratch   : ^arena,
             return args
         }
 
+        -- An explicit parser lets a :m selection format files whose
+        -- extension prettier would otherwise infer differently.
         Json, Yaml => {
-            args[0] = "--stdin-filepath"
-            args[1] = filename
-            return args[..2]
+            args[0] = "--parser"
+            args[1] = on mode == FileMode.Json {
+                yes   => "json"
+                else  => "yaml"
+            }
+            args[2] = "--stdin-filepath"
+            args[3] = filename
+            return args
         }
 
         CSharp => {
@@ -138,4 +146,14 @@ pub formatter_arguments :: fn (scratch   : ^arena,
             return args[..2]
         }
     }
+}
+
+test "prettier receives an explicit parser so selected modes format any filename" {
+    scratch : arena
+    defer scratch.done()
+    json := formatter_arguments(^scratch, FileMode.Json, "notes.txt", "")
+    assert json.count == 4 && json[0] == "--parser" && json[1] == "json"
+    assert json[2] == "--stdin-filepath" && json[3] == "notes.txt"
+    yaml := formatter_arguments(^scratch, FileMode.Yaml, "config", "")
+    assert yaml[1] == "yaml" && yaml[3] == "config"
 }

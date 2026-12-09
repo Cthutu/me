@@ -21,4 +21,6 @@ if result == 0 and os.name == 'nt':
     result = subprocess.call([sys.executable, 'tests/windows_tool_paths.py', *sys.argv[1:]])
 if result == 0 and os.name == 'nt':
     result = subprocess.call([sys.executable, 'tests/windows_signature.py', *sys.argv[1:]])
+if result == 0 and os.name == 'nt':
+    result = subprocess.call([sys.executable, 'tests/windows_modes.py', *sys.argv[1:]])
 raise SystemExit(result)

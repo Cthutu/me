@@ -58,6 +58,124 @@ pub mode_label :: fn (mode: FileMode) -> string {
     }
 }
 
+-- Modes a text buffer may select explicitly with :m. Special presentation modes
+-- such as Doctor are excluded.
+pub selectable_mode_names :: fn () -> string {
+    return "text, markdown, nerd, c, python, json, yaml, csharp"
+}
+
+-- Parse a :m argument case-insensitively. Returns nil for unknown names and for
+-- special modes, which cannot be selected.
+pub parse_mode :: fn (name: string) -> ?FileMode {
+    lowered : [16]u8
+    on name.count == 0 || name.count > lowered.count => return nil
+    for index, byte in name {
+        lower := byte^
+        on lower >= 'A' && lower <= 'Z' => lower += 32
+        lowered[index] = lower
+    }
+    word := lowered[..name.count].as(string)
+    on word == "text" ||
+        word == "plain" ||
+        word == "plaintext" => return FileMode.PlainText
+    on word == "markdown" || word == "md" => return FileMode.Markdown
+    on word == "nerd" || word == "n" => return FileMode.Nerd
+    on word == "c" => return FileMode.C
+    on word == "python" || word == "py" => return FileMode.Python
+    on word == "json" => return FileMode.Json
+    on word == "yaml" || word == "yml" => return FileMode.Yaml
+    on word == "csharp" ||
+        word == "c#" ||
+        word == "cs" => return FileMode.CSharp
+    return nil
+}
+
+-- Stable continuation codes for explicit mode overrides; 0 means none.
+pub mode_code :: fn (mode: ?FileMode) -> u64 {
+    return on mode {
+        value => on value {
+            PlainText  => 1
+            Markdown   => 2
+            Nerd       => 3
+            C          => 4
+            Python     => 5
+            Json       => 6
+            Yaml       => 7
+            CSharp     => 8
+            Doctor     => 0
+        }
+
+        else => 0
+    }
+}
+
+pub mode_from_code :: fn (code: u64) -> ?FileMode\string {
+    return on code {
+        0     => nil
+        1     => FileMode.PlainText
+        2     => FileMode.Markdown
+        3     => FileMode.Nerd
+        4     => FileMode.C
+        5     => FileMode.Python
+        6     => FileMode.Json
+        7     => FileMode.Yaml
+        8     => FileMode.CSharp
+        else  => "Invalid continuation mode"!
+    }
+}
+
+test "explicit mode names parse case-insensitively and exclude special modes" {
+    assert parse_mode("Python") == FileMode.Python
+    assert parse_mode("PY") == FileMode.Python
+    assert parse_mode("text") == FileMode.PlainText
+    assert parse_mode("C#") == FileMode.CSharp
+    assert parse_mode("yml") == FileMode.Yaml
+    assert parse_mode("md") == FileMode.Markdown
+    assert parse_mode("doctor") == nil
+    assert parse_mode("") == nil
+    assert parse_mode("cobol") == nil
+    assert parse_mode("averyveryverylongmodename") == nil
+    for mode in [FileMode.PlainText, FileMode.Markdown, FileMode.Nerd, FileMode.C, FileMode.Python, FileMode.Json, FileMode.Yaml, FileMode.CSharp] {
+        assert mode_code(mode^) != 0
+        on mode_round_trips(mode^) {
+            same => {
+                assert same
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+    }
+    assert mode_code(nil) == 0 && mode_code(FileMode.Doctor) == 0
+    on mode_round_trips(FileMode.Doctor) {
+        same => {
+            assert !same
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on mode_from_code(9) {
+        _value => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
+}
+
+test {
+
+    mode_round_trips :: fn (mode: FileMode) -> bool\string {
+        decoded := mode_from_code(mode_code(mode))?
+        return decoded == mode
+    }
+
+}
+
 pub default_indent :: fn (mode: FileMode) -> usize {
     return on mode {
         Markdown    => 2

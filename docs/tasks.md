@@ -1,5 +1,21 @@
 # Agreed tasks
 
+## T63 — Backtick bash terminal pane — agreed
+
+Backtick opens a bash terminal mode in a new split using Space w s placement.
+Windows uses Git Bash and Linux uses bash. Shell configuration comes later.
+Shell-first emulation; Normal mode treats the transcript as a read-only text
+buffer (navigation, search, copy) and Insert sends input to bash with the caret at
+its live cursor. Backtick focuses an existing terminal pane, otherwise opens one.
+Exiting bash closes the pane; terminals are not restored by continuation.
+
+## T62 — `:m <mode>` buffer mode selection — done
+
+Switch the active buffer's mode. Allowed only for text, language-based modes;
+special modes such as `*doctor*` refuse. `:m` alone reports the mode and its
+source; `:m auto` returns to filename detection. Selections persist in the
+continuation (snapshot ME/MS1/7) and drive language services and formatting.
+
 ## T61 — Concise highlighted signature popup — done
 
 Remove the heading and argument-index line; highlight the active argument in a
