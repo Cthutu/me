@@ -96,7 +96,15 @@ before :: fn (left: string, right: string) -> bool {
     return left.count < right.count
 }
 
+-- What a completion list offers; selects its messages.
+pub CompletionSubject :: enum {
+    Commands
+    Files
+    Modes
+}
+
 pub PromptCompletion :: plex {
+    subject           CompletionSubject
     storage           arena
     items             [..]string
     all_files         [..]string
@@ -159,9 +167,33 @@ impl PromptCompletion {
     pub commands :: fn (self: ^Self, prefix: string) {
         self.reset()
         self.command_mode = yes
+        self.subject = CompletionSubject.Commands
         for name in COMMAND_NAMES {
             on name.count >= prefix.count &&
                 name^[..prefix.count] == prefix => self.items.push(name^)
+        }
+    }
+
+    -- Fixed words such as mode names, matched case-insensitively. Tab cycles
+    -- through them like command names.
+    pub words :: fn (self   : ^Self,
+                     names  : []string,
+                     prefix : string) {
+        self.reset()
+        self.command_mode = yes
+        self.subject = CompletionSubject.Modes
+        for name in names {
+            on name.count < prefix.count => again
+            matches := yes
+            for index, byte in prefix {
+                lower := byte^
+                on lower >= 'A' && lower <= 'Z' => lower += 32
+                on name^[index] != lower => {
+                    matches = no
+                    break
+                }
+            }
+            on matches => self.items.push(name^)
         }
     }
 
@@ -184,6 +216,7 @@ impl PromptCompletion {
         self.selected = 0
         self.items.clear()
         self.command_mode = no
+        self.subject = CompletionSubject.Files
         for item in self.all_files {
             name := item^[self.cached_prefix.count..]
             on self.cached_prefix.count == 0 &&
@@ -217,6 +250,7 @@ impl PromptCompletion {
     pub scan :: fn (self: ^Self, folder: string, path: string) -> void\string {
         self.reset()
         self.command_mode = no
+        self.subject = CompletionSubject.Files
         completed := no
         defer on !completed => self.reset()
         for byte in path {

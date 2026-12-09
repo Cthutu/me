@@ -60,6 +60,19 @@ pub mode_label :: fn (mode: FileMode) -> string {
 
 -- Modes a text buffer may select explicitly with :m. Special presentation modes
 -- such as Doctor are excluded.
+-- :m completion candidates, sorted; "auto" returns to filename detection.
+pub MODE_NAMES :: [
+    "auto",
+    "c",
+    "csharp",
+    "json",
+    "markdown",
+    "nerd",
+    "python",
+    "text",
+    "yaml",
+]
+
 pub selectable_mode_names :: fn () -> string {
     return "text, markdown, nerd, c, python, json, yaml, csharp"
 }

@@ -15,6 +15,7 @@ Switch the active buffer's mode. Allowed only for text, language-based modes;
 special modes such as `*doctor*` refuse. `:m` alone reports the mode and its
 source; `:m auto` returns to filename detection. Selections persist in the
 continuation (snapshot ME/MS1/7) and drive language services and formatting.
+Tab after `:m ` lists mode names (case-insensitive), cycling like commands.
 
 ## T61 — Concise highlighted signature popup — done
 

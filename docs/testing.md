@@ -2,6 +2,11 @@
 
 ## T62 — `:m` buffer mode selection — 9 December 2026
 
+Follow-up: Tab after `:m ` lists mode names case-insensitively and cycles them
+like command names; "No mode match" reports failures. Both `:m` tests and all 7
+completion tests pass (_tmp/mode-completion-tests.log,
+_tmp/completion-tests.log); type checking passes.
+
 `:m <mode>` selects a text-buffer mode case-insensitively (with aliases), `:m`
 reports the mode and its source, and `:m auto` returns to filename detection.
 Doctor reports refuse. Selections persist in continuation snapshot ME/MS1/7;

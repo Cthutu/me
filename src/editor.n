@@ -1066,6 +1066,18 @@ impl Editor {
             self.completion.replacement_start = start
             return yes
         }
+        on raw[start..end] == "m" => {
+            argument := end + 1
+            for byte in raw[argument..] {
+                on byte^ == ' ' => {
+                    self.completion.reset()
+                    return no
+                }
+            }
+            self.completion.words(MODE_NAMES[..], raw[argument..])
+            self.completion.replacement_start = argument
+            return yes
+        }
         parsed := on path_command(raw) {
             value => value
 
@@ -1113,11 +1125,12 @@ impl Editor {
             +"prompt before completing"!
         self.completion.reset()
         on !self.collect_completion()? => return "Completion supports command "
-            +"names and :e/:w/:w!/:ww paths"!
+            +"names, :e/:w/:w!/:ww paths and :m modes"!
         on self.completion.items.count == 0 => {
-            self.tell(on self.completion.command_mode {
-                yes   => "No command match"
-                else  => "No filename match"
+            self.tell(on self.completion.subject {
+                Commands  => "No command match"
+                Files     => "No filename match"
+                Modes     => "No mode match"
             })
             return
         }
@@ -8139,6 +8152,38 @@ test ":m selects text buffer modes, reports them, returns to auto and refuses Do
         +"cannot change mode"
 
     assert editor.workspace.active_document().file_mode() == FileMode.Doctor
+}
+
+test ":m completes mode names case-insensitively and cycles them with Tab" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    editor.prompt_open(':'.as(u32), initial = "m ")
+    _ := editor.complete_prompt(^scratch)
+    assert editor.completion.active && editor.completion.subject == CompletionSubject.Modes
+    assert editor.completion.items.count == MODE_NAMES.count && editor.completion.items[0] == "auto"
+    _ := editor.complete_prompt(^scratch)
+    assert editor.completion.selected == 1
+    editor.accept_completion(^scratch)
+    assert bytes_text(editor.prompt) == "m c" && !editor.completion.active
+    editor.prompt_open(':'.as(u32), initial = "m PY")
+    _ := editor.complete_prompt(^scratch)
+    assert bytes_text(editor.prompt) == "m python" && !editor.completion.active
+    editor.prompt_open(':'.as(u32), initial = "m cobol")
+    _ := editor.complete_prompt(^scratch)
+    assert bytes_text(editor.message) == "No mode match"
+    editor.prompt_open(':'.as(u32), initial = "m nerd extra")
+    on editor.complete_prompt(^scratch) {
+        _ok => {
+            assert no
+        }
+
+        _error! => {
+        }
+    }
 }
 
 test {

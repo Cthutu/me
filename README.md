@@ -566,6 +566,8 @@ receives an explicit parser.
 Before a command's separating space, **Tab** completes command names. `:bu`
 offers `buffer` / `buffers`; Tab at an empty `:`
 prompt lists all supported names. Acceptance never executes the command.
+After `:m `, **Tab** lists mode names (including `auto`), matched
+case-insensitively; Tab cycles through them and Enter accepts one.
 
 Saving as a different existing file asks `File <file> exists - save? (Y/N)`.
 Y saves and associates the buffer with that path; N or Escape cancels without

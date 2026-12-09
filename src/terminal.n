@@ -1663,8 +1663,11 @@ impl Terminal {
                                         }
                                     }
 
-                                    else => on available > 0 => self.text(0, bottom, on editor.completion.command_mode { yes => "No matching commands" else => "No "
-                                        +"matching files" }, MUTED, PAPER, width)
+                                    else => on available > 0 => self.text(0, bottom, on editor.completion.subject {
+                                        Commands  => "No matching commands"
+                                        Files     => "No matching files"
+                                        Modes     => "No matching modes"
+                                    }, MUTED, PAPER, width)
                                 }
                             }
                             first := on editor.completion.selected >= available {
