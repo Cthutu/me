@@ -1,5 +1,25 @@
 # Agreed tasks
 
+This list backs the single PanelCraft task panel. Only explicit agreements become
+tasks; optional ideas and open interaction choices remain labelled as such.
+Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
+their parent in letter order. Dated reconciliation notes are under Notes.
+
+## T64 — PanelCraft MCP access for Claude Code — done
+
+Matt asked on 13 December 2026 for the PanelCraft MCP server
+(`http://127.0.0.1:8765/mcp`) to be available when working on ME, so the agreed-task
+panel can be maintained from Claude Code as well as Codex.
+
+- Registered as `panelcraft` (HTTP transport) in the project-scoped `.mcp.json`,
+  matching the existing Codex entry in `~/.codex/config.toml`.
+- Verified on 13 December 2026: PanelCraft 0.3.0 answers over HTTP with tools
+  `list_spaces` and `panelcraft`. The ME · Agreed tasks panel was refreshed
+  through it, with completed entries reordered newest first to match this list.
+- Also tidied this list into newest-first order and corrected stale platform and
+  language-service statements in AGENTS.md and README.md.
+- Committed, pushed to origin/main and installed with `just install`.
+
 ## T63 — Backtick bash terminal pane — agreed
 
 Backtick opens a bash terminal mode in a new split using Space w s placement.
@@ -30,17 +50,6 @@ Nerd formatter blocker f254b7f4 is validated, pushed to main and installed from
 ~/nerd. It escapes literal braces in wrapped string continuations; the dedicated
 worktree and local branch are removed. Today's daily full gate was reused.
 
-## T58 — Buffer submenu — done
-
-Space bb picker, bk kill with Y/N discard confirmation, bi information, bd
-current-buffer diagnostics, bn new and bs save. Ctrl+W shares confirmation;
-Space dd shows diagnostics across language providers.
-
-## T59 — Named reusable special buffers — done
-
-Non-file mode buffers use `*<mode>*` names and are reused. Doctor is currently the
-only such buffer; repeated reports refresh `*doctor*` without adding buffers.
-
 ## T60 — PATH tool discovery — done
 
 Use inherited PATH in order, including native version-manager executable shims
@@ -50,8 +59,16 @@ T58–T60 are delivered in a8b6f0a, pushed to origin/main and installed on Windo
 All 287 native tests and Windows terminal suites pass; installed/release hashes
 match. See testing.md for coverage and Linux validation limits.
 
-This list backs the single PanelCraft task panel. Only explicit agreements become
-tasks; optional ideas and open interaction choices remain labelled as such.
+## T59 — Named reusable special buffers — done
+
+Non-file mode buffers use `*<mode>*` names and are reused. Doctor is currently the
+only such buffer; repeated reports refresh `*doctor*` without adding buffers.
+
+## T58 — Buffer submenu — done
+
+Space bb picker, bk kill with Y/N discard confirmation, bi information, bd
+current-buffer diagnostics, bn new and bs save. Ctrl+W shares confirmation;
+Space dd shows diagnostics across language providers.
 
 ## T57 — Read-only, non-savable Doctor reports — done
 
@@ -62,15 +79,6 @@ recovery/close and migration from snapshot versions 1–5. See testing.md.
 Commit 7ead758 is pushed to origin/main and installed on Windows; installed and
 release SHA-256 hashes match.
 
-## T55 — JSON, YAML and C# language support — done
-
-Recognition, highlighting, indentation, brace matching, language-server features
-and formatting on save. Include cross-platform tooling and regression checks.
-Implemented and Windows-validated, including C# hover/rename and ignored-file
-formatting protection. Full native/terminal and focussed results are in testing.md.
-Commit 517dd0a is pushed to origin/main and installed on Windows; installed and
-release executable hashes match.
-
 ## T56 — Cross-platform :doctor — done
 
 Analyse language tools and external dependencies on Windows and Linux, run
@@ -79,15 +87,14 @@ Implemented and Windows-validated with real successful and missing-tool reports.
 Linux shares the implementation and test scenarios; execution remains unverified.
 Delivered in 517dd0a, pushed to origin/main and installed on Windows.
 
-## T50 — Absolute numbers during command entry — done
+## T55 — JSON, YAML and C# language support — done
 
-- Show absolute line numbers in every visible pane while the `:` prompt is open.
-- Restore usual numbering on closing the prompt; search prompts keep their usual
-  behaviour. Preserve current-line emphasis, gutter width and viewport state.
-- Add a focused rendering regression for scrolled split panes and prompt closure.
-- Windows rendering regression, type check, reviewed formatting and release
-  build pass. Commit 1417f70 is pushed to origin/main and installed on Windows;
-  installed/release hashes match. Daily Nerd gate evidence is in testing.md.
+Recognition, highlighting, indentation, brace matching, language-server features
+and formatting on save. Include cross-platform tooling and regression checks.
+Implemented and Windows-validated, including C# hover/rename and ignored-file
+formatting protection. Full native/terminal and focussed results are in testing.md.
+Commit 517dd0a is pushed to origin/main and installed on Windows; installed and
+release executable hashes match.
 
 ## T54 — Normal quit, line, clipboard and search bindings — done
 
@@ -132,23 +139,921 @@ Delivered in 517dd0a, pushed to origin/main and installed on Windows.
   hashes match. Native, terminal, migration, macro and real-LSP checks pass.
 - Structural selection such as sf remains a separate open design topic.
 
-## T0 — Replace the ME panels — completed
+## T50 — Absolute numbers during command entry — done
 
-Removed the previous progress, design and feature panels. Created one agreed-task
-tracker. Detailed design and verification evidence remain in repository documents.
+- Show absolute line numbers in every visible pane while the `:` prompt is open.
+- Restore usual numbering on closing the prompt; search prompts keep their usual
+  behaviour. Preserve current-line emphasis, gutter width and viewport state.
+- Add a focused rendering regression for scrolled split panes and prompt closure.
+- Windows rendering regression, type check, reviewed formatting and release
+  build pass. Commit 1417f70 is pushed to origin/main and installed on Windows;
+  installed/release hashes match. Daily Nerd gate evidence is in testing.md.
 
-## T1 — Improve mode and status readability — completed
+## T49 — Linux assistance validation, persistent macros and command playback — done
 
-- Normal state: green cursor and green status bar.
-- Insert state: red cursor and red status bar, signalling editing danger.
-- Use a clearer UTF-8 status presentation without requiring a special font.
-- Retain textual mode labels, file/modified/conflict/persistence information,
-  position and buffer identity. Keep narrow terminals and resizing safe.
-- Validated native cell contrast, mode colours, narrow warnings and layouts;
-  real PTY output includes both palettes, UTF-8 markers and complex-glyph RGB.
-- Full verification: 23 project native tests across 16 files and 16 PTY scenario
-  groups on both debug and release builds. Committed/pushed as `02b938d` and
-  installed; installed-binary presentation smoke passed.
+Validate the pulled LSP completion/signature/hover and viewport controls on
+Linux, then finish the agreed macro persistence and : command playback work.
+Completed recipes persist per startup folder with atomic/checksummed bounded
+storage. Empty recordings clear them across restart; cancelled drafts and quit
+preserve the previous recipe. Capture submitted command/filename arguments,
+including complete unnamed saves. Deliberate buffer changes establish separate
+correction scopes. Replay pauses for asynchronous saves and modal decisions;
+Ctrl+G, overwrite refusal and save failure stop later steps. Editing between
+commands remains grouped for undo; format retains its own step.
+
+Validation, commit/push and installation evidence are recorded in testing.md and
+ms1-progress.md. The original PanelCraft mapping is absent on this machine. Matt requested an
+all-panel refresh on 9 December; the existing local-server task panel is now
+updated using the alternate mapping in docs/dashboard.md.
+
+## T48 — Python mode and mode Run/Build hooks — done
+
+Add `.py`/`.pyi` recognition, optional incremental lexical highlighting,
+four-space fallback and colon-suite indentation. Ruff provides undoable
+asynchronous formatting on save, using the destination filename for project
+configuration, and live `ruff server` lint diagnostics with existing panels,
+gutters, counts and navigation. Python semantic navigation/rename is deferred;
+Ruff is a lint/format server and ty is not automatically enabled.
+
+F5/`:run` invokes `nerd run` or `uv run`; F7/`:build` invokes `nerd build` or
+`ruff check`. Mode hooks require a saved named buffer. An asynchronous Output
+panel captures both streams and exit status; Escape hides it, `:output` reopens
+it and Ctrl+G stops it. Literal arguments, inherited environment/working folder,
+EOF input, one running job and a 4 MiB capture limit are initial delivery choices.
+
+The full native suite passes 261 tests and all 92 Linux terminal scenarios pass.
+Type checking, release build, reviewed source formatting, Python syntax and diff
+checks pass. Windows execution was not repeated here. The new terminal scenarios exercise real Ruff configuration, linting,
+format undo, Python indentation, real Nerd/uv execution, filenames with spaces,
+dirty-file refusal, output hiding/reopening and cancellation. Full-suite findings
+corrected stale command-completion expectations and legacy Ctrl+G suppression.
+
+Nerd formatter regression `ee20010f` preserves quoted values in fallback
+interpolation expressions, including nested interpolations. Fixed in a dedicated
+worktree, backed up, merged/pushed to main and installed directly from ~/nerd.
+Existing Nexus formatting was separately validated and committed as `82f8fc8e`.
+Unused merged remote branches and the completed compiler worktree were removed;
+only main checkouts remain. Commit/push and installation evidence are recorded
+on the agreed panel.
+
+## T47 — Diagnostic navigation popup experiment — done
+
+F8 and Space d n/p display the selected full diagnostic beside the source line,
+below in the upper screen half and above in the lower half. Reuse panel
+formatting for colours, related notes, excerpts and local filenames. Any keypress
+dismisses and performs its normal action; releases/paired text preserve a newly
+opened popup. Keep pane geometry and source unchanged, hide stale details, wrap
+within the focused pane and show a full-panel hint when space is insufficient.
+
+Ten focused native diagnostic tests and two release Linux PTYs passed
+(diagnostic_navigation and lsp_issues). New coverage checks both placement
+directions, ANSI colours, composite-glyph masking, tiny terminals, input
+continuation, releases, paired text and stale dismissal. Extended navigation PTY
+checks full notes/help, F8/dn/dp cycling, movement dismissal and cursor history.
+Type check, reviewed formatting, Python syntax and diff checks passed. No full
+suite repeated; cadence round five. No Nerd changes. Commit/push and installation
+evidence are recorded on the agreed panel.
+
+## T46 — F8 aliases next diagnostic — done
+
+F8 invokes the same navigation as Space d n, including wrapping and cursor
+history. Extend existing function-key coverage for modifiers, releases and counts,
+and exercise F8 alongside dn/dp in the diagnostic-navigation terminal scenario.
+Focused native test and release Linux PTY passed; type checking, reviewed
+formatting, Python syntax and diff checks passed. No Nerd changes or full-suite
+repeat. Commit/push and installation evidence are recorded on the agreed panel.
+
+## T45 — Ctrl+W closes empty unnamed buffers — done
+
+Ctrl+W now removes the active buffer instead of closing its pane. Empty unnamed
+buffers close even when other buffers survive; only removing the final buffer
+creates a fresh unnamed buffer. Keep MRU fallback, unsaved-work refusal, Normal
+state and suppression of paired enhanced keyboard text. Space w c remains pane
+closing; picker Ctrl+W remains selected-buffer removal without dismissal.
+
+The updated release PTY regression fails against the previous installed editor
+at the first empty unnamed close. Four focused native Ctrl W tests and three
+release Linux PTYs passed: pane_ctrl_w, buffer_picker_close_selected and
+pane_controls. Coverage includes shared views, repeated final closes, empty
+survivors, enhanced press/release/text, dirty refusal, picker and pane behaviour.
+Type checking, reviewed formatting, Python syntax and diff checks passed. No
+full suite was repeated; cadence round three. No Nerd changes. Commit/push and
+installation evidence are recorded on the agreed panel.
+
+## T44 — Diagnostics title bar — done
+
+The sliding panel has a full-width, distinct-background Diagnostics title bar.
+The redundant Nerd diagnostics/UTF-16 report heading is removed. Existing native
+overlay coverage now checks title text, edge backgrounds and contrasting body;
+the focused test and release lsp_issues/nerd_diagnostics PTYs passed. Type check,
+reviewed formatting, Python syntax and diff checks passed. Windows expectations
+updated but not executed. Commit/push and installation recorded on the panel.
+
+## T43 — Local diagnostic filenames and navigation submenu — done
+
+- Decode file URI location labels for display, preserving stored rendering,
+  ANSI colours and source text; decode structured related filenames as well.
+- Space d d opens the panel, Space d n / Space d p navigate current diagnostics
+  across files with deterministic position ordering, wrapping and cursor history.
+- Fix confirmed Nerd nested-loop branch-scope reuse bug first: 81da4101 is pushed
+  on agent/main and agent/fix/diagnostic-binder and installed directly from
+  ~/nerd main. Focused LLVM/C, loop and generic checks passed; today's existing
+  full gate (81 passed, two platform skips) was not repeated. Worktree cleaned.
+- Add focused native and Linux PTY regressions; update the Windows harness binding.
+
+T43 verification: nine focused native diagnostic tests and three release Linux
+PTY scenarios passed (new Unicode/cross-file navigation, existing scrolling
+issues panel with dd, and real Nerd diagnostics with local location labels).
+Tests cover decoding/ANSI retention, related information, malformed URI handling,
+unordered targets, forward/backward wrapping, submenu dispatch and cursor history.
+Type checking, reviewed formatting, Python syntax, UTF-8 and diff checks passed.
+Windows harness binding updated and syntax-checked; no new Windows execution.
+This is the first round since the latest broad Linux validation. Commit/push and
+ME installation evidence are recorded on the agreed panel.
+
+## T42 — Compiler diagnostics and Alt-only right-aligned summaries — done
+
+- Right-align inline messages within each pane; show them only while Alt is held,
+  preserving the gutter triangle. Unsupported key-release input keeps them hidden.
+- Display the exact ANSI diagnostic produced by Nerd's CLI renderer via the new
+  optional LSP data payload, retaining older-server fallback.
+- Six focused diagnostic tests and release build pass. Windows ConPTY on Matt's
+  actual Day 01 file verifies the excerpt, primary annotation, note and help;
+  source bytes remain unchanged. No full Nerd suite repeated.
+- Nerd d87e035b is pushed on fix/lsp-rendered-diagnostics and installed from the
+  isolated worktree. Main integration/install awaits coordination with concurrent
+  compiler/hash/map edits in ~/nerd. Pull this Nerd fix alongside the Me change
+  until it lands on main.
+
+- Me 1db0dd7 is pushed to windows-support and installed successfully; release and
+  installed executable hashes match. This also clears the earlier running-editor
+  install block from T40/T41. PanelCraft space remains unavailable.
+
+## T41 — Rich diagnostics and inline summaries — done
+
+- Preserve full multiline LSP messages and related notes/help in the scrolling
+  issues panel; decode ANSI colours into display cells.
+- Red error triangle (amber for other severities), with the highest-severity
+  short message after each affected line. Inline text is provisionally always
+  visible; Alt-only display remains Matt's open preference.
+- Five focused diagnostic tests, two ANSI parser tests, release build and Windows
+  ConPTY pass. A Nerd required-value bug in dynamic-array push was found and fixed
+  in an isolated worktree and pushed to Nerd main as ef8736e4. The full debug gate
+  passed; the release gate was stopped at Matt's request to adopt daily testing.
+- Me aea98d2 is committed and pushed to windows-support. `just install` rebuilt
+  successfully but failed with WinError 32 because the installed editor is open.
+  Close ME and rerun `just install`; the installed version remains older.
+- PanelCraft returned Space not found; this document retains the task record.
+- Nerd full validation now runs once daily before the first work, with focussed
+  checks during iteration, per Matt's instruction.
+
+## T40 — Windows main integration, new-file status and clipboard — done
+
+- Merge main `cecee53` into windows-support, preserving the Windows port and
+  portable LSP behaviour; retain Linux terminal coverage imported by main.
+- New unsaved named buffers no longer acquire a false ?missing warning.
+  Deleted previously saved files still report missing. Empty/no-separator
+  buffers show LF; existing CRLF/mixed contents are preserved.
+- Windows y/x/v copy, cut and paste use Unicode system text. Linewise metadata
+  survives only while the clipboard sequence still matches ME's copy.
+  Busy/non-text clipboards report errors; failed export does not cut text.
+- 226 native tests and release Windows ConPTY pass. Baseline installed build
+  reproduced ?missing/NONE for absent main.n; fixed build passed new-file,
+  LF-save and backing-file-deletion checks. Live clipboard round-trip remains
+  unverified: non-text user formats preserved, private window station denied.
+- PanelCraft returned Space not found; this document is the task record.
+
+## T39 — LSP slow-work handling, stage 1 — done
+
+- Replace fatal ten-second startup/analysis timeout with soft pending status and
+  elapsed time; preserve failures for actual server/transport/protocol errors.
+- Process incoming replies before definition/rename expiry, respecting the
+  four-frame budget and deferring expiry while complete frames remain queued.
+- Ignore late replies after completion/expiry. No server cancellation/progress
+  architecture or Nerd changes in this stage.
+- Five focused native regressions passed. The delayed Windows fake-server test
+  passed slow startup/analysis, editing, stale-batch recovery and actual server
+  exit failure; the previous installed build failed its startup-delay baseline.
+
+## T38 — Sliding LSP issues panel — done
+
+- Matt requested a scrolling issues panel sliding up like the Space menu.
+- Manual access through Space d or `:diagnostics`; live server state/failure
+  details and current diagnostics wrap inside an opaque bottom overlay.
+- Up/Down, PageUp/PageDown, Home/End scroll; Escape closes. Input is consumed,
+  existing pane geometry/message/caret retained, and tiny terminals stay bounded.
+- All 223 native tests and release Windows ConPTY passed. The terminal check
+  exercises opening, scrolling, blocked typing, closing/reopening and unchanged
+  saved contents after process exit. Reviewed formatting and diff checks passed.
+- No Nerd changes required. The PanelCraft space remains unavailable.
+
+## T37 — Compact LSP status and F12 definition — done
+
+- Show `LSP…` while starting, `LSP~` while synchronising, `LSP` when current and
+  `LSP!` on failure in named Nerd buffers, including panes at least 24 columns.
+  Narrow Nerd panes use the compact mode badge; wide panes retain diagnostics.
+- F12 aliases Normal-mode `gd`, with the same asynchronous lookup/history;
+  modifiers and release events are ignored, and counts are rejected.
+- All 221 native tests pass, including lifecycle rendering at 24/40/80 columns
+  and F12 handling. Release ConPTY passes a real F12 jump plus LSP status,
+  Unicode/CRLF saves, continuation, discovery and formatting.
+
+## T36 — Windows port — done
+
+- Native Windows IO, locking, discovery and child processes use platform blocks;
+  shared editing and `std.term` remain common to both platforms.
+- Windows uses UTF-16 APIs, atomic replacements, nonblocking pipes and owned jobs.
+- Matt authorised integrating compiler prerequisites directly into `~/nerd` on
+  its existing `fix-impl-target-signatures` branch. Commit `ffc76657` restores the
+  required compiler/runtime fixes; `28bd1b51` assertion and formatter fixes keep
+  native tests and source formatting correct. The unrelated image-viewer edit
+  is preserved. Compiler branches are backed up on `hub`; the final compiler
+  is installed directly from `~/nerd` after its full test/format/install gate.
+- Initial Windows debug/release and ConPTY checks passed. The final native suite
+  passes 221 tests with this checkout's matching modules (the earlier isolated
+  compiler included additional module tests and reported 235).
+- `windows-support` is pushed to origin; installation uses `just install`.
+- PanelCraft returned “Space not found”; this document remains the task record.
+
+## T35 — C mode and incremental source highlighting — done
+
+- Recognise `.c`/`.h`; highlight C tokens, comments, literals and preprocessor
+  directives using optional shared document metadata and existing syntax styles.
+- Tokenise joined backslash-continuation groups, map spans to physical source
+  lines and propagate edits until unchanged lexer state converges.
+- Make `%` ignore comments and strings; keep identifiers neutral, byte-preserving
+  saves and no new dependencies. C LSP/formatter selection remains future work.
+- Added lexical, mode recognition, incremental/history and terminal regressions.
+  Four focused native tests and the release C terminal scenario passed; type
+  checking, reviewed formatting, Python compilation and diff checks passed.
+  No full-suite run this round (T32 cadence round three). Commit/push and
+  installation evidence are recorded on the sole agreed-task panel.
+
+## T34 — Replace the final pane with an empty buffer — done
+
+- Ctrl+W/Space w c leaves the last pane displaying a fresh unnamed Normal buffer,
+  retaining the previous buffer, unsaved edits and undo history as hidden work.
+- Already fresh empty unnamed panes do not create repeated empty buffers.
+- Add native coverage and update the existing Ctrl+W terminal regression.
+
+T33/T34 verification: three focused native file-ranking tests and two release
+terminal groups (ranking and Ctrl+W panes) passed. Type checking, reviewed
+formatting with installed Nerd ce8cf2af, Python compilation, UTF-8 and diff checks
+passed. Native final-pane regression added for later suite runs. No full ME
+suite or repeated build matrix was run, following T32. Required commit/push and
+installation follow; final revision and binary identity are recorded on the panel.
+
+## T33 — Rank file-picker matches — done
+
+- Exact basenames, prefixes, substrings and compact fuzzy filename matches
+  precede path-only matches; slash queries rank full paths. Keep Unicode folding,
+  deterministic shorter-path/alphabetical ties and buffer MRU order.
+- Merge ranked discovery batches, follow the best result by default, retain
+  deliberate selected identity and reset it on query edits.
+- Nerd fix ce8cf2af corrects comparison-pattern lookahead consuming a following
+  on statement's arrow. Both parsers are fixed; runtime/formatter regressions and
+  its full gate passed (79 passed, zero failures, two platform skips). Pushed on
+  agent/fix/format-return-comparisons and agent/main; installed directly from
+  ~/nerd on main. Clean merged worktree/local branch removed. No ME workaround.
+
+## T32 — Reduce test invocation frequency — done
+
+- Keep writing regression tests. Use relevant focused checks as needed, with a
+  full native/terminal run roughly every 8–10 implementation rounds or sooner
+  when broader validation is warranted. Avoid routine duplicate matrices.
+- Policy recorded in AGENTS.md and docs/testing.md, with a manual cadence and
+  honest last-full-run evidence. Interrupted the queued full run for T30/T31;
+  use focused validation instead. This changes testing policy, not coverage.
+
+T30/T31 verification: two focused native line-change tests and five release
+terminal groups passed (Tab completion, existing file completion, cc/qc,
+live filtering and command completion). Type checking, reviewed formatting,
+Python compilation, UTF-8 and diff checks passed. Full suites and repeated
+build matrices were deliberately not run under T32. Commit/push and installation
+follow; final revision and installed binary identity are recorded on the panel.
+
+## T31 — Indented line changes with cc and qc — done
+
+- Make unselected c pending; cc changes the current line and qc changes the
+  linewise selection, retaining indentation and a line separator.
+- Enter Insert at the retained indentation. Keep word/character selection c,
+  cancellation, undo and recording; cover CRLF, tabs, empty/last/multiple lines.
+
+## T30 — Tab accepts filename completion — done
+
+- Tab accepts the selected filename like Enter; accepting a directory continues
+  completion into it, stopping at the next ambiguous choice.
+- Retain live filtering, zero-match handling, Up/Down choice, command-name
+  cycling and the separate Enter required to execute the command.
+
+## T29 — Keep labelled find active when Shift is pressed — done
+
+- Ignore standalone modifier-key events during character entry and label
+  selection; allow `fS` to find uppercase S in enhanced keyboard protocols.
+- Preserve case-sensitive matches, source/undo state and ordinary cancellation.
+- Reproduce against the prior installed binary; verify both Shift keys,
+  press/repeat/release reports, uppercase targets, labels and cancellation.
+- Verified: all 231 native tests (118 ME + 113 imported) and four focused
+  terminal groups in debug and release passed: modifier-aware labelled find,
+  existing labelled find, enhanced key actions and keyboard diagnostics.
+  Type checking, reviewed formatting, Python compilation, UTF-8 and diff
+  checks passed. Commit/push and release installation follow; final revision,
+  installed checks and binary identity are recorded on the sole panel.
+
+## T28 — Restore semantic highlights during rename entry — done
+
+- Highlight server-confirmed occurrences across visible affected panes while
+  the floating name field is open; exclude unrelated spelling matches.
+- Discover ranges with a read-only same-name LSP request, preserving text,
+  undo history and input typed before its reply.
+- Keep Enter as the single confirmation, immediate validated application and
+  per-buffer undo. Escape cancels pending discovery and the field together;
+  discard stale/late replies and clear highlights on cancellation/application.
+- Verify real Nerd, shared panes, unchanged edits, delayed discovery, early
+  confirmation, cancellation and existing rename transport/error/undo paths.
+- Verified: all 230 native tests (117 ME + 113 imported) and all five focused
+  rename terminal groups passed in debug and release, including real Nerd.
+  Type checking, reviewed formatting, Python compilation, UTF-8 and diff checks
+  passed. Required commit/push and release installation follow; final revision,
+  installed rename checks and binary identity are recorded on the sole panel.
+
+## T27 — Apply Nerd rename without a preview step — done
+
+- Enter in the floating name field, or `:rename name`, requests the LSP rename
+  and immediately applies the validated reply without another confirmation.
+- Keep name feedback/recovery, stale-state cancellation, all-target validation,
+  unsaved edits, pane focus and one undo unit per affected buffer.
+- Retain preview machinery for possible future modes; Markdown policy remains
+  undecided and no Markdown rename is added.
+- Verify field confirmation, direct commands, enhanced Enter, real Nerd and
+  cross-file application/undo, invalid replies and delayed cancellation.
+- Verified: all 229 native tests and all four focused rename terminal groups
+  passed in debug and release, including real Nerd and cross-file undo.
+  Type checking, reviewed source formatting, Python compilation, UTF-8 and
+  diff checks passed. Commit/push and release installation follow; final
+  revision and installed checks are recorded on the sole agreed-task panel.
+
+## T26 — Rename entry beside the symbol — done
+
+- Float the existing selected-name field near the source caret, below when it
+  fits and above otherwise; clamp to the focused pane at its edges.
+- Keep pane geometry, source position, name editing and validation unchanged.
+  Show feedback and Enter/Escape hints inside the popup; mask covered glyphs.
+- Preserve the bottom review overlay and semantic highlights after Enter.
+- Verify split panes, horizontal scrolling, edge placement, tiny/resized
+  terminals, selected text, cancellation, validation and ordinary rename undo.
+- Verified: all 229 native tests (116 ME + 113 imported), 11 focused debug
+  terminal groups and the same 11 release groups passed. Coverage includes
+  rename UX/transport/real Nerd, command completion, buffers, leader menu,
+  presentation, grapheme resize and pane controls. Type checking, reviewed
+  formatting, Python compilation, UTF-8 and diff checks passed. Rendered popup
+  inspected. Required commit/push and release installation follow; final
+  revision and installed rename checks are recorded on the sole panel.
+
+## T25 — Rename presentation and occurrence highlights — done
+
+- Prefill and select the current Nerd identifier in a dedicated rename field;
+  retain entered names with validation feedback and show pending work.
+- Use a bottom preview overlay with counts, grouped before/after snippets,
+  persistent Apply/Cancel controls and scrolling; preserve underlying panes.
+- Highlight the server-confirmed occurrence ranges in every visible affected
+  pane while the preview is open; never highlight unrelated spelling matches.
+- Retain snapshot/version checks, cancellation, unsaved edits, caret/focus and
+  one undo unit per buffer. Enter applies the preview; Y/N remain aliases.
+- Nerd fix `ff1efe32` corrects premature inference of returned local slices
+  inside pattern bindings. Its full gate passed (79 stages, zero failures, two
+  platform skips). Pushed on `agent/fix/pattern-return-local` and `agent/main`,
+  installed directly from `~/nerd` on `main`; completed worktree/local branch
+  removed. ME uses the installed compiler without a workaround.
+- Verified: all 228 native tests (115 ME + 113 imported), all 79 debug terminal
+  groups, eight focused release groups and the three final debug rename groups
+  passed. Type checking, reviewed source formatting, Python compilation, UTF-8
+  and diff checks passed. Rendered preview inspected. Required ME commit/push
+  and release installation follow; final revision and installed checks are
+  recorded on the sole panel. Details: design §44 and ms1-progress.
+
+## T24 — F2 terminal compatibility — done
+
+- Fix F2 failing to reach rename when terminals send CSI or tilde forms instead
+  of SS3. Correct Nerd's terminal decoder rather than add an ME workaround.
+- Cover legacy and enhanced F2 press/release reports through the real editor
+  input path, including cancellation and ordinary rename preview/apply/undo.
+- Nerd fix `d34a821d` passed the complete gate (79 passed, zero failures, two
+  platform skips), formatting and all 110 terminal-module/imported native tests.
+  Pushed to `agent/fix/term-function-keys` and `agent/main`, then installed
+  directly from `~/nerd` on `main`. Installed compiler/modules match the source
+  release; the clean merged worktree and local temporary branch are removed.
+- ME type checking and all 225 native tests (112 ME + 113 imported) passed.
+  Final terminal/release and installation evidence is in ms1-progress and the
+  sole agreed-task panel.
+
+## T23 — Whole-word W selection and Ctrl+Q — done
+
+- Keep lowercase `w/e/b`; `W` selects the whole current word initially, then
+  extends through the next word per press/count. Remove Normal `E/B` bindings.
+- Preserve Unicode/BOM safety, counts, reversed selection spans and recording.
+- Ctrl+Q invokes `:q` semantics, including snapshots, non-persisting/checkpoint
+  failure safeguards, pending UI input and recording cancellation. See design §42.
+- Verified: 214 native tests (102 ME + 112 imported), nine focused debug and
+  nine release terminal groups passed: word motions, Ctrl+Q, normal/line deletion,
+  macro failure/playback, recovery, confirmation recovery and picker recovery.
+  Type checking, stable formatting, Python compilation, UTF-8 and diff checks
+  passed. Required commit/push/install follow; final revision and installed
+  verification are recorded on the sole panel.
+- Nerd formatter UTF-8 boundary fix `b7a92b00` passed its full gate (77 passed,
+  zero failures, two skips), was pushed on its fix/libc branches and installed
+  directly from `~/nerd` on `remove-linux-libc`. Local Nerd main is integrated;
+  remote Nerd main is unchanged. Completed worktree/local branch removed.
+
+## T22 — Word movement and Shift selection — done
+
+Uppercase selection policy superseded by T23; lowercase movement remains.
+
+- Deliver before the T21 navigation work: lowercase `w/e/b` move; `W/E/B`
+  extend selection using the corresponding word-start/end/backwards motion.
+- Keep counts, anchor/reversal behaviour, Unicode/grapheme safety, Insert/prompt
+  literal input and macro support. Initial boundary policy is in design §41.
+- Replace terminal fixture uses of the former whole-word `w` binding with the
+  appropriate explicit Shift selection before deletion/copy.
+- Verified: 211 native tests (99 ME + 112 imported) and seven focused terminal
+  groups on both debug and release passed: word motions, normal deletion,
+  counted line deletion, macro failure/playback, Ctrl+HJKL and HJKL/line selection.
+  Type checking, idempotent formatting, Python compilation, UTF-8 and diff
+  checks passed. Required commit/push and installation follow; installed
+  verification and the final revision are recorded on the sole panel.
+
+## T21 — Navigation and selection follow-ups — done
+
+- F2/:rename with an affected-file/edit preview and Apply/Cancel choice.
+- `*`: next instance of the word under the cursor.
+- `%`: matching brace.
+- `f<character>`: monochrome buffer with highlighted labels replacing visible
+  matches; one-key selection, or two-character labels when required. `fse`
+  jumps to the `s` labelled `e`. Presentation only; never alter buffer bytes.
+- The user settled interaction policies; detailed behaviour and initial bounds
+  are in design §43/questions.
+- Verified: 224 native tests (112 ME + 112 imported), all 78 debug terminal
+  groups and 15 focused release groups passed. Real Nerd tests cover Unicode
+  and imported cross-file rename, preview/cancel, saves and undo/redo; transport
+  fixtures cover delayed/stale replies, document versions and disk races.
+  Native checks cover all-buffer preflight, malformed/overlapping ranges,
+  clipping, monochrome/wide-glyph masking and resize cancellation.
+- Type checking, idempotent formatting, Python compilation, UTF-8 and diff
+  checks passed with installed Nerd `1f3e4478` from published main. Required
+  commit/push/install follow; final revision and installed checks are recorded
+  on the sole panel. No Nerd changes were needed for T21.
+
+## T20 — Go-to-definition and cursor navigation history — done
+
+- Normal `g` is the go-to prefix; implement `gd` using the installed Nerd LSP.
+- Alt+Left/Right move backwards/forwards through jump cursor positions.
+- Reuse buffers, retain other pane views and guard asynchronous responses.
+- Verify same/cross-file jumps, return positions, history branching, UTF-16,
+  failed targets and responses delayed across navigation/editing. See design §39.
+- Verified 208 native tests (96 ME + 112 imported), all 71 debug terminal groups,
+  and six final focused groups on both debug and release using the updated
+  installed Nerd. Type checking, idempotent formatting, Python compilation,
+  UTF-8 and diff checks passed. Required commit/push/install follow.
+- Nerd UTF-16/JSON surrogate fixes passed its complete gate (77 passed, zero
+  failures, two skips), were pushed and installed directly from `~/nerd` on
+  `remove-linux-libc` at `428d6826`. Local Nerd main is integrated; remote Nerd
+  main is unchanged. The completed worktree/local branch have been removed.
+
+## T19 — Verify formatting undo and recovered history — done
+
+- Keep existing self-contained before/after undo records; do not introduce
+  external snapshot files or change continuation/exit semantics.
+- Verify edits before/after multiple formats, full undo/redo, byte-offset changes,
+  UTF-8/endings, and checkpoint recovery at every applied history position.
+- Exercise real terminal undo/redo and restart with both undo and redo entries;
+  confirm memory history operations preserve disk bytes and the saved baseline.
+- Cover unchanged saves preserving redo and reformatting replacing its redo branch.
+- Verified: all 202 native tests (90 ME + 112 imported) and four focused
+  terminal groups on both debug and release passed: formatting history,
+  formatting save, continuation recovery and undo carets. Type checking,
+  idempotent formatting, Python compilation, UTF-8 and diff checks passed.
+  No runtime/history-alignment fix was needed; the release binary is unchanged.
+  Commit/push and installation follow; the panel records installed verification.
+  See design §38 for scope and behaviour.
+
+## T18 — Format Nerd files on save — done
+
+- Run the installed `nerd format` on a private copy before committing all Nerd
+  saves, including clean buffers and save-as into `.n`.
+- Retain overwrite approval and revalidation, atomic replacement and source edits
+  on formatter failure. Keep successful formatting undoable and repair all views.
+- Formatting runs outside the terminal loop with a 30-second child deadline,
+  isolated standard descriptors and cancellation/timeout termination/reaping.
+  Guard revisions/target identity and serialise save-and-quit; see design §37.
+- Verified: 201 native tests (89 ME + 112 imported), all 68 debug terminal
+  groups and eight focused release groups passed. Nerd picker fixtures now
+  expect the formatter's trailing newline; affected/remaining groups passed on
+  rerun. Type checking, idempotent formatting, Python compilation, UTF-8 and
+  diff checks passed. Required commit/push and installation follow; the panel
+  records the final revision and installed smoke results.
+
+## T17 — Normal initial state, intelligent indentation and character cuts — done
+
+- Always begin new/opened/restored buffers in Normal, including Ctrl+N and
+  empty/BOM-only files; merely focusing existing work retains its state.
+- Intelligent Enter/o/O indentation: retain whitespace and local line endings,
+  add lexical Nerd delimiter rules and Markdown list/quote/task continuation.
+  Keep generated edits as single undo units and update shared views.
+- `x` without selection cuts one complete grapheme, including indivisible CRLF,
+  into the characterwise clipboard. EOF preserves clipboard/history.
+- Initial implementation details are in design §36; general mode configuration
+  remains open. This supersedes empty-buffer Insert and no-auto-indent policies.
+- Verified: 199 native tests (87 ME + 112 imported), all 64 debug terminal
+  groups and five focused release groups passed. Type checking, idempotent
+  formatting, Python compilation, UTF-8 and diff checks passed. Commit/push and
+  release installation complete this slice; installed editing smoke follows.
+
+## T16 — Nerd mode and LSP support — first delivery complete; further services queued
+
+- Recognise `.n` as Nerd, use detected indentation or a four-space fallback,
+  and provide incremental stateful lexical highlighting through an optional
+  typed cache shared by panes. Handle comments, strings/triple strings, packed
+  integers and nested interpolation without regex matching or source mutation.
+- Start the installed `nerd lsp` lazily for named Nerd buffers. Keep bounded,
+  non-blocking protocol transport independent of syntax metadata. Synchronise
+  opens, full-content changes and closes using document revisions/versions.
+- Show current diagnostics in the gutter and wide status line; `:diagnostics`
+  displays details and `:lsp-restart` retries failures. Suppress stale results
+  across every open Nerd buffer, including dependency edits. Crash/timeout and
+  malformed-message handling preserve editing; teardown is bounded and reaped.
+- First-delivery defaults and limits are in design §35. Completion, hover,
+  additional navigation and provider/recognition configuration remain later
+  scope; T18 adds Nerd formatting on save and T20 adds go-to-definition/history. This does not select a Markdown provider.
+- Three independently reproduced Nerd bugs took priority: indexed compound
+  assignments, array-field indices mistaken for box type arguments, and packed
+  literals hiding source tests. Dedicated worktrees and complete compiler gates
+  precede direct installation from the existing libc-fix branch. Detailed
+  evidence and final ME verification are recorded in MS1 progress.
+- Verified: 195 native tests, all 62 debug terminal groups and eight focused
+  release groups passed. Type checking, formatting idempotence, Python compilation
+  and diff checks passed. Commit/push and release installation complete this slice;
+  the installed Nerd scenarios and release-binary identity are checked afterwards.
+
+## T15 — Restore snapshot-based :q — done
+
+- Restore ordinary :q checkpointing unsaved/unnamed work before exit.
+- Keep refusal on checkpoint failures and for unsafe non-persisting sessions.
+- Keep macro draft cancellation, :wq/:q! behaviour and T13's overwrite confirmation.
+
+- Verified 181 native tests and nine focused terminal groups on both debug and
+  release, including actual :q recovery, unnamed work, macro cancellation,
+  checkpoint failures, non-persisting sessions and overwrite confirmation.
+  Type checking, idempotent formatting, Python compilation and diff checks passed.
+  Required commit/push and installation follow, with installed recovery and
+  confirmation checked afterwards.
+
+## T14 — Refuse :q with unsaved changes — withdrawn
+
+Delivered in 14e9410, then withdrawn by Matt after recalling snapshot recovery.
+Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
+
+## T13 — Confirm existing save-as targets — done
+
+- :w/:ww to a different existing target show File <file> exists - save? (Y/N).
+- Resolve home-relative/relative/absolute paths consistently. Y saves and
+  reassociates; N/Escape preserve target and buffer path. Same-inode aliases use
+  ordinary save/conflict rules; :w! remains explicit force.
+- Revalidate source revision and approved target identity, metadata and bytes.
+  Keep confirmation input isolated and resume :wq only after successful approval.
+- Verified 181 native tests and six debug plus six release terminal groups,
+  including relative/home/absolute paths, spaces, completion, cancellation,
+  reassociation, same-inode aliases, symlink retargeting, target/source changes and
+  :wq continuation. Type checking, idempotent formatting, Python compilation and
+  diff checks passed. Required commit/push and installation follow, with an
+  installed confirmation check afterwards.
+
+## T12 — Backspace selection rules and legacy reports — done
+
+- Insert Backspace deletes backwards or removes the selection; Normal Backspace
+  only removes a selection, with no effect on text/caret/history otherwise.
+- Legacy 0x08 and 0x7f both mean ordinary Backspace. Explicit Ctrl+Backspace retains
+  word deletion in Insert and selection-only deletion in Normal.
+- Retain interaction state, selection replacement, history, prompt editing and
+  playback; keep the existing Insert Tab-space grouping policy.
+
+- Verified 181 native tests and six focused terminal groups on both debug and
+  release (both Backspace groups, word deletion, both repeat groups and Normal
+  deletion). The new Normal no-selection regression fails on the previous release.
+  Formatting is idempotent; type checking, Python compilation and diff checks
+  passed. Required commit/push and installation follow, with installed Backspace
+  checked afterwards.
+
+## T11 — Backspace retains Insert — done
+
+- Ordinary, legacy and Ctrl+Backspace preserve the interaction state, including
+  at the start of a buffer or in an empty buffer.
+- Preserve existing grapheme/word deletion, selection, history and prompt behaviour.
+- Verified typing immediately afterwards, including macro playback and empty-buffer
+  no-ops, across ordinary/legacy/enhanced reports and paired release events.
+- The new terminal regression fails against the previous installed release.
+  All 181 native tests and four focused terminal groups on both debug and release
+  passed, including existing word-deletion and repeat checks. Formatting is
+  idempotent; type checking, Python compilation and diff checks passed.
+  Required commit/push and installation follow, with installed Backspace checked
+  afterwards.
+
+## T10 — Cancel unfinished recordings — done
+
+- Ctrl+G cancels in Normal or Insert without reverting edits or replacing the
+  previous completed macro. Keep the current interaction state.
+- Quitting cancels the draft; `:q`, `:q!`, `:wq` and terminal signals preserve
+  their ordinary continuation/save/discard behaviour.
+- `[]` clears the completed macro. Release and paired text events act once;
+  cancellation also clears pending counts/delete commands.
+- Verified 181 native tests (69 ME + 112 imported), all 48 debug terminal
+  scenarios, release cancellation and both repeat scenarios, idempotent formatting,
+  type checking, Python compilation and diff checks. Required commit/push and
+  release installation follow, with installed cancellation checked afterwards.
+
+## T9 — Modes M1: foundation and Markdown — in progress
+
+- Introduce customisable systems based on recognised file type.
+- Modes determine LSP, formatting, syntax highlighting, indentation and related
+  file-type behaviour and provider choices.
+- First modes milestone: foundations plus Markdown support as the first mode.
+- Add LF/CRLF and recognised file type to the status line.
+- Matt requested implementation of Markdown support after activating T9.
+- Built-in delivery: case-insensitive .md/.markdown recognition, buffer-owned
+  revision-cached source highlighting shared by panes, actual LF/CRLF/MIXED/NONE
+  status, Plain Text fallback and two-space Markdown indentation fallback.
+  Existing indentation detection and Enter behaviour remain in use.
+- Successful save-as and restoration rederive mode; failed/cancelled saves retain
+  it. Narrow panes prioritise existing status and warnings over added metadata.
+- Configuration/schema, overrides and LSP/formatter providers remain open T9 work;
+  this delivery does not complete the whole customisable modes milestone.
+- Agreed follow-up: fully optional buffer-owned line metadata and incremental
+  Markdown highlighting. Then begin LSP support with Nerd mode (T16).
+  Other later modes milestones remain unscoped; the macro follow-ups are delivered by T49 below.
+  See design §35 and questions.
+- Built-in delivery verified with 187 native tests, all 57 debug terminal groups
+  and nine focused release groups, plus final Markdown/lexer regression checks.
+  Type checking, idempotent formatting, Python compilation and diff checks passed.
+  Required commit/push and release installation follow; detailed evidence is in
+  ms1-progress.
+- Incremental follow-up delivered: optional typed line metadata, edit-derived
+  invalidation, line-relative spans and propagation until lexer state converges.
+  Plain Text allocates no cache; panes share analysis. Setext dependencies and
+  fences are retained. Document projection/index rebuilding remains linear.
+- Verified 189 native tests, all 58 debug terminal groups and 13 focused release
+  groups, including full-analysis comparisons through batched edits/history and
+  real terminal fence/setext undo. Type checking, idempotent formatting, Python
+  compilation and diff checks passed. Required commit/push/install follow, with
+  installed Markdown checks afterwards. T16 is the next agreed mode/LSP work.
+
+## T8 — Pending d and counted dd line deletion — done
+
+- d immediately deletes an existing selection; otherwise it waits for dd.
+- dd deletes the current line; a numeric prefix such as 3dd deletes that many.
+- Show pending d/count, allow Escape cancellation, and preserve Insert literals.
+- Keep clipboard, one-operation undo, shared views and semantic repeat support.
+- See design §34 for cancellation, final-line/BOM/ending and explicit-count policies.
+- Verified 180 native tests (68 ME + 112 imported), all 47 debug and 47 release
+  terminal groups, plus final focused deletion checks on both profiles for the
+  explicit-count/selection refinement. Formatting is idempotent; type checking,
+  Python compilation and diff checks passed. Required commit/push and installation
+  follow, with installed deletion checks afterwards.
+
+## T7 — Normal d deletes — done
+
+Historical delivery: T8 supersedes unselected single-d behaviour after Matt's
+pending-command clarification; selected d remains immediate.
+
+- Bind Normal d to the existing Delete command: selection or one forward grapheme.
+- Keep Normal, clipboard contents, ordinary undo/redo and repeat integration.
+- Retain literal d in Insert/prompts/pickers and existing Ctrl+D duplication.
+- Follow existing Delete behaviour at line endings/EOF and for unsupported counts.
+- Verified 177 native tests (65 ME + 112 imported) and the focused Normal d PTY
+  scenario on debug/release builds. Coverage includes Unicode graphemes, selected
+  text, EOF, clipboard preservation, undo/redo, repeat, literal Insert/prompt text
+  and unsupported counts. Formatting/idempotence, type checking, Python compilation
+  and diff checks passed. Required commit/push and release installation follow,
+  with the installed deletion scenario checked afterwards.
+
+## T6 — Explicit repeat recording and playback — done
+
+- Implement the agreed recording/replay direction in design §12: Normal-state
+  `[` starts recording, `]` ends it and `.` replays; brackets remain text in Insert.
+- Recording uses normal individual undo units; one replay is one undo unit.
+- Preserve the agreed failure policy: retain completed edits as a single undoable
+  group and report the failure, rather than automatically rolling them back.
+- First scope: current-buffer editing/navigation and one recording per session,
+  reusable in another buffer. Capture semantic mode/selection changes, correct
+  recipes on undo/redo, refuse file/pane/buffer/Space actions and retain grouped
+  history in continuation. Initial policies and bounds are in design §32.
+- Verified 176 native tests (64 ME + 112 imported), all 45 debug and 45 release
+  terminal groups, and final focused repeat checks on both profiles, including
+  count refusal. Formatting is idempotent; type checking, Python compilation
+  and diff checks passed. Required commit/push and release installation follow,
+  with installed recording/failure PTY scenarios checked afterwards.
+
+Language intelligence, desktop clipboard and configuration are not added to this
+queue by implication.
+
+## T5 — Split-pane UI — done
+
+- Support pane creation, focus and closing, with independent views of shared text.
+- Keep shared buffer history and semantic position adjustment across views.
+- Space w opens the Windows submenu: h splits side by side; v above/below;
+  s chooses the longest axis, accounting for terminal cell proportions; c closes
+  the current pane; w picks a file before automatic splitting.
+- Space h/j/k/l or Space plus cursor keys focus the corresponding neighbour.
+  Stay put when none exists; do not wrap.
+- h/v/s share the current buffer with a new independent view and focus it.
+- Closing a pane keeps its buffer open. Keep the last pane rather than quitting.
+- Space w w creates/focuses a pane only after a successful file selection/open;
+  cancellation or failure preserves the layout. Space Space stays as it is.
+- Document initial ratios, minimum sizes, neighbour ties and resize policy while
+  implementing. See design §28 and questions for the agreed scope.
+- Implemented as a bounded split tree with one view per leaf and global overlays.
+  Continuation v4 retains tree/focus/views; versions 1–3 migrate to a single pane.
+  Buffer deletion rebinds affected panes without collapsing the layout.
+- Initial policy: equal splits, one-cell dividers, 12 columns by 4 rows minimum,
+  at most 16 panes. Small terminals retain the tree and show the focused pane.
+  Directional ties use facing-edge distance, physical centre and stable slot.
+- Verified 166 native tests (54 ME + 112 imported), all 40 debug and 40 release
+  PTY groups, format/type checking, Python compilation, diff checks and a rendered
+  three-pane preview. The final relative-status-path refinement has native and
+  focused debug/release pane coverage. Required release installation follows
+  commit/push, with both pane groups checked against the installed executable.
+
+## T5a — Pane feedback, split naming and terminal exit — done
+
+- Brighten the focused pane background, including blank space and composite glyphs.
+- Correct Space w h to side by side and Space w v to above/below. Retain automatic
+  orientation and existing layouts; make menu/help descriptions unambiguous.
+- Fix queued/delayed terminal reports reaching the shell on exit, in Nerd std.term.
+  Verify normal, forced and signal exits with clean subsequent shell input.
+- Nerd terminal cleanup `68c2f47d` and assertion-value fix `2b3f6987` each passed
+  the full 77-stage gate with two platform skips. Both are pushed on their fix
+  branches and remove-linux-libc, integrated into local main and installed directly
+  in ~/nerd on remove-linux-libc. Completed worktrees/local branches are removed.
+- ME verification: 166 native tests, all 41 debug and 41 release terminal groups,
+  formatting/type checking/idempotence, Python compilation and diff checks passed.
+  A rendered preview was visually checked. Required ME installation follows
+  commit/push, with installed exit/pane/leader smoke checks.
+
+## T5b — Ctrl+W closes the focused pane — done
+
+- Ordinary Ctrl+W uses pane closing rather than buffer deletion. Collapse only
+  the focused pane, retaining buffers and unsaved work; keep the last pane open.
+- Preserve other panes' buffer identities and navigation, including shared views.
+- Retain selected-buffer deletion/refusal inside the buffer popup and :kill[!].
+- Regression coverage includes three distinct buffers, shared/unsaved buffers,
+  legacy control bytes, enhanced reports, ignored releases and paired text.
+- Verification: 167 native tests (55 ME + 112 imported), all 42 debug PTY groups
+  and all eight release pane/buffer-picker groups passed. Formatting is
+  idempotent; type checking, Python compilation and diff checks passed. The final
+  prompt-cancellation preservation also passed native and focused release checks.
+- Required commit/push and release installation follow verification, with installed
+  Ctrl+W pane and selected-buffer popup regression checks.
+
+## T5c — Ctrl+N creates an unnamed buffer — done
+
+- Create/focus a new unnamed buffer in the current pane. Originally entered
+  Insert; T17 supersedes that policy with Normal.
+- Preserve existing buffers, unsaved work and other panes.
+- Support legacy and enhanced reports; ignore releases and suppress paired text.
+- Retain normal continuation and popup input scope; reject counts.
+- Verified 168 native tests (56 ME + 112 imported), all 43 debug terminal groups,
+  the release Ctrl+N scenario, type checking, idempotent formatting, Python
+  compilation and diff checks. Required commit/push and release installation
+  follow, with the installed new-buffer scenario checked afterwards.
+
+## T4 — File picker and Space leader — done
+
+- Discover and filter file candidates without blocking normal input.
+- Support cancellation and opening/focusing a selected file.
+- Settle discovery roots, matching, hidden/ignored files and symlink policies.
+- Reuse T3; retain Linux filename fidelity and validate stale candidates.
+
+Agreed delivery: startup-folder root, Unicode case-insensitive subsequence
+matching, Normal Space Space/`:files`, all hidden/ignored files included, and
+file/directory symlinks followed with ancestry-based cycle detection. The Space
+leader shows its known-key menu after one second. Other roots, toggles and
+previewing unopened contents are separate choices.
+
+Discovery uses a cancellable child and non-blocking pipe; query filtering and
+candidate publication advance in bounded simulation batches. Reopening scans
+fresh; no-match/stale/error cases retain the popup. Existing buffers are reused,
+unsaved work survives cancellation/opening, and Ctrl+W never closes a file row.
+
+Verification: installed Nerd `c80d7775` on `remove-linux-libc`; formatting,
+checking, all 159 native tests (47 ME + 112 imported), all 36 debug and 36 release
+PTY groups, Python compilation and diff checks passed. Both ME profiles have no
+ELF shared-library dependencies or interpreter. Release installation uses
+`just install`; the focused installed picker checks cover both new PTY groups.
+
+## T4a — Ctrl+HJKL navigation — done
+
+- Ctrl+H/L mirror Ctrl+Left/Right word movement; Ctrl+J/K mirror Ctrl+Down/Up
+  scrolling. Preserve interaction mode and existing count/Shift behaviour.
+- Use enhanced key reports; retain ambiguous legacy Backspace/Enter behaviour.
+- Suppress associated text and ignore releases while retaining repeats.
+- Verified formatting/type checking, 160 native tests (48 ME + 112 imported),
+  all 37 debug PTY groups and the focused release Ctrl+HJKL group, plus Python
+  compilation and diff checks. Installation uses the tested release build.
+
+## T4b — Sliding Space menu overlay — done
+
+- Show the Space menu as a styled overlay sliding up from the bottom, retaining
+  the one-second delay and immediate Space Space action.
+- Preserve underlying views/messages and mask native/composite text underneath.
+- Prepare declarative grouped sequences, path headings and parent navigation.
+- Historical: Space b d was illustrative; T58 now assigns buffer diagnostics.
+- Verified formatting/checking, 162 native tests (50 ME + 112 imported), all 38
+  debug and 38 release PTY groups, Python compilation and diff checks. A rendered
+  PTY preview was visually checked; release installation uses `just install`.
+- Follow-up: reduce the menu delay to one second. Native checks cover the
+  999/1,000 ms boundary; focused debug overlay/file-picker and release overlay
+  checks verify the updated timing.
+
+## T3 — Popup/picker foundation, buffer switcher and Ctrl+W — done
+
+- Normal `,` opens a large popup with a reusable top fuzzy-search widget.
+- Case-insensitive ordered-letter matching; Unicode 16 default full case folding.
+  Keep MRU result order, current first, second row selected initially. Enter chooses.
+- Escape cancels; Up/Down/Page keys select/scroll; query edits never edit documents.
+  Keep input/focus, query, candidate selection and dismissal separate from buffers.
+- Original delivery: Ctrl+W closes the active saved buffer; T3d below adds
+  highlighted-row closing. Otherwise show
+  an error. No implicit save/discard; retain `:kill!` for explicit forced removal.
+- Persist validated MRU order in continuation v3 with v1/v2 import. Keep view IDs,
+  history and typed-buffer fidelity independent; preserve literal comma in Insert.
+- Fix cross-view associated-text suppression, not just Ctrl+W's immediate case.
+- Found/fixed two Nerd formatter issues in dedicated worktrees: empty defaults at
+  the wrap boundary and CST slice-assignment targets. Full gates/install/push and
+  cleanup follow the compiler policy; no ME syntax workaround.
+- Nerd `5535aaf9` / `46c711eb` pushed to their fix branches and retained on local
+  main; each full gate passed (72 passed, 2 platform skips). Both direct installs
+  passed from unchanged libc-removal `174a4576`; integration there remains pending.
+- ME verification: 154 native tests (42 project + 112 imported), all 30 PTY groups
+  on debug/release, format/check/Python compilation and Unicode regeneration
+  idempotence. Installed picker/recovery/Unicode-byte-path checks follow push/install.
+
+## T3a — Multiple CLI files — done
+
+Initial startup/failed-reset policy below is superseded by T3b; opening multiple
+buffers and displaying the first successful argument remains unchanged.
+
+- Accept `me [-r] [filename ...]`: load all paths into buffers and display the
+  first successful filename. Keep restored work unless reset was requested.
+- Reuse existing buffers/inode aliases and retain history/view state. Keep missing
+  files unwritten until explicit save. Continue after individual open failures;
+  exit 2 only if no buffers remain, preserving any old recovery snapshot.
+- Keep existing option rejection, `-r`, home expansion and byte-safe paths.
+- Verification: 154 native tests (42 project + 112 imported); 31 PTY groups on
+  debug/release. New CLI checks cover first-file display, picker access, aliases,
+  missing files, recovery, partial/all failures, spaces/home/raw bytes and options.
+- Installed multi-file CLI regression/help checks follow commit/push/install.
+
+## T3b — Fresh filename startup and opt-in continuation — done
+
+- Plain `me file1 file2` erases the prior snapshot and loads only those buffers,
+  no extra unnamed buffer. Display the first successful path.
+- Bare `me` restores. Explicit `+filename` restores then adds/reuses files without
+  losing other buffers/history/view state. Strip one plus before path expansion.
+- Reject plain/+ mixtures, `-r`/+ and bare `+` before touching continuation;
+  preserve literal leading-plus paths through `./+name` / `++name` respectively.
+- Erase the snapshot before any opens, even if every path fails; erasure failure
+  is fatal. `-r` also erases. Hold the continuation lock; second instances must
+  never delete the owner's snapshot. Normal checkpointing records new work.
+- Regression PTYs cover old unnamed work, exact buffer counts, bare restoration,
+  +path focus/reuse, mixed-mode safety, failed opens/erase and terminal restoration.
+  Existing recovery/alias tests now explicitly use +paths when restoration is intended.
+
+## T3c — Right-hand buffer preview — done
+
+- Read-only preview follows the highlighted picker entry without switching buffers.
+- Render live in-memory text (including unsaved changes) from the first line,
+  clipping rows/long lines with Unicode/grapheme/tab-safe rendering and no I/O.
+- Preserve all view selections, history and MRU. No matches clear preview.
+- Keep the query full-width; narrow/short screens show only the full-width list.
+- Native and PTY checks cover selection changes, unsaved data versus disk,
+  cancellation/no switching, empty results, Unicode/tabs/controls and resize.
+- T3b/T3c verification: 155 native tests (43 project + 112 imported), all 33 PTY
+  groups on debug/release, format/check/Python compilation/idempotence passed.
+  Installed startup, CLI, preview/picker and help regressions follow push/install.
+
+## T3d — Close the highlighted buffer from the picker — done
+
+- Ctrl+W closes the highlighted buffer while the list is open; outside it, close
+  the active buffer. A query with no matches makes Ctrl+W a no-op.
+- Retain unsaved/new/missing-buffer refusal. The picker stays open on success
+  or refusal, preserving query/caret and the selected row clamped to remaining
+  matches. Rebuild candidate identities and preview after removal; empty results
+  remain open. This refines the initial T3d dismissal behaviour.
+- Closing another buffer preserves active work; closing the active buffer uses
+  the existing MRU fallback, or a fresh empty buffer after the last close.
+- Cover legacy/enhanced input, associated text and release suppression, filtering,
+  dirty active/selected buffers, retained query/selection and last-buffer fallback.
+- Verification: format/check, all 156 native tests, all 34 debug PTY groups,
+  all five release buffer-picker PTY groups, Python compilation and diff checks
+  passed. Pushed and installed at `b5be63e`; installed selected-close smoke passed.
 
 ## T2 — Open files with filename completion — completed
 
@@ -204,7 +1109,6 @@ No split panes, generic command palette or language services are bundled into T2
 Verification: 26 project native tests across 17 files and all 20 PTY scenario
 groups on both debug and release passed. Native checks also prove snapshot reuse,
 fresh discovery on reopening, safe acceptance and no-match handling.
-
 
 ## T2b — Second-slash replace-all and confirmation — completed
 
@@ -319,973 +1223,29 @@ fresh discovery on reopening, safe acceptance and no-match handling.
   release, checks/format idempotence/Python compilation passed. Installed enhanced
   navigation and diagnostic regressions run after commit/push/install.
 
-## Agreed MS2 work
+## T1 — Improve mode and status readability — completed
 
-The following tasks were explicitly accepted after T1/T2. T3's detailed
-interaction is agreed and implemented; T4/T4a/T4b, T5/T5a and T6 are complete. T2's filename
-completion still uses the existing message area, separate from the reusable popup.
+- Normal state: green cursor and green status bar.
+- Insert state: red cursor and red status bar, signalling editing danger.
+- Use a clearer UTF-8 status presentation without requiring a special font.
+- Retain textual mode labels, file/modified/conflict/persistence information,
+  position and buffer identity. Keep narrow terminals and resizing safe.
+- Validated native cell contrast, mode colours, narrow warnings and layouts;
+  real PTY output includes both palettes, UTF-8 markers and complex-glyph RGB.
+- Full verification: 23 project native tests across 16 files and 16 PTY scenario
+  groups on both debug and release builds. Committed/pushed as `02b938d` and
+  installed; installed-binary presentation smoke passed.
 
-### T3 — Popup/picker foundation, buffer switcher and Ctrl+W — done
+## T0 — Replace the ME panels — completed
 
-- Normal `,` opens a large popup with a reusable top fuzzy-search widget.
-- Case-insensitive ordered-letter matching; Unicode 16 default full case folding.
-  Keep MRU result order, current first, second row selected initially. Enter chooses.
-- Escape cancels; Up/Down/Page keys select/scroll; query edits never edit documents.
-  Keep input/focus, query, candidate selection and dismissal separate from buffers.
-- Original delivery: Ctrl+W closes the active saved buffer; T3d below adds
-  highlighted-row closing. Otherwise show
-  an error. No implicit save/discard; retain `:kill!` for explicit forced removal.
-- Persist validated MRU order in continuation v3 with v1/v2 import. Keep view IDs,
-  history and typed-buffer fidelity independent; preserve literal comma in Insert.
-- Fix cross-view associated-text suppression, not just Ctrl+W's immediate case.
-- Found/fixed two Nerd formatter issues in dedicated worktrees: empty defaults at
-  the wrap boundary and CST slice-assignment targets. Full gates/install/push and
-  cleanup follow the compiler policy; no ME syntax workaround.
-- Nerd `5535aaf9` / `46c711eb` pushed to their fix branches and retained on local
-  main; each full gate passed (72 passed, 2 platform skips). Both direct installs
-  passed from unchanged libc-removal `174a4576`; integration there remains pending.
-- ME verification: 154 native tests (42 project + 112 imported), all 30 PTY groups
-  on debug/release, format/check/Python compilation and Unicode regeneration
-  idempotence. Installed picker/recovery/Unicode-byte-path checks follow push/install.
+Removed the previous progress, design and feature panels. Created one agreed-task
+tracker. Detailed design and verification evidence remain in repository documents.
 
-### T3a — Multiple CLI files — done
+## Notes
 
-Initial startup/failed-reset policy below is superseded by T3b; opening multiple
-buffers and displaying the first successful argument remains unchanged.
+Dated reconciliation and historical context, newest first.
 
-- Accept `me [-r] [filename ...]`: load all paths into buffers and display the
-  first successful filename. Keep restored work unless reset was requested.
-- Reuse existing buffers/inode aliases and retain history/view state. Keep missing
-  files unwritten until explicit save. Continue after individual open failures;
-  exit 2 only if no buffers remain, preserving any old recovery snapshot.
-- Keep existing option rejection, `-r`, home expansion and byte-safe paths.
-- Verification: 154 native tests (42 project + 112 imported); 31 PTY groups on
-  debug/release. New CLI checks cover first-file display, picker access, aliases,
-  missing files, recovery, partial/all failures, spaces/home/raw bytes and options.
-- Installed multi-file CLI regression/help checks follow commit/push/install.
-
-### T3b — Fresh filename startup and opt-in continuation — done
-
-- Plain `me file1 file2` erases the prior snapshot and loads only those buffers,
-  no extra unnamed buffer. Display the first successful path.
-- Bare `me` restores. Explicit `+filename` restores then adds/reuses files without
-  losing other buffers/history/view state. Strip one plus before path expansion.
-- Reject plain/+ mixtures, `-r`/+ and bare `+` before touching continuation;
-  preserve literal leading-plus paths through `./+name` / `++name` respectively.
-- Erase the snapshot before any opens, even if every path fails; erasure failure
-  is fatal. `-r` also erases. Hold the continuation lock; second instances must
-  never delete the owner's snapshot. Normal checkpointing records new work.
-- Regression PTYs cover old unnamed work, exact buffer counts, bare restoration,
-  +path focus/reuse, mixed-mode safety, failed opens/erase and terminal restoration.
-  Existing recovery/alias tests now explicitly use +paths when restoration is intended.
-
-### T3c — Right-hand buffer preview — done
-
-- Read-only preview follows the highlighted picker entry without switching buffers.
-- Render live in-memory text (including unsaved changes) from the first line,
-  clipping rows/long lines with Unicode/grapheme/tab-safe rendering and no I/O.
-- Preserve all view selections, history and MRU. No matches clear preview.
-- Keep the query full-width; narrow/short screens show only the full-width list.
-- Native and PTY checks cover selection changes, unsaved data versus disk,
-  cancellation/no switching, empty results, Unicode/tabs/controls and resize.
-- T3b/T3c verification: 155 native tests (43 project + 112 imported), all 33 PTY
-  groups on debug/release, format/check/Python compilation/idempotence passed.
-  Installed startup, CLI, preview/picker and help regressions follow push/install.
-
-### T3d — Close the highlighted buffer from the picker — done
-
-- Ctrl+W closes the highlighted buffer while the list is open; outside it, close
-  the active buffer. A query with no matches makes Ctrl+W a no-op.
-- Retain unsaved/new/missing-buffer refusal. The picker stays open on success
-  or refusal, preserving query/caret and the selected row clamped to remaining
-  matches. Rebuild candidate identities and preview after removal; empty results
-  remain open. This refines the initial T3d dismissal behaviour.
-- Closing another buffer preserves active work; closing the active buffer uses
-  the existing MRU fallback, or a fresh empty buffer after the last close.
-- Cover legacy/enhanced input, associated text and release suppression, filtering,
-  dirty active/selected buffers, retained query/selection and last-buffer fallback.
-- Verification: format/check, all 156 native tests, all 34 debug PTY groups,
-  all five release buffer-picker PTY groups, Python compilation and diff checks
-  passed. Pushed and installed at `b5be63e`; installed selected-close smoke passed.
-
-### T4 — File picker and Space leader — done
-
-- Discover and filter file candidates without blocking normal input.
-- Support cancellation and opening/focusing a selected file.
-- Settle discovery roots, matching, hidden/ignored files and symlink policies.
-- Reuse T3; retain Linux filename fidelity and validate stale candidates.
-
-Agreed delivery: startup-folder root, Unicode case-insensitive subsequence
-matching, Normal Space Space/`:files`, all hidden/ignored files included, and
-file/directory symlinks followed with ancestry-based cycle detection. The Space
-leader shows its known-key menu after one second. Other roots, toggles and
-previewing unopened contents are separate choices.
-
-Discovery uses a cancellable child and non-blocking pipe; query filtering and
-candidate publication advance in bounded simulation batches. Reopening scans
-fresh; no-match/stale/error cases retain the popup. Existing buffers are reused,
-unsaved work survives cancellation/opening, and Ctrl+W never closes a file row.
-
-Verification: installed Nerd `c80d7775` on `remove-linux-libc`; formatting,
-checking, all 159 native tests (47 ME + 112 imported), all 36 debug and 36 release
-PTY groups, Python compilation and diff checks passed. Both ME profiles have no
-ELF shared-library dependencies or interpreter. Release installation uses
-`just install`; the focused installed picker checks cover both new PTY groups.
-
-
-### T4a — Ctrl+HJKL navigation — done
-
-- Ctrl+H/L mirror Ctrl+Left/Right word movement; Ctrl+J/K mirror Ctrl+Down/Up
-  scrolling. Preserve interaction mode and existing count/Shift behaviour.
-- Use enhanced key reports; retain ambiguous legacy Backspace/Enter behaviour.
-- Suppress associated text and ignore releases while retaining repeats.
-- Verified formatting/type checking, 160 native tests (48 ME + 112 imported),
-  all 37 debug PTY groups and the focused release Ctrl+HJKL group, plus Python
-  compilation and diff checks. Installation uses the tested release build.
-
-### T4b — Sliding Space menu overlay — done
-
-- Show the Space menu as a styled overlay sliding up from the bottom, retaining
-  the one-second delay and immediate Space Space action.
-- Preserve underlying views/messages and mask native/composite text underneath.
-- Prepare declarative grouped sequences, path headings and parent navigation.
-- Historical: Space b d was illustrative; T58 now assigns buffer diagnostics.
-- Verified formatting/checking, 162 native tests (50 ME + 112 imported), all 38
-  debug and 38 release PTY groups, Python compilation and diff checks. A rendered
-  PTY preview was visually checked; release installation uses `just install`.
-- Follow-up: reduce the menu delay to one second. Native checks cover the
-  999/1,000 ms boundary; focused debug overlay/file-picker and release overlay
-  checks verify the updated timing.
-
-
-### T5 — Split-pane UI — done
-
-- Support pane creation, focus and closing, with independent views of shared text.
-- Keep shared buffer history and semantic position adjustment across views.
-- Space w opens the Windows submenu: h splits side by side; v above/below;
-  s chooses the longest axis, accounting for terminal cell proportions; c closes
-  the current pane; w picks a file before automatic splitting.
-- Space h/j/k/l or Space plus cursor keys focus the corresponding neighbour.
-  Stay put when none exists; do not wrap.
-- h/v/s share the current buffer with a new independent view and focus it.
-- Closing a pane keeps its buffer open. Keep the last pane rather than quitting.
-- Space w w creates/focuses a pane only after a successful file selection/open;
-  cancellation or failure preserves the layout. Space Space stays as it is.
-- Document initial ratios, minimum sizes, neighbour ties and resize policy while
-  implementing. See design §28 and questions for the agreed scope.
-- Implemented as a bounded split tree with one view per leaf and global overlays.
-  Continuation v4 retains tree/focus/views; versions 1–3 migrate to a single pane.
-  Buffer deletion rebinds affected panes without collapsing the layout.
-- Initial policy: equal splits, one-cell dividers, 12 columns by 4 rows minimum,
-  at most 16 panes. Small terminals retain the tree and show the focused pane.
-  Directional ties use facing-edge distance, physical centre and stable slot.
-- Verified 166 native tests (54 ME + 112 imported), all 40 debug and 40 release
-  PTY groups, format/type checking, Python compilation, diff checks and a rendered
-  three-pane preview. The final relative-status-path refinement has native and
-  focused debug/release pane coverage. Required release installation follows
-  commit/push, with both pane groups checked against the installed executable.
-
-### T5a — Pane feedback, split naming and terminal exit — done
-
-- Brighten the focused pane background, including blank space and composite glyphs.
-- Correct Space w h to side by side and Space w v to above/below. Retain automatic
-  orientation and existing layouts; make menu/help descriptions unambiguous.
-- Fix queued/delayed terminal reports reaching the shell on exit, in Nerd std.term.
-  Verify normal, forced and signal exits with clean subsequent shell input.
-- Nerd terminal cleanup `68c2f47d` and assertion-value fix `2b3f6987` each passed
-  the full 77-stage gate with two platform skips. Both are pushed on their fix
-  branches and remove-linux-libc, integrated into local main and installed directly
-  in ~/nerd on remove-linux-libc. Completed worktrees/local branches are removed.
-- ME verification: 166 native tests, all 41 debug and 41 release terminal groups,
-  formatting/type checking/idempotence, Python compilation and diff checks passed.
-  A rendered preview was visually checked. Required ME installation follows
-  commit/push, with installed exit/pane/leader smoke checks.
-
-### T5b — Ctrl+W closes the focused pane — done
-
-- Ordinary Ctrl+W uses pane closing rather than buffer deletion. Collapse only
-  the focused pane, retaining buffers and unsaved work; keep the last pane open.
-- Preserve other panes' buffer identities and navigation, including shared views.
-- Retain selected-buffer deletion/refusal inside the buffer popup and :kill[!].
-- Regression coverage includes three distinct buffers, shared/unsaved buffers,
-  legacy control bytes, enhanced reports, ignored releases and paired text.
-- Verification: 167 native tests (55 ME + 112 imported), all 42 debug PTY groups
-  and all eight release pane/buffer-picker groups passed. Formatting is
-  idempotent; type checking, Python compilation and diff checks passed. The final
-  prompt-cancellation preservation also passed native and focused release checks.
-- Required commit/push and release installation follow verification, with installed
-  Ctrl+W pane and selected-buffer popup regression checks.
-
-### T5c — Ctrl+N creates an unnamed buffer — done
-
-- Create/focus a new unnamed buffer in the current pane. Originally entered
-  Insert; T17 supersedes that policy with Normal.
-- Preserve existing buffers, unsaved work and other panes.
-- Support legacy and enhanced reports; ignore releases and suppress paired text.
-- Retain normal continuation and popup input scope; reject counts.
-- Verified 168 native tests (56 ME + 112 imported), all 43 debug terminal groups,
-  the release Ctrl+N scenario, type checking, idempotent formatting, Python
-  compilation and diff checks. Required commit/push and release installation
-  follow, with the installed new-buffer scenario checked afterwards.
-
-### T6 — Explicit repeat recording and playback — done
-
-- Implement the agreed recording/replay direction in design §12: Normal-state
-  `[` starts recording, `]` ends it and `.` replays; brackets remain text in Insert.
-- Recording uses normal individual undo units; one replay is one undo unit.
-- Preserve the agreed failure policy: retain completed edits as a single undoable
-  group and report the failure, rather than automatically rolling them back.
-- First scope: current-buffer editing/navigation and one recording per session,
-  reusable in another buffer. Capture semantic mode/selection changes, correct
-  recipes on undo/redo, refuse file/pane/buffer/Space actions and retain grouped
-  history in continuation. Initial policies and bounds are in design §32.
-- Verified 176 native tests (64 ME + 112 imported), all 45 debug and 45 release
-  terminal groups, and final focused repeat checks on both profiles, including
-  count refusal. Formatting is idempotent; type checking, Python compilation
-  and diff checks passed. Required commit/push and release installation follow,
-  with installed recording/failure PTY scenarios checked afterwards.
-
-Language intelligence, desktop clipboard and configuration are not added to this
-queue by implication.
-
-
-### T7 — Normal d deletes — done
-
-Historical delivery: T8 supersedes unselected single-d behaviour after Matt's
-pending-command clarification; selected d remains immediate.
-
-- Bind Normal d to the existing Delete command: selection or one forward grapheme.
-- Keep Normal, clipboard contents, ordinary undo/redo and repeat integration.
-- Retain literal d in Insert/prompts/pickers and existing Ctrl+D duplication.
-- Follow existing Delete behaviour at line endings/EOF and for unsupported counts.
-- Verified 177 native tests (65 ME + 112 imported) and the focused Normal d PTY
-  scenario on debug/release builds. Coverage includes Unicode graphemes, selected
-  text, EOF, clipboard preservation, undo/redo, repeat, literal Insert/prompt text
-  and unsupported counts. Formatting/idempotence, type checking, Python compilation
-  and diff checks passed. Required commit/push and release installation follow,
-  with the installed deletion scenario checked afterwards.
-
-
-### T8 — Pending d and counted dd line deletion — done
-
-- d immediately deletes an existing selection; otherwise it waits for dd.
-- dd deletes the current line; a numeric prefix such as 3dd deletes that many.
-- Show pending d/count, allow Escape cancellation, and preserve Insert literals.
-- Keep clipboard, one-operation undo, shared views and semantic repeat support.
-- See design §34 for cancellation, final-line/BOM/ending and explicit-count policies.
-- Verified 180 native tests (68 ME + 112 imported), all 47 debug and 47 release
-  terminal groups, plus final focused deletion checks on both profiles for the
-  explicit-count/selection refinement. Formatting is idempotent; type checking,
-  Python compilation and diff checks passed. Required commit/push and installation
-  follow, with installed deletion checks afterwards.
-
-### T9 — Modes M1: foundation and Markdown — in progress
-
-- Introduce customisable systems based on recognised file type.
-- Modes determine LSP, formatting, syntax highlighting, indentation and related
-  file-type behaviour and provider choices.
-- First modes milestone: foundations plus Markdown support as the first mode.
-- Add LF/CRLF and recognised file type to the status line.
-- Matt requested implementation of Markdown support after activating T9.
-- Built-in delivery: case-insensitive .md/.markdown recognition, buffer-owned
-  revision-cached source highlighting shared by panes, actual LF/CRLF/MIXED/NONE
-  status, Plain Text fallback and two-space Markdown indentation fallback.
-  Existing indentation detection and Enter behaviour remain in use.
-- Successful save-as and restoration rederive mode; failed/cancelled saves retain
-  it. Narrow panes prioritise existing status and warnings over added metadata.
-- Configuration/schema, overrides and LSP/formatter providers remain open T9 work;
-  this delivery does not complete the whole customisable modes milestone.
-- Agreed follow-up: fully optional buffer-owned line metadata and incremental
-  Markdown highlighting. Then begin LSP support with Nerd mode (T16).
-  Other later modes milestones remain unscoped; the macro follow-ups are delivered by T49 below.
-  See design §35 and questions.
-- Built-in delivery verified with 187 native tests, all 57 debug terminal groups
-  and nine focused release groups, plus final Markdown/lexer regression checks.
-  Type checking, idempotent formatting, Python compilation and diff checks passed.
-  Required commit/push and release installation follow; detailed evidence is in
-  ms1-progress.
-- Incremental follow-up delivered: optional typed line metadata, edit-derived
-  invalidation, line-relative spans and propagation until lexer state converges.
-  Plain Text allocates no cache; panes share analysis. Setext dependencies and
-  fences are retained. Document projection/index rebuilding remains linear.
-- Verified 189 native tests, all 58 debug terminal groups and 13 focused release
-  groups, including full-analysis comparisons through batched edits/history and
-  real terminal fence/setext undo. Type checking, idempotent formatting, Python
-  compilation and diff checks passed. Required commit/push/install follow, with
-  installed Markdown checks afterwards. T16 is the next agreed mode/LSP work.
-
-
-
-### T10 — Cancel unfinished recordings — done
-
-- Ctrl+G cancels in Normal or Insert without reverting edits or replacing the
-  previous completed macro. Keep the current interaction state.
-- Quitting cancels the draft; `:q`, `:q!`, `:wq` and terminal signals preserve
-  their ordinary continuation/save/discard behaviour.
-- `[]` clears the completed macro. Release and paired text events act once;
-  cancellation also clears pending counts/delete commands.
-- Verified 181 native tests (69 ME + 112 imported), all 48 debug terminal
-  scenarios, release cancellation and both repeat scenarios, idempotent formatting,
-  type checking, Python compilation and diff checks. Required commit/push and
-  release installation follow, with installed cancellation checked afterwards.
-
-### Agreed bug follow-ups — delivered by T49
-
-- Persist completed macros across restarts and record `:` commands for playback;
-  quitting must discard the draft and preserve the previous macro.
-- Delivered and installed by T49; this is no longer a pending task.
-
-### T11 — Backspace retains Insert — done
-
-- Ordinary, legacy and Ctrl+Backspace preserve the interaction state, including
-  at the start of a buffer or in an empty buffer.
-- Preserve existing grapheme/word deletion, selection, history and prompt behaviour.
-- Verified typing immediately afterwards, including macro playback and empty-buffer
-  no-ops, across ordinary/legacy/enhanced reports and paired release events.
-- The new terminal regression fails against the previous installed release.
-  All 181 native tests and four focused terminal groups on both debug and release
-  passed, including existing word-deletion and repeat checks. Formatting is
-  idempotent; type checking, Python compilation and diff checks passed.
-  Required commit/push and installation follow, with installed Backspace checked
-  afterwards.
-
-
-### T12 — Backspace selection rules and legacy reports — done
-
-- Insert Backspace deletes backwards or removes the selection; Normal Backspace
-  only removes a selection, with no effect on text/caret/history otherwise.
-- Legacy 0x08 and 0x7f both mean ordinary Backspace. Explicit Ctrl+Backspace retains
-  word deletion in Insert and selection-only deletion in Normal.
-- Retain interaction state, selection replacement, history, prompt editing and
-  playback; keep the existing Insert Tab-space grouping policy.
-
-- Verified 181 native tests and six focused terminal groups on both debug and
-  release (both Backspace groups, word deletion, both repeat groups and Normal
-  deletion). The new Normal no-selection regression fails on the previous release.
-  Formatting is idempotent; type checking, Python compilation and diff checks
-  passed. Required commit/push and installation follow, with installed Backspace
-  checked afterwards.
-
-
-### T13 — Confirm existing save-as targets — done
-
-- :w/:ww to a different existing target show File <file> exists - save? (Y/N).
-- Resolve home-relative/relative/absolute paths consistently. Y saves and
-  reassociates; N/Escape preserve target and buffer path. Same-inode aliases use
-  ordinary save/conflict rules; :w! remains explicit force.
-- Revalidate source revision and approved target identity, metadata and bytes.
-  Keep confirmation input isolated and resume :wq only after successful approval.
-- Verified 181 native tests and six debug plus six release terminal groups,
-  including relative/home/absolute paths, spaces, completion, cancellation,
-  reassociation, same-inode aliases, symlink retargeting, target/source changes and
-  :wq continuation. Type checking, idempotent formatting, Python compilation and
-  diff checks passed. Required commit/push and installation follow, with an
-  installed confirmation check afterwards.
-
-### T14 — Refuse :q with unsaved changes — withdrawn
-
-Delivered in 14e9410, then withdrawn by Matt after recalling snapshot recovery.
-Ordinary :q should checkpoint unsaved work and quit, as it did before T14.
-
-### T15 — Restore snapshot-based :q — done
-
-- Restore ordinary :q checkpointing unsaved/unnamed work before exit.
-- Keep refusal on checkpoint failures and for unsafe non-persisting sessions.
-- Keep macro draft cancellation, :wq/:q! behaviour and T13's overwrite confirmation.
-
-- Verified 181 native tests and nine focused terminal groups on both debug and
-  release, including actual :q recovery, unnamed work, macro cancellation,
-  checkpoint failures, non-persisting sessions and overwrite confirmation.
-  Type checking, idempotent formatting, Python compilation and diff checks passed.
-  Required commit/push and installation follow, with installed recovery and
-  confirmation checked afterwards.
-
-
-### T16 — Nerd mode and LSP support — first delivery complete; further services queued
-
-- Recognise `.n` as Nerd, use detected indentation or a four-space fallback,
-  and provide incremental stateful lexical highlighting through an optional
-  typed cache shared by panes. Handle comments, strings/triple strings, packed
-  integers and nested interpolation without regex matching or source mutation.
-- Start the installed `nerd lsp` lazily for named Nerd buffers. Keep bounded,
-  non-blocking protocol transport independent of syntax metadata. Synchronise
-  opens, full-content changes and closes using document revisions/versions.
-- Show current diagnostics in the gutter and wide status line; `:diagnostics`
-  displays details and `:lsp-restart` retries failures. Suppress stale results
-  across every open Nerd buffer, including dependency edits. Crash/timeout and
-  malformed-message handling preserve editing; teardown is bounded and reaped.
-- First-delivery defaults and limits are in design §35. Completion, hover,
-  additional navigation and provider/recognition configuration remain later
-  scope; T18 adds Nerd formatting on save and T20 adds go-to-definition/history. This does not select a Markdown provider.
-- Three independently reproduced Nerd bugs took priority: indexed compound
-  assignments, array-field indices mistaken for box type arguments, and packed
-  literals hiding source tests. Dedicated worktrees and complete compiler gates
-  precede direct installation from the existing libc-fix branch. Detailed
-  evidence and final ME verification are recorded in MS1 progress.
-- Verified: 195 native tests, all 62 debug terminal groups and eight focused
-  release groups passed. Type checking, formatting idempotence, Python compilation
-  and diff checks passed. Commit/push and release installation complete this slice;
-  the installed Nerd scenarios and release-binary identity are checked afterwards.
-
-### T17 — Normal initial state, intelligent indentation and character cuts — done
-
-- Always begin new/opened/restored buffers in Normal, including Ctrl+N and
-  empty/BOM-only files; merely focusing existing work retains its state.
-- Intelligent Enter/o/O indentation: retain whitespace and local line endings,
-  add lexical Nerd delimiter rules and Markdown list/quote/task continuation.
-  Keep generated edits as single undo units and update shared views.
-- `x` without selection cuts one complete grapheme, including indivisible CRLF,
-  into the characterwise clipboard. EOF preserves clipboard/history.
-- Initial implementation details are in design §36; general mode configuration
-  remains open. This supersedes empty-buffer Insert and no-auto-indent policies.
-- Verified: 199 native tests (87 ME + 112 imported), all 64 debug terminal
-  groups and five focused release groups passed. Type checking, idempotent
-  formatting, Python compilation, UTF-8 and diff checks passed. Commit/push and
-  release installation complete this slice; installed editing smoke follows.
-
-
-### T18 — Format Nerd files on save — done
-
-- Run the installed `nerd format` on a private copy before committing all Nerd
-  saves, including clean buffers and save-as into `.n`.
-- Retain overwrite approval and revalidation, atomic replacement and source edits
-  on formatter failure. Keep successful formatting undoable and repair all views.
-- Formatting runs outside the terminal loop with a 30-second child deadline,
-  isolated standard descriptors and cancellation/timeout termination/reaping.
-  Guard revisions/target identity and serialise save-and-quit; see design §37.
-- Verified: 201 native tests (89 ME + 112 imported), all 68 debug terminal
-  groups and eight focused release groups passed. Nerd picker fixtures now
-  expect the formatter's trailing newline; affected/remaining groups passed on
-  rerun. Type checking, idempotent formatting, Python compilation, UTF-8 and
-  diff checks passed. Required commit/push and installation follow; the panel
-  records the final revision and installed smoke results.
-
-
-### T19 — Verify formatting undo and recovered history — done
-
-- Keep existing self-contained before/after undo records; do not introduce
-  external snapshot files or change continuation/exit semantics.
-- Verify edits before/after multiple formats, full undo/redo, byte-offset changes,
-  UTF-8/endings, and checkpoint recovery at every applied history position.
-- Exercise real terminal undo/redo and restart with both undo and redo entries;
-  confirm memory history operations preserve disk bytes and the saved baseline.
-- Cover unchanged saves preserving redo and reformatting replacing its redo branch.
-- Verified: all 202 native tests (90 ME + 112 imported) and four focused
-  terminal groups on both debug and release passed: formatting history,
-  formatting save, continuation recovery and undo carets. Type checking,
-  idempotent formatting, Python compilation, UTF-8 and diff checks passed.
-  No runtime/history-alignment fix was needed; the release binary is unchanged.
-  Commit/push and installation follow; the panel records installed verification.
-  See design §38 for scope and behaviour.
-
-### T20 — Go-to-definition and cursor navigation history — done
-
-- Normal `g` is the go-to prefix; implement `gd` using the installed Nerd LSP.
-- Alt+Left/Right move backwards/forwards through jump cursor positions.
-- Reuse buffers, retain other pane views and guard asynchronous responses.
-- Verify same/cross-file jumps, return positions, history branching, UTF-16,
-  failed targets and responses delayed across navigation/editing. See design §39.
-- Verified 208 native tests (96 ME + 112 imported), all 71 debug terminal groups,
-  and six final focused groups on both debug and release using the updated
-  installed Nerd. Type checking, idempotent formatting, Python compilation,
-  UTF-8 and diff checks passed. Required commit/push/install follow.
-- Nerd UTF-16/JSON surrogate fixes passed its complete gate (77 passed, zero
-  failures, two skips), were pushed and installed directly from `~/nerd` on
-  `remove-linux-libc` at `428d6826`. Local Nerd main is integrated; remote Nerd
-  main is unchanged. The completed worktree/local branch have been removed.
-
-### T21 — Navigation and selection follow-ups — done
-
-- F2/:rename with an affected-file/edit preview and Apply/Cancel choice.
-- `*`: next instance of the word under the cursor.
-- `%`: matching brace.
-- `f<character>`: monochrome buffer with highlighted labels replacing visible
-  matches; one-key selection, or two-character labels when required. `fse`
-  jumps to the `s` labelled `e`. Presentation only; never alter buffer bytes.
-- The user settled interaction policies; detailed behaviour and initial bounds
-  are in design §43/questions.
-- Verified: 224 native tests (112 ME + 112 imported), all 78 debug terminal
-  groups and 15 focused release groups passed. Real Nerd tests cover Unicode
-  and imported cross-file rename, preview/cancel, saves and undo/redo; transport
-  fixtures cover delayed/stale replies, document versions and disk races.
-  Native checks cover all-buffer preflight, malformed/overlapping ranges,
-  clipping, monochrome/wide-glyph masking and resize cancellation.
-- Type checking, idempotent formatting, Python compilation, UTF-8 and diff
-  checks passed with installed Nerd `1f3e4478` from published main. Required
-  commit/push/install follow; final revision and installed checks are recorded
-  on the sole panel. No Nerd changes were needed for T21.
-
-### T22 — Word movement and Shift selection — done
-
-Uppercase selection policy superseded by T23; lowercase movement remains.
-
-- Deliver before the T21 navigation work: lowercase `w/e/b` move; `W/E/B`
-  extend selection using the corresponding word-start/end/backwards motion.
-- Keep counts, anchor/reversal behaviour, Unicode/grapheme safety, Insert/prompt
-  literal input and macro support. Initial boundary policy is in design §41.
-- Replace terminal fixture uses of the former whole-word `w` binding with the
-  appropriate explicit Shift selection before deletion/copy.
-- Verified: 211 native tests (99 ME + 112 imported) and seven focused terminal
-  groups on both debug and release passed: word motions, normal deletion,
-  counted line deletion, macro failure/playback, Ctrl+HJKL and HJKL/line selection.
-  Type checking, idempotent formatting, Python compilation, UTF-8 and diff
-  checks passed. Required commit/push and installation follow; installed
-  verification and the final revision are recorded on the sole panel.
-
-### T23 — Whole-word W selection and Ctrl+Q — done
-
-- Keep lowercase `w/e/b`; `W` selects the whole current word initially, then
-  extends through the next word per press/count. Remove Normal `E/B` bindings.
-- Preserve Unicode/BOM safety, counts, reversed selection spans and recording.
-- Ctrl+Q invokes `:q` semantics, including snapshots, non-persisting/checkpoint
-  failure safeguards, pending UI input and recording cancellation. See design §42.
-- Verified: 214 native tests (102 ME + 112 imported), nine focused debug and
-  nine release terminal groups passed: word motions, Ctrl+Q, normal/line deletion,
-  macro failure/playback, recovery, confirmation recovery and picker recovery.
-  Type checking, stable formatting, Python compilation, UTF-8 and diff checks
-  passed. Required commit/push/install follow; final revision and installed
-  verification are recorded on the sole panel.
-- Nerd formatter UTF-8 boundary fix `b7a92b00` passed its full gate (77 passed,
-  zero failures, two skips), was pushed on its fix/libc branches and installed
-  directly from `~/nerd` on `remove-linux-libc`. Local Nerd main is integrated;
-  remote Nerd main is unchanged. Completed worktree/local branch removed.
-
-
-### T24 — F2 terminal compatibility — done
-
-- Fix F2 failing to reach rename when terminals send CSI or tilde forms instead
-  of SS3. Correct Nerd's terminal decoder rather than add an ME workaround.
-- Cover legacy and enhanced F2 press/release reports through the real editor
-  input path, including cancellation and ordinary rename preview/apply/undo.
-- Nerd fix `d34a821d` passed the complete gate (79 passed, zero failures, two
-  platform skips), formatting and all 110 terminal-module/imported native tests.
-  Pushed to `agent/fix/term-function-keys` and `agent/main`, then installed
-  directly from `~/nerd` on `main`. Installed compiler/modules match the source
-  release; the clean merged worktree and local temporary branch are removed.
-- ME type checking and all 225 native tests (112 ME + 113 imported) passed.
-  Final terminal/release and installation evidence is in ms1-progress and the
-  sole agreed-task panel.
-
-
-### T25 — Rename presentation and occurrence highlights — done
-
-- Prefill and select the current Nerd identifier in a dedicated rename field;
-  retain entered names with validation feedback and show pending work.
-- Use a bottom preview overlay with counts, grouped before/after snippets,
-  persistent Apply/Cancel controls and scrolling; preserve underlying panes.
-- Highlight the server-confirmed occurrence ranges in every visible affected
-  pane while the preview is open; never highlight unrelated spelling matches.
-- Retain snapshot/version checks, cancellation, unsaved edits, caret/focus and
-  one undo unit per buffer. Enter applies the preview; Y/N remain aliases.
-- Nerd fix `ff1efe32` corrects premature inference of returned local slices
-  inside pattern bindings. Its full gate passed (79 stages, zero failures, two
-  platform skips). Pushed on `agent/fix/pattern-return-local` and `agent/main`,
-  installed directly from `~/nerd` on `main`; completed worktree/local branch
-  removed. ME uses the installed compiler without a workaround.
-- Verified: all 228 native tests (115 ME + 113 imported), all 79 debug terminal
-  groups, eight focused release groups and the three final debug rename groups
-  passed. Type checking, reviewed source formatting, Python compilation, UTF-8
-  and diff checks passed. Rendered preview inspected. Required ME commit/push
-  and release installation follow; final revision and installed checks are
-  recorded on the sole panel. Details: design §44 and ms1-progress.
-
-
-### T26 — Rename entry beside the symbol — done
-
-- Float the existing selected-name field near the source caret, below when it
-  fits and above otherwise; clamp to the focused pane at its edges.
-- Keep pane geometry, source position, name editing and validation unchanged.
-  Show feedback and Enter/Escape hints inside the popup; mask covered glyphs.
-- Preserve the bottom review overlay and semantic highlights after Enter.
-- Verify split panes, horizontal scrolling, edge placement, tiny/resized
-  terminals, selected text, cancellation, validation and ordinary rename undo.
-- Verified: all 229 native tests (116 ME + 113 imported), 11 focused debug
-  terminal groups and the same 11 release groups passed. Coverage includes
-  rename UX/transport/real Nerd, command completion, buffers, leader menu,
-  presentation, grapheme resize and pane controls. Type checking, reviewed
-  formatting, Python compilation, UTF-8 and diff checks passed. Rendered popup
-  inspected. Required commit/push and release installation follow; final
-  revision and installed rename checks are recorded on the sole panel.
-
-
-### T27 — Apply Nerd rename without a preview step — done
-
-- Enter in the floating name field, or `:rename name`, requests the LSP rename
-  and immediately applies the validated reply without another confirmation.
-- Keep name feedback/recovery, stale-state cancellation, all-target validation,
-  unsaved edits, pane focus and one undo unit per affected buffer.
-- Retain preview machinery for possible future modes; Markdown policy remains
-  undecided and no Markdown rename is added.
-- Verify field confirmation, direct commands, enhanced Enter, real Nerd and
-  cross-file application/undo, invalid replies and delayed cancellation.
-- Verified: all 229 native tests and all four focused rename terminal groups
-  passed in debug and release, including real Nerd and cross-file undo.
-  Type checking, reviewed source formatting, Python compilation, UTF-8 and
-  diff checks passed. Commit/push and release installation follow; final
-  revision and installed checks are recorded on the sole agreed-task panel.
-
-
-### T28 — Restore semantic highlights during rename entry — done
-
-- Highlight server-confirmed occurrences across visible affected panes while
-  the floating name field is open; exclude unrelated spelling matches.
-- Discover ranges with a read-only same-name LSP request, preserving text,
-  undo history and input typed before its reply.
-- Keep Enter as the single confirmation, immediate validated application and
-  per-buffer undo. Escape cancels pending discovery and the field together;
-  discard stale/late replies and clear highlights on cancellation/application.
-- Verify real Nerd, shared panes, unchanged edits, delayed discovery, early
-  confirmation, cancellation and existing rename transport/error/undo paths.
-- Verified: all 230 native tests (117 ME + 113 imported) and all five focused
-  rename terminal groups passed in debug and release, including real Nerd.
-  Type checking, reviewed formatting, Python compilation, UTF-8 and diff checks
-  passed. Required commit/push and release installation follow; final revision,
-  installed rename checks and binary identity are recorded on the sole panel.
-
-
-### T29 — Keep labelled find active when Shift is pressed — done
-
-- Ignore standalone modifier-key events during character entry and label
-  selection; allow `fS` to find uppercase S in enhanced keyboard protocols.
-- Preserve case-sensitive matches, source/undo state and ordinary cancellation.
-- Reproduce against the prior installed binary; verify both Shift keys,
-  press/repeat/release reports, uppercase targets, labels and cancellation.
-- Verified: all 231 native tests (118 ME + 113 imported) and four focused
-  terminal groups in debug and release passed: modifier-aware labelled find,
-  existing labelled find, enhanced key actions and keyboard diagnostics.
-  Type checking, reviewed formatting, Python compilation, UTF-8 and diff
-  checks passed. Commit/push and release installation follow; final revision,
-  installed checks and binary identity are recorded on the sole panel.
-
-
-### T30 — Tab accepts filename completion — done
-
-- Tab accepts the selected filename like Enter; accepting a directory continues
-  completion into it, stopping at the next ambiguous choice.
-- Retain live filtering, zero-match handling, Up/Down choice, command-name
-  cycling and the separate Enter required to execute the command.
-
-### T31 — Indented line changes with cc and qc — done
-
-- Make unselected c pending; cc changes the current line and qc changes the
-  linewise selection, retaining indentation and a line separator.
-- Enter Insert at the retained indentation. Keep word/character selection c,
-  cancellation, undo and recording; cover CRLF, tabs, empty/last/multiple lines.
-
-### T32 — Reduce test invocation frequency — done
-
-- Keep writing regression tests. Use relevant focused checks as needed, with a
-  full native/terminal run roughly every 8–10 implementation rounds or sooner
-  when broader validation is warranted. Avoid routine duplicate matrices.
-- Policy recorded in AGENTS.md and docs/testing.md, with a manual cadence and
-  honest last-full-run evidence. Interrupted the queued full run for T30/T31;
-  use focused validation instead. This changes testing policy, not coverage.
-
-T30/T31 verification: two focused native line-change tests and five release
-terminal groups passed (Tab completion, existing file completion, cc/qc,
-live filtering and command completion). Type checking, reviewed formatting,
-Python compilation, UTF-8 and diff checks passed. Full suites and repeated
-build matrices were deliberately not run under T32. Commit/push and installation
-follow; final revision and installed binary identity are recorded on the panel.
-
-
-### T33 — Rank file-picker matches — done
-
-- Exact basenames, prefixes, substrings and compact fuzzy filename matches
-  precede path-only matches; slash queries rank full paths. Keep Unicode folding,
-  deterministic shorter-path/alphabetical ties and buffer MRU order.
-- Merge ranked discovery batches, follow the best result by default, retain
-  deliberate selected identity and reset it on query edits.
-- Nerd fix ce8cf2af corrects comparison-pattern lookahead consuming a following
-  on statement's arrow. Both parsers are fixed; runtime/formatter regressions and
-  its full gate passed (79 passed, zero failures, two platform skips). Pushed on
-  agent/fix/format-return-comparisons and agent/main; installed directly from
-  ~/nerd on main. Clean merged worktree/local branch removed. No ME workaround.
-
-### T34 — Replace the final pane with an empty buffer — done
-
-- Ctrl+W/Space w c leaves the last pane displaying a fresh unnamed Normal buffer,
-  retaining the previous buffer, unsaved edits and undo history as hidden work.
-- Already fresh empty unnamed panes do not create repeated empty buffers.
-- Add native coverage and update the existing Ctrl+W terminal regression.
-
-T33/T34 verification: three focused native file-ranking tests and two release
-terminal groups (ranking and Ctrl+W panes) passed. Type checking, reviewed
-formatting with installed Nerd ce8cf2af, Python compilation, UTF-8 and diff checks
-passed. Native final-pane regression added for later suite runs. No full ME
-suite or repeated build matrix was run, following T32. Required commit/push and
-installation follow; final revision and binary identity are recorded on the panel.
-
-### T35 — C mode and incremental source highlighting — done
-
-- Recognise `.c`/`.h`; highlight C tokens, comments, literals and preprocessor
-  directives using optional shared document metadata and existing syntax styles.
-- Tokenise joined backslash-continuation groups, map spans to physical source
-  lines and propagate edits until unchanged lexer state converges.
-- Make `%` ignore comments and strings; keep identifiers neutral, byte-preserving
-  saves and no new dependencies. C LSP/formatter selection remains future work.
-- Added lexical, mode recognition, incremental/history and terminal regressions.
-  Four focused native tests and the release C terminal scenario passed; type
-  checking, reviewed formatting, Python compilation and diff checks passed.
-  No full-suite run this round (T32 cadence round three). Commit/push and
-  installation evidence are recorded on the sole agreed-task panel.
-
-### T36 — Windows port — done
-
-- Native Windows IO, locking, discovery and child processes use platform blocks;
-  shared editing and `std.term` remain common to both platforms.
-- Windows uses UTF-16 APIs, atomic replacements, nonblocking pipes and owned jobs.
-- Matt authorised integrating compiler prerequisites directly into `~/nerd` on
-  its existing `fix-impl-target-signatures` branch. Commit `ffc76657` restores the
-  required compiler/runtime fixes; `28bd1b51` assertion and formatter fixes keep
-  native tests and source formatting correct. The unrelated image-viewer edit
-  is preserved. Compiler branches are backed up on `hub`; the final compiler
-  is installed directly from `~/nerd` after its full test/format/install gate.
-- Initial Windows debug/release and ConPTY checks passed. The final native suite
-  passes 221 tests with this checkout's matching modules (the earlier isolated
-  compiler included additional module tests and reported 235).
-- `windows-support` is pushed to origin; installation uses `just install`.
-- PanelCraft returned “Space not found”; this document remains the task record.
-
-### T37 — Compact LSP status and F12 definition — done
-
-- Show `LSP…` while starting, `LSP~` while synchronising, `LSP` when current and
-  `LSP!` on failure in named Nerd buffers, including panes at least 24 columns.
-  Narrow Nerd panes use the compact mode badge; wide panes retain diagnostics.
-- F12 aliases Normal-mode `gd`, with the same asynchronous lookup/history;
-  modifiers and release events are ignored, and counts are rejected.
-- All 221 native tests pass, including lifecycle rendering at 24/40/80 columns
-  and F12 handling. Release ConPTY passes a real F12 jump plus LSP status,
-  Unicode/CRLF saves, continuation, discovery and formatting.
-
-
-### T38 — Sliding LSP issues panel — done
-
-- Matt requested a scrolling issues panel sliding up like the Space menu.
-- Manual access through Space d or `:diagnostics`; live server state/failure
-  details and current diagnostics wrap inside an opaque bottom overlay.
-- Up/Down, PageUp/PageDown, Home/End scroll; Escape closes. Input is consumed,
-  existing pane geometry/message/caret retained, and tiny terminals stay bounded.
-- All 223 native tests and release Windows ConPTY passed. The terminal check
-  exercises opening, scrolling, blocked typing, closing/reopening and unchanged
-  saved contents after process exit. Reviewed formatting and diff checks passed.
-- No Nerd changes required. The PanelCraft space remains unavailable.
-
-
-### T39 — LSP slow-work handling, stage 1 — done
-
-- Replace fatal ten-second startup/analysis timeout with soft pending status and
-  elapsed time; preserve failures for actual server/transport/protocol errors.
-- Process incoming replies before definition/rename expiry, respecting the
-  four-frame budget and deferring expiry while complete frames remain queued.
-- Ignore late replies after completion/expiry. No server cancellation/progress
-  architecture or Nerd changes in this stage.
-- Five focused native regressions passed. The delayed Windows fake-server test
-  passed slow startup/analysis, editing, stale-batch recovery and actual server
-  exit failure; the previous installed build failed its startup-delay baseline.
-
-### T40 — Windows main integration, new-file status and clipboard — done
-
-- Merge main `cecee53` into windows-support, preserving the Windows port and
-  portable LSP behaviour; retain Linux terminal coverage imported by main.
-- New unsaved named buffers no longer acquire a false ?missing warning.
-  Deleted previously saved files still report missing. Empty/no-separator
-  buffers show LF; existing CRLF/mixed contents are preserved.
-- Windows y/x/v copy, cut and paste use Unicode system text. Linewise metadata
-  survives only while the clipboard sequence still matches ME's copy.
-  Busy/non-text clipboards report errors; failed export does not cut text.
-- 226 native tests and release Windows ConPTY pass. Baseline installed build
-  reproduced ?missing/NONE for absent main.n; fixed build passed new-file,
-  LF-save and backing-file-deletion checks. Live clipboard round-trip remains
-  unverified: non-text user formats preserved, private window station denied.
-- PanelCraft returned Space not found; this document is the task record.
-
-
-### T41 — Rich diagnostics and inline summaries — done
-
-- Preserve full multiline LSP messages and related notes/help in the scrolling
-  issues panel; decode ANSI colours into display cells.
-- Red error triangle (amber for other severities), with the highest-severity
-  short message after each affected line. Inline text is provisionally always
-  visible; Alt-only display remains Matt's open preference.
-- Five focused diagnostic tests, two ANSI parser tests, release build and Windows
-  ConPTY pass. A Nerd required-value bug in dynamic-array push was found and fixed
-  in an isolated worktree and pushed to Nerd main as ef8736e4. The full debug gate
-  passed; the release gate was stopped at Matt's request to adopt daily testing.
-- Me aea98d2 is committed and pushed to windows-support. `just install` rebuilt
-  successfully but failed with WinError 32 because the installed editor is open.
-  Close ME and rerun `just install`; the installed version remains older.
-- PanelCraft returned Space not found; this document retains the task record.
-- Nerd full validation now runs once daily before the first work, with focussed
-  checks during iteration, per Matt's instruction.
-
-
-### T42 — Compiler diagnostics and Alt-only right-aligned summaries — done
-
-- Right-align inline messages within each pane; show them only while Alt is held,
-  preserving the gutter triangle. Unsupported key-release input keeps them hidden.
-- Display the exact ANSI diagnostic produced by Nerd's CLI renderer via the new
-  optional LSP data payload, retaining older-server fallback.
-- Six focused diagnostic tests and release build pass. Windows ConPTY on Matt's
-  actual Day 01 file verifies the excerpt, primary annotation, note and help;
-  source bytes remain unchanged. No full Nerd suite repeated.
-- Nerd d87e035b is pushed on fix/lsp-rendered-diagnostics and installed from the
-  isolated worktree. Main integration/install awaits coordination with concurrent
-  compiler/hash/map edits in ~/nerd. Pull this Nerd fix alongside the Me change
-  until it lands on main.
-
-- Me 1db0dd7 is pushed to windows-support and installed successfully; release and
-  installed executable hashes match. This also clears the earlier running-editor
-  install block from T40/T41. PanelCraft space remains unavailable.
-
-
-### T43 — Local diagnostic filenames and navigation submenu — done
-
-- Decode file URI location labels for display, preserving stored rendering,
-  ANSI colours and source text; decode structured related filenames as well.
-- Space d d opens the panel, Space d n / Space d p navigate current diagnostics
-  across files with deterministic position ordering, wrapping and cursor history.
-- Fix confirmed Nerd nested-loop branch-scope reuse bug first: 81da4101 is pushed
-  on agent/main and agent/fix/diagnostic-binder and installed directly from
-  ~/nerd main. Focused LLVM/C, loop and generic checks passed; today's existing
-  full gate (81 passed, two platform skips) was not repeated. Worktree cleaned.
-- Add focused native and Linux PTY regressions; update the Windows harness binding.
-
-T43 verification: nine focused native diagnostic tests and three release Linux
-PTY scenarios passed (new Unicode/cross-file navigation, existing scrolling
-issues panel with dd, and real Nerd diagnostics with local location labels).
-Tests cover decoding/ANSI retention, related information, malformed URI handling,
-unordered targets, forward/backward wrapping, submenu dispatch and cursor history.
-Type checking, reviewed formatting, Python syntax, UTF-8 and diff checks passed.
-Windows harness binding updated and syntax-checked; no new Windows execution.
-This is the first round since the latest broad Linux validation. Commit/push and
-ME installation evidence are recorded on the agreed panel.
-
-
-### T44 — Diagnostics title bar — done
-
-The sliding panel has a full-width, distinct-background Diagnostics title bar.
-The redundant Nerd diagnostics/UTF-16 report heading is removed. Existing native
-overlay coverage now checks title text, edge backgrounds and contrasting body;
-the focused test and release lsp_issues/nerd_diagnostics PTYs passed. Type check,
-reviewed formatting, Python syntax and diff checks passed. Windows expectations
-updated but not executed. Commit/push and installation recorded on the panel.
-
-
-### T45 — Ctrl+W closes empty unnamed buffers — done
-
-Ctrl+W now removes the active buffer instead of closing its pane. Empty unnamed
-buffers close even when other buffers survive; only removing the final buffer
-creates a fresh unnamed buffer. Keep MRU fallback, unsaved-work refusal, Normal
-state and suppression of paired enhanced keyboard text. Space w c remains pane
-closing; picker Ctrl+W remains selected-buffer removal without dismissal.
-
-The updated release PTY regression fails against the previous installed editor
-at the first empty unnamed close. Four focused native Ctrl W tests and three
-release Linux PTYs passed: pane_ctrl_w, buffer_picker_close_selected and
-pane_controls. Coverage includes shared views, repeated final closes, empty
-survivors, enhanced press/release/text, dirty refusal, picker and pane behaviour.
-Type checking, reviewed formatting, Python syntax and diff checks passed. No
-full suite was repeated; cadence round three. No Nerd changes. Commit/push and
-installation evidence are recorded on the agreed panel.
-
-
-### T46 — F8 aliases next diagnostic — done
-
-F8 invokes the same navigation as Space d n, including wrapping and cursor
-history. Extend existing function-key coverage for modifiers, releases and counts,
-and exercise F8 alongside dn/dp in the diagnostic-navigation terminal scenario.
-Focused native test and release Linux PTY passed; type checking, reviewed
-formatting, Python syntax and diff checks passed. No Nerd changes or full-suite
-repeat. Commit/push and installation evidence are recorded on the agreed panel.
-
-
-### T47 — Diagnostic navigation popup experiment — done
-
-F8 and Space d n/p display the selected full diagnostic beside the source line,
-below in the upper screen half and above in the lower half. Reuse panel
-formatting for colours, related notes, excerpts and local filenames. Any keypress
-dismisses and performs its normal action; releases/paired text preserve a newly
-opened popup. Keep pane geometry and source unchanged, hide stale details, wrap
-within the focused pane and show a full-panel hint when space is insufficient.
-
-Ten focused native diagnostic tests and two release Linux PTYs passed
-(diagnostic_navigation and lsp_issues). New coverage checks both placement
-directions, ANSI colours, composite-glyph masking, tiny terminals, input
-continuation, releases, paired text and stale dismissal. Extended navigation PTY
-checks full notes/help, F8/dn/dp cycling, movement dismissal and cursor history.
-Type check, reviewed formatting, Python syntax and diff checks passed. No full
-suite repeated; cadence round five. No Nerd changes. Commit/push and installation
-evidence are recorded on the agreed panel.
-
-
-### T48 — Python mode and mode Run/Build hooks — done
-
-Add `.py`/`.pyi` recognition, optional incremental lexical highlighting,
-four-space fallback and colon-suite indentation. Ruff provides undoable
-asynchronous formatting on save, using the destination filename for project
-configuration, and live `ruff server` lint diagnostics with existing panels,
-gutters, counts and navigation. Python semantic navigation/rename is deferred;
-Ruff is a lint/format server and ty is not automatically enabled.
-
-F5/`:run` invokes `nerd run` or `uv run`; F7/`:build` invokes `nerd build` or
-`ruff check`. Mode hooks require a saved named buffer. An asynchronous Output
-panel captures both streams and exit status; Escape hides it, `:output` reopens
-it and Ctrl+G stops it. Literal arguments, inherited environment/working folder,
-EOF input, one running job and a 4 MiB capture limit are initial delivery choices.
-
-The full native suite passes 261 tests and all 92 Linux terminal scenarios pass.
-Type checking, release build, reviewed source formatting, Python syntax and diff
-checks pass. Windows execution was not repeated here. The new terminal scenarios exercise real Ruff configuration, linting,
-format undo, Python indentation, real Nerd/uv execution, filenames with spaces,
-dirty-file refusal, output hiding/reopening and cancellation. Full-suite findings
-corrected stale command-completion expectations and legacy Ctrl+G suppression.
-
-Nerd formatter regression `ee20010f` preserves quoted values in fallback
-interpolation expressions, including nested interpolations. Fixed in a dedicated
-worktree, backed up, merged/pushed to main and installed directly from ~/nerd.
-Existing Nexus formatting was separately validated and committed as `82f8fc8e`.
-Unused merged remote branches and the completed compiler worktree were removed;
-only main checkouts remain. Commit/push and installation evidence are recorded
-on the agreed panel.
-
-## Viewport controls — 2 December 2026
-
-Mousewheel scrolls the active document viewport by three lines per notch without
-moving the selection, in either editing mode. Modal panels retain input ownership.
-Normal zz centres the cursor line, zt places it one row below the top, and zb one
-row above the bottom. Go-to-definition places its target one-quarter down the
-viewport, clamped at the start of the file. Two focused viewport tests pass,
-covering selection preservation, boundaries, tiny views and chord cancellation.
-
-## LSP assistance — validated; installed on Linux, 5 December 2026
-
-Completion, signature help and Shift+K hover are implemented and validated: 259
-Windows-native tests and both Windows ConPTY suites pass; final viewport-prefix
-regressions (three tests) and release rebuild pass. See design.md for controls
-and request/ownership rules. Linux real-LSP and viewport checks pass after the
-GitHub update and installation. Both stages are installed on Linux; no new
-Windows installation is claimed.
-
-
-## T49 — Linux assistance validation, persistent macros and command playback — done
-
-Validate the pulled LSP completion/signature/hover and viewport controls on
-Linux, then finish the agreed macro persistence and : command playback work.
-Completed recipes persist per startup folder with atomic/checksummed bounded
-storage. Empty recordings clear them across restart; cancelled drafts and quit
-preserve the previous recipe. Capture submitted command/filename arguments,
-including complete unnamed saves. Deliberate buffer changes establish separate
-correction scopes. Replay pauses for asynchronous saves and modal decisions;
-Ctrl+G, overwrite refusal and save failure stop later steps. Editing between
-commands remains grouped for undo; format retains its own step.
-
-Validation, commit/push and installation evidence are recorded in testing.md and
-ms1-progress.md. The original PanelCraft mapping is absent on this machine. Matt requested an
-all-panel refresh on 9 December; the existing local-server task panel is now
-updated using the alternate mapping in docs/dashboard.md.
-
-## Panel reconciliation — 9 December 2026
+### Panel reconciliation — 9 December 2026
 
 The existing local-server panel is refreshed from this task record and verified
 results. T9 remains partial for customisation/configuration; T16's initial Nerd
@@ -1301,3 +1261,33 @@ branch commits or stashes remain. December 8 Linux coverage: 296 native tests,
 tools. December 9 debug/release builds with 16 workers and CLI help pass; installed
 release matches. These Linux results do not replace recorded Windows evidence.
 Personal hello.n and test.txt stay local by Matt's explicit instruction.
+
+### LSP assistance — validated; installed on Linux, 5 December 2026
+
+Completion, signature help and Shift+K hover are implemented and validated: 259
+Windows-native tests and both Windows ConPTY suites pass; final viewport-prefix
+regressions (three tests) and release rebuild pass. See design.md for controls
+and request/ownership rules. Linux real-LSP and viewport checks pass after the
+GitHub update and installation. Both stages are installed on Linux; no new
+Windows installation is claimed.
+
+### Viewport controls — 2 December 2026
+
+Mousewheel scrolls the active document viewport by three lines per notch without
+moving the selection, in either editing mode. Modal panels retain input ownership.
+Normal zz centres the cursor line, zt places it one row below the top, and zb one
+row above the bottom. Go-to-definition places its target one-quarter down the
+viewport, clamped at the start of the file. Two focused viewport tests pass,
+covering selection preservation, boundaries, tiny views and chord cancellation.
+
+### Agreed bug follow-ups — delivered by T49
+
+- Persist completed macros across restarts and record `:` commands for playback;
+  quitting must discard the draft and preserve the previous macro.
+- Delivered and installed by T49; this is no longer a pending task.
+
+### Agreed MS2 work
+
+The following tasks were explicitly accepted after T1/T2. T3's detailed
+interaction is agreed and implemented; T4/T4a/T4b, T5/T5a and T6 are complete. T2's filename
+completion still uses the existing message area, separate from the reusable popup.

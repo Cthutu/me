@@ -757,8 +757,8 @@ four-space indentation fallback. Named Nerd buffers start the installed
 `nerd lsp` from PATH. Live diagnostics show gutter markers and E/W status counts;
 `:diagnostics` shows details, and `:lsp-restart` retries a failed provider. Editing
 invalidates stale results immediately. The terminal stays responsive while the
-provider runs or fails. Definition navigation and rename are delivered;
-completion, hover and further provider configuration remain future work.
+provider runs or fails. Definition navigation, rename, completion, signature
+help and hover are delivered; further provider configuration remains future work.
 
 Nerd-mode saves run the installed `nerd format` from PATH on a private temporary
 copy before atomic replacement. This includes Ctrl+S, `:w`, `:ww`, `:w!` and

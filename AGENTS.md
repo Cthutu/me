@@ -10,7 +10,9 @@ project-authored code, comments, diagnostics, UI, and documentation, preserving
 external API/protocol names where required.
 
 Maintain only the single agreed-task PanelCraft panel listed in `docs/dashboard.md`,
-backed by `docs/tasks.md`. Do not recreate the removed MS1 progress/design/feature
+backed by `docs/tasks.md` (newest task first). The PanelCraft MCP server
+(`http://127.0.0.1:8765/mcp`) is registered for Claude Code in `.mcp.json`; it
+must be running locally before its tools are available. Do not recreate the removed MS1 progress/design/feature
 panels. Track explicitly agreed work, not optional proposals; keep detailed design
 and verification evidence in repository documents.
 
@@ -18,7 +20,8 @@ and verification evidence in repository documents.
 
 - Use Nerd's standard library, especially `std.term`, rather than another
   terminal framework.
-- MS1 is Linux-only. ME/user code must not directly reference libc or introduce
+- ME supports Linux and Windows (MS1 began Linux-only; T36 added the Windows
+  port). ME/user code must not directly reference libc or introduce
   external-library dependencies. Use Nerd standard-library/syscall facilities.
 - Temporary exception: Nerd's existing `nrt.c` runtime dependencies and current
   native toolchain linkage are permitted, so normal Nerd builds/tests may run.
