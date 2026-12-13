@@ -2579,7 +2579,10 @@ without confusing them when buffer indices change; closed unnamed targets fail
 without navigating to a different buffer. Stages/identities are not persisted.
 
 MoveSelection is a semantic command, currently supporting complete line ranges.
-Partial line ranges are rejected. A move rotates the selected block past one or
+Without one (T68, Matt, 13 December 2026), Alt+Up/Down moves the caret's line
+in Normal and Insert mode, or every line a character selection touches, as one
+edit; the caret and selection keep their offsets within the moved lines and the
+mode is unchanged. A move rotates the selected block past one or
 counted neighbouring lines in a single edit, preserves reversed selection and
 the line unit, and does not touch the clipboard. Counts clamp at document edges;
 edge no-ops add no history. Internal line endings move with their block, while

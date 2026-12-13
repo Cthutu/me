@@ -5,6 +5,21 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T68 — Alt+Up/Down moves the current line — done
+
+Matt asked on 13 December 2026 for Alt+Up/Down to move the whole current line
+in Normal and Insert mode without selecting it first.
+
+- With no complete line selection, Alt+Up/Down moves the caret's line, or every
+  line a character selection touches, past its neighbour in one undoable edit.
+  The caret (and any selection) keeps its column on the moved line, and Insert
+  mode stays active so typing continues there. Complete line selections move
+  as before (T53), and counts still apply in Normal mode.
+- `View.move_caret_lines` reuses `move_lines`' separator handling, so final
+  newlines and CRLF endings are preserved.
+- Native test: the Alt line movement test in editor.n. PTY:
+  `home_line_movement` gains caret-line, CRLF and Insert-mode cases.
+
 ## T67 — LSP code actions — done
 
 Matt asked on 13 December 2026 for LSP code actions and chose Space a to open

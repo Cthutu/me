@@ -632,6 +632,57 @@ impl View {
         self.reset_column(doc)
     }
 
+    -- Alt+Up/Down without a complete line selection: move the caret's line, or
+    -- every line a character selection touches, as one edit. The caret and any
+    -- selection keep their byte offsets within the moved lines, so the caret
+    -- stays on the moved line and Insert mode carries on typing where it was.
+    pub move_caret_lines :: fn (self      : ^Self,
+                                doc       : ^Document,
+                                scratch   : ^arena,
+                                backwards : bool,
+                                count     : usize) -> void\EditError {
+        saved := self.selection
+        first := doc.line_at(saved.start())
+        last  := doc.line_at(saved.end())
+
+        -- A selection ending at a line start does not include that line.
+        on last > first && saved.end() == doc.line_start(last) => last -= 1
+        anchor_line   := doc.line_at(saved.anchor)
+        anchor_offset := saved.anchor - doc.line_start(anchor_line)
+        active_line   := doc.line_at(saved.active)
+        active_offset := saved.active - doc.line_start(active_line)
+
+        block_end := on last + 1 < doc.lines.count {
+            yes   => doc.line_start(last + 1)
+            else  => doc.text().count
+        }
+        -- Borrow move_lines' structural separator handling by presenting the
+        -- block as a temporary line selection, then put the caret back.
+        self.selection.anchor = doc.line_start(first)
+        self.selection.active = block_end
+        self.selection.unit = SelectionUnit.Line
+        self.linewise = yes
+        on self.move_lines(doc, scratch, backwards, count) {
+            _ok => {
+            }
+
+            error! => {
+                self.selection = saved
+                self.update_linewise(doc)
+                return error!
+            }
+        }
+        -- move_lines leaves the block selected wherever it landed (or where it
+        -- was, when there was nowhere to go).
+        new_first := doc.line_at(self.selection.start())
+
+        self.selection.anchor = doc.line_start(anchor_line - first + new_first) + anchor_offset
+        self.selection.active = doc.line_start(active_line - first + new_first) + active_offset
+        self.selection.unit = saved.unit
+        self.update_linewise(doc)
+        self.reset_column(doc)
+    }
+
     pub select_word :: fn (self: ^Self, doc: ^Document, count: usize) {
         self.home_stage = 0
         on self.selection.unit == SelectionUnit.Word => {

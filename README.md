@@ -114,7 +114,7 @@ these letters remain literal text in Insert and prompts.
 | Alt+Left/Right or Alt+H/L | Backwards/forwards through jump cursor positions, including Home movements |
 | Ctrl+Left/Right or Ctrl+H/L | Word movement |
 | Home (also Normal `0`) / End | Successive Home presses: first non-whitespace, column 1, top of file / line end |
-| Alt+Up/Down | Move a complete line selection up/down, keeping it selected; one undoable edit |
+| Alt+Up/Down | Move the current line (Normal or Insert) or a line selection up/down; one undoable edit |
 | Ctrl+Home/End | Document edges |
 | Page Up/Down | Visible-page movement |
 | Ctrl+Page Up/Down | Paragraph movement |
@@ -281,8 +281,10 @@ the same stages while extending the selection.
 Alt+Up/Down moves complete selected lines past their neighbours. Counts move
 past several lines in one edit. The selection keeps its direction and line unit;
 the clipboard is unchanged. File-edge moves stop without changing text/history.
-A partial-line range reports `Select complete lines to move`. Internal line
-endings travel with each block; separators between the swapped blocks and the
+Without a complete line selection, in Normal or Insert mode, Alt+Up/Down moves
+the caret's line (or every line a character selection touches) instead; the
+caret keeps its column on the moved line and Insert mode stays active. Internal
+line endings travel with each block; separators between the swapped blocks and the
 presence/absence of the final newline are preserved. Paragraph/function movement
 will use this operation when those selection units are implemented.
 

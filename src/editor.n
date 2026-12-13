@@ -4130,15 +4130,25 @@ impl Editor {
             }
 
             MoveSelection { backwards, count } => {
-                on view.selection.unit != SelectionUnit.Line ||
-                    !view.linewise ||
-                    view.selection.empty() => return "Select complete lines to "
-                    +"move"!
-                on view.move_lines(doc, scratch, backwards, count) {
-                    _ok => {
+                -- A complete line selection moves as a block and stays
+                -- selected; otherwise the caret's line (or the lines a
+                -- character selection touches) moves, in any mode.
+                whole_lines := view.selection.unit == SelectionUnit.Line && view.linewise && !view.selection.empty()
+
+                on whole_lines {
+                    yes => on view.move_lines(doc, scratch, backwards, count) {
+                        _ok => {
+                        }
+
+                        _error! => return "Cannot move selected lines"!
                     }
 
-                    _error! => return "Cannot move selected lines"!
+                    else => on view.move_caret_lines(doc, scratch, backwards, count) {
+                        _ok => {
+                        }
+
+                        _error! => return "Cannot move line"!
+                    }
                 }
                 self.dirty = yes
             }
@@ -8105,11 +8115,50 @@ test {
         assert doc.text() == "one\ntwo\nhead\ntail"
         editor.execute(^scratch, Command.Redo)?
         assert doc.text() == "head\none\ntwo\ntail"
-        view.place(doc, 5, no)
-        repeat_keys(^editor, ^scratch, "vH")
+        -- Without a complete line selection, Alt+Up/Down moves the caret's
+        -- line and keeps the caret's column on the moved line.
+        view.place(doc, 6, no)
         editor.key(^scratch, { scan_code: ArrowUp modifiers: TERM_MOD_ALT ... })
-        assert doc.applied == 2 && bytes_text(editor.message) == "Select "
-            +"complete lines to move"
+        assert doc.text() == "one\nhead\ntwo\ntail" && doc.applied == 3
+        assert view.selection.empty() && view.selection.active == 1 && !view.linewise
+        -- The first line has nowhere to go: no edit, caret unchanged.
+        editor.key(^scratch, { scan_code: ArrowUp modifiers: TERM_MOD_ALT ... })
+        assert doc.applied == 3 && view.selection.active == 1
+        -- Insert mode works the same way and stays in Insert mode, so typing
+        -- continues on the moved line.
+        repeat_keys(^editor, ^scratch, "i")
+        assert view.state == Interaction.Insert
+        editor.key(^scratch,
+                   { scan_code: ArrowDown modifiers: TERM_MOD_ALT ... })
+        editor.key(^scratch,
+                   { scan_code: ArrowDown modifiers: TERM_MOD_ALT ... })
+        assert doc.text() == "head\ntwo\none\ntail" && doc.applied == 5
+        assert view.state == Interaction.Insert && view.selection.active == 10
+        editor.character(^scratch, 'X'.as(u32))
+        assert doc.text() == "head\ntwo\noXne\ntail"
+        editor.key(^scratch, { scan_code: Escape action: Press ... })
+        editor.execute(^scratch, Command.Undo)?
+        assert doc.text() == "head\ntwo\none\ntail"
+        editor.execute(^scratch, Command.Undo)?
+        assert doc.text() == "head\none\ntwo\ntail"
+        -- The final line keeps the absent final newline in its slot.
+        view.place(doc, 15, no)
+        editor.key(^scratch, { scan_code: ArrowUp modifiers: TERM_MOD_ALT ... })
+        assert doc.text() == "head\none\ntail\ntwo" && view.selection.active == 11
+        editor.execute(^scratch, Command.Undo)?
+        -- A character selection moves every line it touches and stays a
+        -- character selection.
+        view.place(doc, 6, no)
+        view.place(doc, 10, yes)
+        assert !view.linewise
+        anchor := view.selection.anchor
+        active := view.selection.active
+        editor.key(^scratch,
+                   { scan_code: ArrowDown modifiers: TERM_MOD_ALT ... })
+        assert doc.text() == "head\ntail\none\ntwo"
+        assert view.selection.anchor == anchor + 5 && view.selection.active == active + 5 && !view.linewise
+        editor.execute(^scratch, Command.Undo)?
+        assert doc.text() == "head\none\ntwo\ntail"
 
         origin := editor.current_location()
         defer origin.release()

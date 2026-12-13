@@ -1,5 +1,12 @@
 # Test cadence
 
+## T68 — Alt+Up/Down moves the current line — 13 December 2026
+
+`just check` passes and all 319 native tests pass, including the extended Alt
+line movement test in editor.n. The focused PTY check `home_line_movement`
+passes with its new caret-line, CRLF and Insert-mode cases. One round since the
+last broad run.
+
 ## T67 — LSP code actions — 13 December 2026
 
 `just check` passes and all 319 native tests pass, including the new

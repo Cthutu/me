@@ -23,8 +23,9 @@ new user agreements and remain open to hands-on feedback.
   This supersedes q line selection, v paste and p previous-match bindings below.
 
 - T53: Home/Normal 0 stages through first non-whitespace, column 1 and file start.
-  Alt+Left/H jumps back (H confirmed); Alt+Up/Down moves line selections. Paragraph
-  and function support follows when those selection units are implemented.
+  Alt+Left/H jumps back (H confirmed); Alt+Up/Down moves line selections, or the
+  current line without one (T68). Paragraph and function support follows when
+  those selection units are implemented.
 
 - Character/word/line selection revision agreed and implementation authorised
   on 8 December 2026; see T51 below. Structural units remain open.
