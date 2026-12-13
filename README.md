@@ -709,9 +709,13 @@ non-persisting session, `!conflict` and `?missing` backing-file conditions.
 MS1 originally omitted the file picker, pane controls and language services
 delivered above. Mouse input beyond wheel scrolling, Linux desktop clipboard
 integration and general configuration remain unimplemented.
-Enter Insert before pasting from a terminal/desktop: Nerd does not yet expose
-bracketed-paste boundaries, so terminal newlines also trigger intelligent
-indentation. Internal clipboard paste retains its literal bytes. In legacy keyboard mode, the current Linux `std.term`
+Terminal pastes use bracketed paste: `std.term` enables it on start and
+disables it on exit, and ME inserts the pasted text literally, in any mode, as
+one undo operation. Pasted keys are never commands and receive no intelligent
+indentation or bracket pairing; line breaks adopt the buffer's line endings.
+Prompts and pickers take a paste as one line and are never submitted by it.
+Terminals without bracketed paste still deliver pastes as typing, so enter
+Insert first there. Internal clipboard paste retains its literal bytes. In legacy keyboard mode, the current Linux `std.term`
 backend rounds its Escape ambiguity timeout to a 100 ms termios tick; enhanced
 keyboard terminals can disambiguate Escape. Unicode width follows Unicode 16
 with narrow ambiguous characters; terminal/font conventions can still differ.

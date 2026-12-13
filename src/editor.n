@@ -61,6 +61,76 @@ document_match :: fn (doc         : ^Document,
     }
 }
 
+-- Terminals send pasted line breaks as CR (sometimes CR LF or LF); documents
+-- receive LF, adapted to the local line ending when inserted.
+pub normalise_paste :: fn (scratch: ^arena, text: string) -> string {
+    bytes          := scratch.alloc_bytes(text.count)
+    used   : usize = 0
+    offset : usize = 0
+
+    for offset < text.count {
+        byte := text[offset]
+
+        offset += 1
+        on byte == '\r' => {
+            -- CR LF and a lone CR both become one LF.
+            on offset < text.count && text[offset] == '\n' => offset += 1
+            byte = '\n'
+        }
+        bytes[used] = byte
+        used += 1
+    }
+    return bytes[..used].as(string)
+}
+
+-- Rewrites LF line breaks as `ending` (for example CR LF documents).
+pub with_line_endings :: fn (scratch : ^arena,
+                             text    : string,
+                             ending  : string) -> string {
+    bytes         := scratch.alloc_bytes(text.count * ending.count)
+    used  : usize = 0
+
+    for byte in text {
+        on byte^ == '\n' {
+            yes => {
+                for unit in ending {
+                    bytes[used] = unit^
+                    used += 1
+                }
+            }
+
+            else => {
+                bytes[used] = byte^
+                used += 1
+            }
+        }
+    }
+    return bytes[..used].as(string)
+}
+
+-- Single-line prompts take pasted line breaks and tabs as spaces and drop other
+-- control characters, so a paste can never submit or reshape a prompt.
+pub single_line_paste :: fn (scratch: ^arena, text: string) -> string {
+    bytes         := scratch.alloc_bytes(text.count)
+    used  : usize = 0
+
+    for byte in text {
+        on byte^ == '\n' || byte^ == '\t' {
+            yes => {
+                bytes[used] = ' '
+                used += 1
+            }
+
+            else => on byte^ >= 32 &&
+                byte^ != 127 => {
+                bytes[used] = byte^
+                used += 1
+            }
+        }
+    }
+    return bytes[..used].as(string)
+}
+
 pub SaveConfirmation :: plex {
     active      bool
     document_id usize
@@ -2883,6 +2953,7 @@ impl Editor {
         on self.prompt_kind == ':'.as(u32) => {
             on command {
                 InsertText(_),
+                PasteText(_),
                 Move { direction: _, count: _, extend: _ },
                 Escape,
                 Backspace,
@@ -3200,6 +3271,12 @@ impl Editor {
                     return
                 }
 
+                PasteText(text) => {
+                    -- Prompts hold one line, so a paste never submits them.
+                    self.prompt_insert(single_line_paste(scratch, text))
+                    return
+                }
+
                 Backspace => {
                     self.prompt_delete(yes)
                     return
@@ -3265,6 +3342,7 @@ impl Editor {
                 Duplicate,
                 Cut,
                 Paste,
+                PasteText(_),
                 Change,
                 ChangeLine,
                 MoveSelection { backwards: _, count: _ } => return "Doctor "
@@ -3597,6 +3675,24 @@ impl Editor {
                     }
                     view.selection.collapse(position)
                 }
+                on view.replace_selection(doc, payload) {
+                    _success => {
+                    }
+
+                    _error! => return "Cannot paste"!
+                }
+            }
+
+            PasteText(text) => {
+                -- Literal text in any mode: no auto-indent, pairing or key
+                -- commands. One replacement keeps the paste a single undo step.
+                on text.count == 0 => return
+                ending  := entry.line_ending(doc.line_at(view.selection.active))
+                payload := text
+
+                on ending != "\n" => payload = with_line_endings(scratch,
+                                                                 text,
+                                                                 ending)
                 on view.replace_selection(doc, payload) {
                     _success => {
                     }
@@ -4381,6 +4477,46 @@ impl Editor {
 
                 error! => self.tell(error)
             }
+        }
+    }
+
+    -- Inserts one complete terminal (bracketed) paste. The text is literal in
+    -- every mode: keys are never interpreted as commands, and documents receive
+    -- one undoable edit with no auto-indent or auto-pairing.
+    pub paste :: fn (self: ^Self, scratch: ^arena, pasted: string) {
+        self.diagnostic_popup.clear()
+        text := normalise_paste(scratch, pasted)
+        on text.count == 0 => return
+        on self.close_pending ||
+            self.lsp_issues ||
+            self.renaming.previewing ||
+            self.find.active ||
+            self.overwrite.active ||
+            self.confirmation.active ||
+            self.diagnostics.active ||
+            self.recording.playing => {
+            self.tell("Paste ignored: finish or cancel the current prompt "
+                +"first")
+            return
+        }
+        on self.picker.active => {
+            self.picker.insert(single_line_paste(scratch, text))
+            return
+        }
+        -- A paste ends any half-typed key sequence rather than completing it.
+        self.leader = no
+        text_view := self.workspace.active_view()
+        text_view.keyboard.count = 0
+        text_view.keyboard.change_pending = no
+        text_view.keyboard.delete_count = 0
+        text_view.keyboard.goto_pending = no
+        text_view.keyboard.viewport_pending = no
+        on self.assist_ui.kind != 0 => self.cancel_assistance()
+        on self.execute(scratch, Command.PasteText(text)) {
+            _success => {
+            }
+
+            error! => self.tell(error)
         }
     }
 
@@ -5698,6 +5834,104 @@ test "hjkl preserve graphemes and preferred columns while v keeps linewise selec
         editor.character(^scratch, rune^.as(u32))
     }
     assert doc.text()[..5] == "qhjkl" && view.state == Interaction.Insert
+}
+
+test "paste helpers normalise terminal line breaks, adopt CR LF endings and keep prompts single-line" {
+    scratch : arena
+    defer scratch.done()
+    assert normalise_paste(^scratch, "a\rb\r\nc\nd\r") == """
+        a
+        b
+        c
+        d
+        """
+    assert normalise_paste(^scratch, "") == ""
+    assert with_line_endings(^scratch, """
+        a
+        b
+        """, "\r\n") == "a\r\nb\r\n"
+    assert single_line_paste(^scratch, "a\nb\tc\x1bd\x7f界") == "a b cd界"
+}
+
+test "bracketed paste inserts literal text as one undoable edit in every mode" {
+    scratch : arena
+    defer scratch.done()
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    editor.workspace.add_empty()
+    own(^editor.workspace.active_document().path, "/paste.n")
+    doc := ^editor.workspace.active_document().text
+    on doc.load("main :: fn () {\n}") {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+
+    -- Normal mode: command letters, newlines and brackets stay literal; the mode,
+    -- indentation and pairing are untouched.
+    view.state = Interaction.Normal
+    view.place(doc, 15, no)
+    editor.paste(^scratch, "\rdd x(\r\r\tv]")
+    assert doc.text() == "main :: fn () {\ndd x(\n\n\tv]\n}"
+    assert view.state == Interaction.Normal
+    assert view.selection.empty() && view.selection.active == 26
+    assert doc.history.count == 1
+    _ := editor.execute(^scratch, Command.Undo)
+    assert doc.text() == "main :: fn () {\n}"
+
+    -- Insert mode behaves the same; the paste replaces a selection.
+    view.state = Interaction.Insert
+    view.selection.anchor = 5
+    view.selection.active = 7
+    editor.paste(^scratch, "{\r}")
+    assert doc.text() == "main {\n} fn () {\n}"
+    assert view.state == Interaction.Insert
+    _ := editor.execute(^scratch, Command.Undo)
+    assert doc.text() == "main :: fn () {\n}"
+
+    -- A paste cancels a half-typed key sequence instead of completing it.
+    view.state = Interaction.Normal
+    view.place(doc, 0, no)
+    editor.character(^scratch, 'd'.as(u32))
+    editor.paste(^scratch, "x")
+    editor.character(^scratch, 'd'.as(u32))
+    assert doc.text() == "xmain :: fn () {\n}"
+
+    -- Prompts take the paste as one line and are not submitted.
+    editor.prompt_open(':'.as(u32))
+    editor.paste(^scratch, "w\rq")
+    assert editor.prompt_kind == ':'.as(u32)
+    assert bytes_text(editor.prompt) == "w q"
+    editor.prompt_cancel()
+    assert doc.text() == "xmain :: fn () {\n}"
+}
+
+test "bracketed paste adopts CR LF line endings" {
+    scratch : arena
+    defer scratch.done()
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("a\r\nb") {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    view.state = Interaction.Normal
+    view.place(doc, 0, no)
+    editor.paste(^scratch, "x\ny\r")
+    assert doc.text() == "x\r\ny\r\na\r\nb"
 }
 
 test "buffer picker starts at previous access and Ctrl W closes only saved buffers" {

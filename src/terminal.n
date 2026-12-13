@@ -69,6 +69,10 @@ pub Terminal :: plex {
     watcher         ShutdownWatcher
     signals_active  bool
     alt_held        bool
+    -- Bracketed paste in progress: its text accumulates in `paste` (which can
+    -- span several input steps) and is inserted whole at the end marker.
+    pasting         bool
+    paste           [..]u8
 }
 
 INK          :: 0xd8dee9.as(Colour)
@@ -151,6 +155,7 @@ impl Terminal {
         self.previous_glyphs.free()
         self.glyph_arena.done()
         self.previous_arena.done()
+        self.paste.free()
         on self.signals_active => {
             _ := self.watcher.close()
         }
@@ -1799,9 +1804,39 @@ pub input_hook :: fn (input: TermInput) {
     terminal.alt_held = input.keyboard.capabilities.key_releases && (input.keyboard.modifiers & TERM_MOD_ALT) != 0
 
     for event in input.events {
+        -- Inside a bracketed paste, text is collected literally and keys are
+        -- never interpreted as commands.
+        on terminal.pasting => {
+            on event^ {
+                Character(rune) => {
+                    encoded : [4]u8
+                    size            := rune.as(Rune).utf8_encode(encoded[..])
+
+                    for byte in encoded[..size] {
+                        terminal.paste.push(byte^)
+                    }
+                }
+
+                PasteEnd => {
+                    terminal.pasting = no
+                    terminal.editor.paste(^terminal.scratch,
+                                          bytes_text(terminal.paste))
+                    terminal.paste.clear()
+                }
+
+                else => {
+                }
+            }
+            again
+        }
         on event^ {
             Key(key)         => terminal.editor.key(^terminal.scratch, key)
             Character(rune)  => terminal.editor.character(^terminal.scratch, rune)
+
+            PasteStart => {
+                terminal.pasting = yes
+                terminal.paste.clear()
+            }
 
             MouseWheel(_x, _y, _dx, dy) => {
                 editor := ^terminal.editor
@@ -2753,6 +2788,43 @@ test "diagnostic popup fits above and below the caret and dismisses without swal
     terminal.paint(80, 24)
     assert terminal.editor.diagnostic_popup.count == 0
     assert entry.text.storage.revision() == revision
+}
+
+test "bracketed paste spans input steps and never interprets pasted keys" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    view  := ^terminal.editor.workspace.active_view().interaction
+
+    view.state = Interaction.Normal
+    escape := TermInputEvent.Key(TermKeyEvent { scan_code: TermScanCode.Escape action: TermKeyAction.Press character: 27.as(u32) ... })
+    enter  := TermInputEvent.Key(TermKeyEvent { scan_code: TermScanCode.Enter action: TermKeyAction.Press character: 13.as(u32) ... })
+
+    first := [
+        TermInputEvent.PasteStart,
+        TermInputEvent.Character('i'.as(u32)),
+        escape,
+        TermInputEvent.Character(27),
+        enter,
+        TermInputEvent.Character(13),
+    ]
+    input_hook({ user_data: (^terminal).as(^void) events: first[..] ... })
+    -- Nothing is inserted until the end marker arrives.
+    assert terminal.pasting && entry.text.text() == ""
+    second := [
+        TermInputEvent.Character(':'.as(u32)),
+        TermInputEvent.Character('q'.as(u32)),
+        TermInputEvent.PasteEnd,
+        TermInputEvent.Character('l'.as(u32)),
+    ]
+    input_hook({ user_data: (^terminal).as(^void) events: second[..] ... })
+    assert !terminal.pasting && !terminal.editor.quit
+    assert entry.text.text() == "i\x1b\n:q"
+    assert view.state == Interaction.Normal && entry.text.history.count == 1
+    -- Typing resumes normally after the paste.
+    assert terminal.editor.prompt_kind == 0
 }
 
 test "wheel events preserve cursor and assistance popup stays bounded" {

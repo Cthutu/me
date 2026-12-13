@@ -70,10 +70,10 @@ revision and verification in [MS1 progress](ms1-progress.md).
   rapid Escape+letter can otherwise be an Alt sequence. A poll-based byte wait
   would be a general backend improvement. ME does not silently fork or patch the
   standard library to change it.
-- **Bracketed paste boundaries:** ordered key/character events do not expose a
-  paste event/boundary. ME's internal clipboard is implemented, but terminal
-  paste should be performed in Insert. A library event contract is preferable
-  to interpreting clipboard text as Normal commands.
+- **Bracketed paste boundaries:** resolved in `std.term` (T65, 13 December
+  2026) rather than locally, since ME never sees the raw input bytes.
+  `TermInputEvent.PasteStart`/`PasteEnd` bracket pasted text on Linux and the
+  Windows console, and `std.term` enables/disables mode 2004 itself.
 
 ## Evaluation notes
 

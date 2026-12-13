@@ -5,6 +5,30 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T65 — Bracketed paste — done
+
+Matt agreed on 13 December 2026 to add bracketed paste: pasted text is inserted
+literally as one undoable edit, whatever the mode, with no auto-indent, no
+auto-pairing and no keys interpreted as commands.
+
+- `std.term` did not expose paste boundaries (Linux dropped `CSI 200~`/`201~`
+  as unknown keys), so the boundary contract was added there with Matt's
+  agreement: `TermInputEvent.PasteStart`/`PasteEnd`, mode 2004 enabled by
+  `term_init` and disabled on shutdown, Escape bytes kept literal inside a
+  paste, and the Windows console's key-record form of the markers decoded.
+  ME has no suspend (Ctrl+Z) support, so there is no suspend path to restore.
+- ME collects the text between the boundaries (across input steps), normalises
+  CR/CR LF to the buffer's line endings and applies `Command.PasteText` as one
+  replacement of the selection. Prompts and pickers take one line and are never
+  submitted by a paste; modal confirmations ignore it; half-typed key sequences
+  are cancelled. Recordings store pastes (repeat tag 22).
+- A Nerd compiler bug found on the way was fixed first: statements after an
+  unconditional loop containing a `return` were left untyped, failing LLVM
+  lowering (Nerd 762d922b, pushed and installed).
+- Native tests cover the helpers, every mode, CR LF buffers, prompts, split
+  input steps and the recording codec; the `bracketed_paste` PTY scenario
+  covers Normal, Insert, prompt, undo and mode 2004 enable/disable.
+
 ## T64 — PanelCraft MCP access for Claude Code — done
 
 Matt asked on 13 December 2026 for the PanelCraft MCP server

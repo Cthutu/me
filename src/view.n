@@ -51,6 +51,9 @@ pub Command :: enum {
     Copy
     Cut
     Paste
+    -- Terminal (bracketed) paste: literal text replacing the selection in any
+    -- mode, without indentation, pairing or key interpretation.
+    PasteText(string)
     Change
     Save
     Quit

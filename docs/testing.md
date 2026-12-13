@@ -1,5 +1,19 @@
 # Test cadence
 
+## T65 — Bracketed paste — 13 December 2026
+
+Built against the `std.term` paste branch (Nerd `std-term-paste`) with the
+installed compiler at Nerd 762d922b. `just check` passes and all 306 native
+tests pass (`just test`), including the new paste tests in editor.n,
+terminal.n and repeat.n. The Linux PTY suite ran in full: 103 scenarios pass,
+including the new `bracketed_paste`. Three fail identically on the unchanged
+previous commit (dc7d0b0), so they are pre-existing and unrelated:
+`selection_units` and `undo_caret` (their continuation-snapshot parsers no
+longer match snapshot ME/MS1/7) and `nerd_format_history` (formatting undo
+restores different bytes). Nerd's stdlib, term and docs suites pass on the
+branch. Windows console marker decoding is unit-tested on Linux but not yet run
+on Windows. This is the broad run for the cadence; the counter restarts.
+
 ## T62 — `:m` buffer mode selection — 9 December 2026
 
 Follow-up: Tab after `:m ` lists mode names case-insensitively and cycles them

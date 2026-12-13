@@ -22,6 +22,7 @@ impl RecordedAction {
     pub invocation :: fn (self: ^Self) -> Command {
         return on self.command {
             InsertText(_)   => Command.InsertText(bytes_text(self.text))
+            PasteText(_)    => Command.PasteText(bytes_text(self.text))
             CommandLine(_)  => Command.CommandLine(bytes_text(self.text))
             else            => self.command
         }
@@ -50,6 +51,7 @@ pub recordable :: fn (command: Command) -> bool {
         Copy,
         Cut,
         Paste,
+        PasteText(_),
         Change,
         ChangeLine => yes
 
@@ -101,6 +103,7 @@ impl RepeatRecording {
     pub room :: fn (self: ^Self, command: Command) -> bool {
         bytes := on command {
             InsertText(text)   => text.count
+            PasteText(text)    => text.count
             CommandLine(text)  => text.count
             else               => 0
         }
@@ -128,6 +131,7 @@ impl RepeatRecording {
         }
         text := on command {
             InsertText(value)   => value
+            PasteText(value)    => value
             CommandLine(value)  => value
             else                => ""
         }
@@ -233,6 +237,7 @@ impl RepeatRecording {
                 ChangeLine                                  => 19
                 CommandLine(_)                              => 20
                 MoveSelection { backwards: _, count: _ }    => 21
+                PasteText(_)                                => 22
                 else                                        => 0
             }
             first  : u64 = 0
@@ -297,7 +302,7 @@ impl RepeatRecording {
             on text.count > 1048576 - loaded.bytes ||
                 first > 1000000 ||
                 third > 1 => return "Invalid recording action"!
-            on tag == 2 => on text.utf8_validate() {
+            on (tag == 2 || tag == 22) => on text.utf8_validate() {
                 _valid => {
                 }
 
@@ -336,6 +341,7 @@ impl RepeatRecording {
                 19    => Command.ChangeLine
                 20    => Command.CommandLine(text)
                 21    => Command.MoveSelection { backwards: third == 1 count: first.as(usize) }
+                22    => Command.PasteText(text)
                 else  => return "Unknown recording action"!
             }
             loaded.append(command, 0, 0)
@@ -463,6 +469,7 @@ test "recording codec round trips every supported command and byte filenames" {
         Command.Copy,
         Command.Cut,
         Command.Paste,
+        Command.PasteText("pasted\n\tdd"),
         Command.Change,
         Command.ChangeLine,
     ]
@@ -492,6 +499,16 @@ test "recording codec round trips every supported command and byte filenames" {
     defer roundtrip.bytes.free()
     loaded.encode(^roundtrip)
     assert bytes_text(roundtrip.bytes) == bytes_text(encoded.bytes)
+    -- Terminal pastes keep their owned literal text.
+    on loaded.saved[19].invocation() {
+        PasteText(text) => {
+            assert text == "pasted\n\tdd"
+        }
+
+        else => {
+            assert no, "Expected a recorded paste"
+        }
+    }
 }
 
 test "recording codec rejects excessive counts malformed text and trailing data" {
