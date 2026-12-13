@@ -2,8 +2,8 @@
 
 ## T65 — Bracketed paste — 13 December 2026
 
-Built against the `std.term` paste branch (Nerd `std-term-paste`) with the
-installed compiler at Nerd 762d922b. `just check` passes and all 306 native
+Built against the `std.term` paste change, now merged and installed as Nerd
+079022ec (compiler fix 762d922b). `just check` passes and all 306 native
 tests pass (`just test`), including the new paste tests in editor.n,
 terminal.n and repeat.n. The Linux PTY suite ran in full: 103 scenarios pass,
 including the new `bracketed_paste`. Three fail identically on the unchanged

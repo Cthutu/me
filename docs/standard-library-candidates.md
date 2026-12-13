@@ -73,7 +73,8 @@ revision and verification in [MS1 progress](ms1-progress.md).
 - **Bracketed paste boundaries:** resolved in `std.term` (T65, 13 December
   2026) rather than locally, since ME never sees the raw input bytes.
   `TermInputEvent.PasteStart`/`PasteEnd` bracket pasted text on Linux and the
-  Windows console, and `std.term` enables/disables mode 2004 itself.
+  Windows console, and `std.term` enables/disables mode 2004 itself (Nerd
+  079022ec).
 
 ## Evaluation notes
 

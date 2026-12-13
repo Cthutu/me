@@ -17,6 +17,8 @@ auto-pairing and no keys interpreted as commands.
   `term_init` and disabled on shutdown, Escape bytes kept literal inside a
   paste, and the Windows console's key-record form of the markers decoded.
   ME has no suspend (Ctrl+Z) support, so there is no suspend path to restore.
+  Matt approved the `std.term` change; it is merged and installed as Nerd
+  079022ec.
 - ME collects the text between the boundaries (across input steps), normalises
   CR/CR LF to the buffer's line endings and applies `Command.PasteText` as one
   replacement of the selection. Prompts and pickers take one line and are never
