@@ -7,6 +7,7 @@ on "windows" {
 use buffer
 use character_replace
 use characters
+use code_actions
 use codec
 use completion
 use doctor
@@ -14,6 +15,7 @@ use document
 use file_picker
 use formatter
 use indentation
+use json
 use key_diagnostics
 use keyboard
 use labelled_find
@@ -196,6 +198,8 @@ impl PendingSave {
 pub Editor :: plex {
     assist_ui                 LanguageAssist
     renaming                  RenameSession
+    actions                   CodeActionSession
+    picking_actions           bool
     find                      LabelledFind
     jumps                     JumpHistory
     jump_identities           u64
@@ -282,6 +286,7 @@ impl Editor {
     pub release :: fn (self: ^Self) {
         self.assist_ui.release()
         self.renaming.release()
+        self.actions.release()
         self.find.release()
         self.jumps.release()
         self.definition_origin.release()
@@ -801,6 +806,351 @@ impl Editor {
             else  => "buffers"
         }
         self.tell(scratch.pr($"Renamed {count} {occurrences} in {files} {buffers}; changes are unsaved"))
+    }
+
+    -- Code actions ------------------------------------------------------------
+
+    pub cancel_code_actions :: fn (self: ^Self) {
+        on self.actions.stage != CodeActionStage.Idle => self.language_for(self.actions.mode).cancel_action()
+        on self.picking_actions => {
+            self.picker.active = no
+            self.picking_actions = no
+        }
+        self.actions.cancel()
+    }
+
+    -- Asks the buffer's language server for the actions at the caret or over
+    -- the selection, sending the diagnostics there as context.
+    request_code_actions :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        entry := self.workspace.active_document()
+        mode  := entry.file_mode()
+
+        on (!assisted_mode(mode) && mode != FileMode.Python) ||
+            entry.path.count == 0 => return "Code actions need a named "
+            +"language buffer"!
+        on self.workspace.active_view().interaction.state != Interaction.Normal ||
+            self.prompt_kind != 0 => return "Code actions need Normal mode "
+            +"with no prompt"!
+        on self.formatting.active => return "Wait for the current save before "
+            +"using code actions"!
+        self.cancel_code_actions()
+        language := self.language_for(mode)
+        on language.failed => return scratch.pr($"{language.provider_label()} LSP unavailable; use :lsp-restart")!
+        on !language.ready => return "Language server is not ready"!
+        selection := self.workspace.active_view().interaction.selection
+        start := on selection.anchor < selection.active {
+            yes   => selection.anchor
+            else  => selection.active
+        }
+        end := on selection.anchor < selection.active {
+            yes   => selection.active
+            else  => selection.anchor
+        }
+        first := cursor_coordinates(^entry.text, start)
+        last  := cursor_coordinates(^entry.text, end)
+
+        (first_line, _first_character) := first
+        (last_line, _last_character) := last
+        context := language.action_context(scratch,
+                                           bytes_text(entry.path),
+                                           first_line,
+                                           last_line)
+
+        language.code_actions(scratch, ^self.workspace, bytes_text(entry.path), first, last, context)?
+        self.actions.capture(^self.workspace)
+        self.tell("Finding code actions…")
+    }
+
+    -- Opens the picker on the parsed actions.
+    choose_code_action :: fn (self: ^Self, scratch: ^arena) {
+        on self.actions.actions.count == 0 => {
+            self.cancel_code_actions()
+            self.tell("No code actions here")
+            return
+        }
+        self.files.cancel()
+        self.picking_files = no
+        self.splitting_file = no
+        self.picker.start("Code actions")
+        for index, action in self.actions.actions {
+            marker := on action.preferred {
+                yes   => "★"
+                else  => " "
+            }
+            on action.disabled.count > 0 => marker = "·"
+            self.picker.add(index, action.label(scratch), annotation = marker)
+        }
+        self.picker.filter()
+        self.picking_actions = yes
+        self.actions.stage = CodeActionStage.Choosing
+        self.message.clear()
+    }
+
+    -- Runs the picked action: its edit first, then its command, resolving a
+    -- lazily computed action with the server first when needed.
+    pub accept_code_action :: fn (self    : ^Self,
+                                  scratch : ^arena,
+                                  index   : usize) -> void\string {
+        self.picker.active = no
+        self.picking_actions = no
+        on self.actions.stage != CodeActionStage.Choosing ||
+            index >= self.actions.actions.count => {
+            self.cancel_code_actions()
+            return
+        }
+        on !self.actions.current(^self.workspace) => {
+            self.cancel_code_actions()
+            return "Code action cancelled: the buffer changed"!
+        }
+        action := ^self.actions.actions[index]
+        on action.disabled.count > 0 => {
+            reason := scratch.pr(bytes_text(action.disabled))
+            self.cancel_code_actions()
+            return scratch.pr($"Code action unavailable: {reason}")!
+        }
+        own(^self.actions.title, bytes_text(action.title))
+        raw := scratch.pr(bytes_text(action.raw))
+        self.run_code_action(scratch, raw, resolved = no)?
+    }
+
+    run_code_action :: fn (self     : ^Self,
+                           scratch  : ^arena,
+                           raw      : string,
+                           resolved : bool) -> void\string {
+        language        := self.language_for(self.actions.mode)
+        reader   : Json
+
+        defer reader.release()
+        on reader.parse(raw) {
+            _success => {
+            }
+
+            error! => {
+                self.cancel_code_actions()
+                return error!
+            }
+        }
+        command := reader.field(0, "command")
+        on command < reader.nodes.count &&
+            reader.nodes[command].kind == JsonKind.String => {
+            -- A bare Command: the whole object is the command.
+            own(^self.actions.command, raw)
+            self.execute_code_action_command(scratch)?
+            return
+        }
+        edit := reader.field(0, "edit")
+        on edit >= reader.nodes.count &&
+            command >= reader.nodes.count => {
+            on !resolved &&
+                language.resolves_actions => {
+                language.resolve_action(scratch, ^self.workspace, raw)?
+                self.actions.stage = CodeActionStage.Resolving
+                self.tell(scratch.pr($"Preparing {bytes_text(self.actions.title)}…"))
+                return
+            }
+            self.cancel_code_actions()
+            return "Code action has nothing to apply"!
+        }
+        on command < reader.nodes.count => own(^self.actions.command, reader.raw(command))
+        on edit < reader.nodes.count => {
+            self.actions.plan.limit = 65536
+            on self.actions.plan.parse_edit(scratch, ^reader, edit, ^self.workspace, language, keep_unchanged = no) {
+                _success => {
+                }
+
+                error! => {
+                    self.cancel_code_actions()
+                    return action_message(scratch, error)!
+                }
+            }
+            on self.actions.plan.apply(scratch, ^self.workspace) {
+                _success => {
+                }
+
+                error! => {
+                    self.cancel_code_actions()
+                    return action_message(scratch, error)!
+                }
+            }
+            self.actions.plan.release()
+            self.changed()
+        }
+        on self.actions.command.count > 0 => {
+            -- The server must see the edited text before the command runs.
+            self.actions.stage = CodeActionStage.Waiting
+            self.tell(scratch.pr($"Running {bytes_text(self.actions.title)}…"))
+            self.poll_code_actions(scratch)
+            return
+        }
+        title := scratch.pr(bytes_text(self.actions.title))
+        self.cancel_code_actions()
+        self.tell(scratch.pr($"Applied {title}; changes are unsaved"))
+    }
+
+    execute_code_action_command :: fn (self    : ^Self,
+                                       scratch : ^arena) -> void\string {
+        language        := self.language_for(self.actions.mode)
+        reader   : Json
+
+        defer reader.release()
+        reader.parse(bytes_text(self.actions.command))?
+        name := reader.text(reader.field(0, "command"))
+        on name.count == 0 => {
+            self.cancel_code_actions()
+            return "Invalid code action command"!
+        }
+        on language.execute_command(scratch, ^self.workspace, name, reader.raw(reader.field(0, "arguments"))) {
+            _success => {
+            }
+
+            error! => {
+                self.cancel_code_actions()
+                return error!
+            }
+        }
+        self.actions.stage = CodeActionStage.Executing
+        self.tell(scratch.pr($"Running {bytes_text(self.actions.title)}…"))
+    }
+
+    -- Applies a server's workspace/applyEdit while its command runs, and
+    -- answers it. Edits for text the server has not yet seen are declined.
+    apply_server_edit :: fn (self: ^Self, scratch: ^arena) {
+        language        := self.language_for(self.actions.mode)
+        reader   : Json
+
+        defer reader.release()
+        failure := ""
+        on reader.parse(bytes_text(language.apply_request)) {
+            _success => {
+                edit := reader.field(reader.field(0, "params"), "edit")
+                on !language.current(^self.workspace) {
+                    yes => failure = "The document changed before the edit arrived"
+
+                    else => {
+                        self.actions.plan.limit = 65536
+                        on self.actions.plan.parse_edit(scratch, ^reader, edit, ^self.workspace, language, keep_unchanged = no) {
+                            _success => on self.actions.plan.apply(scratch, ^self.workspace) {
+                                _success => self.changed()
+
+                                error! => failure = action_message(scratch,
+                                                                   error)
+                            }
+
+                            error! => failure = action_message(scratch, error)
+                        }
+                        self.actions.plan.release()
+                    }
+                }
+            }
+
+            error! => failure = error
+        }
+        language.answer_apply(scratch, failure.count == 0, reason = failure)
+        on failure.count > 0 => self.tell(failure)
+    }
+
+    pub poll_code_actions :: fn (self: ^Self, scratch: ^arena) {
+        stage := self.actions.stage
+        on stage == CodeActionStage.Idle => return
+        language := self.language_for(self.actions.mode)
+        on language.failed => {
+            self.cancel_code_actions()
+            self.tell("Code actions cancelled: the language server stopped")
+            return
+        }
+        on stage {
+            Choosing => {
+                -- Another command closed the picker.
+                on !self.picker.active ||
+                    !self.picking_actions => self.cancel_code_actions()
+                return
+            }
+
+            Listing, Resolving => {
+                on !self.actions.current(^self.workspace) ||
+                    self.workspace.active_view().interaction.state != Interaction.Normal ||
+                    self.prompt_kind != 0 ||
+                    self.picker.active => {
+                    self.cancel_code_actions()
+                    self.tell("Code actions cancelled: buffer, position or "
+                        +"language state changed")
+                    return
+                }
+                on !language.action_done => return
+                reply := scratch.pr(bytes_text(language.action_reply))
+                language.cancel_action()
+                on stage == CodeActionStage.Listing => {
+                    on parse_code_actions(scratch, reply, ^self.actions.actions) {
+                        _success => self.choose_code_action(scratch)
+
+                        error! => {
+                            self.cancel_code_actions()
+                            self.tell(error)
+                        }
+                    }
+                    return
+                }
+                reader : Json
+                defer reader.release()
+                failure := ""
+                on reader.parse(reply) {
+                    _success => {
+                        error  := reader.field(0, "error")
+                        result := reader.field(0, "result")
+
+                        on {
+                            error < reader.nodes.count                                                    => failure = scratch.pr($"Code action failed: {reader.text(reader.field(error, "message"))}")
+                            result >= reader.nodes.count || reader.nodes[result].kind != JsonKind.Object  => failure = "Invalid resolved code action"
+                            else => on self.run_code_action(scratch, scratch.pr(reader.raw(result)), resolved = yes) {
+                                _success => {
+                                }
+
+                                error! => failure = error
+                            }
+                        }
+                    }
+
+                    error! => failure = error
+                }
+                on failure.count > 0 => {
+                    self.cancel_code_actions()
+                    self.tell(failure)
+                }
+            }
+
+            Waiting => {
+                on !language.current(^self.workspace) => return
+                on self.execute_code_action_command(scratch) {
+                    _success => {
+                    }
+
+                    error! => self.tell(error)
+                }
+            }
+
+            Executing => {
+                on language.apply_pending => self.apply_server_edit(scratch)
+                on !language.action_done => return
+                reader : Json
+                defer reader.release()
+                title   := scratch.pr(bytes_text(self.actions.title))
+                message := scratch.pr($"Ran {title}")
+
+                on reader.parse(bytes_text(language.action_reply)) {
+                    _success => {
+                        error := reader.field(0, "error")
+                        on error < reader.nodes.count => message = scratch.pr($"{title} failed: {reader.text(reader.field(error, "message"))}")
+                    }
+
+                    error! => message = error
+                }
+                self.cancel_code_actions()
+                self.tell(message)
+            }
+
+            else => {
+            }
+        }
     }
 
     find_character :: fn (self: ^Self, rune: u32) -> void\string {
@@ -1640,6 +1990,7 @@ impl Editor {
     }
 
     pub open_buffer_picker :: fn (self: ^Self, scratch: ^arena) {
+        self.cancel_code_actions()
         self.files.cancel()
         self.picking_files = no
         self.splitting_file = no
@@ -1676,6 +2027,7 @@ impl Editor {
     }
 
     pub open_file_picker :: fn (self: ^Self) -> void\string {
+        self.cancel_code_actions()
         self.files.cancel()
         self.splitting_file = no
         self.picking_files = yes
@@ -1885,9 +2237,19 @@ impl Editor {
                 self.files.cancel()
                 self.picking_files = no
                 self.splitting_file = no
+                on self.picking_actions => self.cancel_code_actions()
             }
 
             Enter => on self.picker.chosen() => [id] {
+                on self.picking_actions => {
+                    on self.accept_code_action(scratch, id) {
+                        _success => {
+                        }
+
+                        error! => self.tell(error)
+                    }
+                    return
+                }
                 on self.picking_files {
                     yes => on self.accept_picked_file(scratch, id) {
                         _success => {
@@ -1909,7 +2271,8 @@ impl Editor {
 
             W => on (key.modifiers & TERM_MOD_CONTROL) != 0 {
                 yes => {
-                    on !self.picking_files => self.close_picked_buffer(scratch)
+                    on !self.picking_files &&
+                        !self.picking_actions => self.close_picked_buffer(scratch)
                 }
 
                 else => handled = no
@@ -3142,6 +3505,11 @@ impl Editor {
                 return
             }
 
+            CodeActions => {
+                self.request_code_actions(scratch)?
+                return
+            }
+
             NextWordInstance(count) => {
                 on next_word_instance(^self.workspace.active_document().text, self.workspace.active_view().interaction.selection.active, count) {
                     position => self.jump_here(position)
@@ -4074,12 +4442,13 @@ impl Editor {
                     self.buffer_diagnostics = entry.operation == LeaderOperation.BufferDiagnostics
                 }
 
-                BufferPicker, KillBuffer, NewBuffer, SaveBuffer => {
+                BufferPicker, KillBuffer, NewBuffer, SaveBuffer, CodeActions => {
                     self.cancel_leader()
                     scratch : arena
                     defer scratch.done()
                     command := on entry.operation {
                         BufferPicker  => Command.BufferPicker
+                        CodeActions   => Command.CodeActions
                         KillBuffer    => Command.CloseBuffer
                         NewBuffer     => Command.NewBuffer
                         else          => Command.Save
@@ -4654,7 +5023,8 @@ impl Editor {
         }
         on self.picker.active => {
             on rune == 23 => {
-                on !self.picking_files => self.close_picked_buffer(scratch)
+                on !self.picking_files &&
+                    !self.picking_actions => self.close_picked_buffer(scratch)
                 return
             }
             on rune >= 32 &&
@@ -8647,4 +9017,337 @@ test {
         return on editor.command_line(scratch) { _ok => "" error! => error }
     }
 
+}
+
+test {
+
+    -- Opens the workspace's Nerd documents in the client without a process.
+    action_test_attach :: fn (editor: ^Editor, scratch: ^arena) {
+        editor.language.ready = yes
+        on editor.language.sync(scratch, ^editor.workspace) {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        editor.language.barrier = 0
+        editor.language.valid = yes
+        editor.language.outgoing.clear()
+    }
+
+    -- Delivers one framed server message, then lets the editor react to it.
+    action_test_receive :: fn (editor: ^Editor, scratch: ^arena, text: string) {
+        incoming := ^editor.language.incoming
+        framed   := scratch.pr($"Content-Length: {text.count}\r\n\r\n{text}")
+        start    := incoming.count
+
+        incoming.resize_undefined_to(start + framed.count)
+        incoming^[start..] = framed.as([]u8)
+        on editor.language.process_incoming(scratch, ^editor.workspace, now()) {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        editor.poll_code_actions(scratch)
+    }
+
+    action_test_has :: fn (text: string, part: string) -> bool {
+        on part.count > text.count => return no
+        for start in [0.as(usize) .. text.count - part.count + 1] {
+            on text[start..start + part.count] == part => return yes
+        }
+        return no
+    }
+
+    action_test_sent :: fn (editor: ^Editor, scratch: ^arena) -> string {
+        sent := scratch.pr(bytes_text(editor.language.outgoing))
+        editor.language.outgoing.clear()
+        return sent
+    }
+
+    action_test_editor :: fn (editor: ^Editor, scratch: ^arena, text: string) {
+        editor.workspace.lock_fd = -1
+        editor.workspace.add_empty()
+        entry := editor.workspace.active_document()
+        own(^entry.path, "/nonexistent-me-test/fix.n")
+        on entry.text.load(text) {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        action_test_attach(editor, scratch)
+        editor.language.has_code_actions = yes
+    }
+
+    action_test_enter :: fn (editor: ^Editor, scratch: ^arena) {
+        editor.picker_key(scratch,
+                          TermKeyEvent { scan_code: Enter action: Press ... })
+    }
+
+}
+
+test "code actions send context, pick preferred fixes and apply undoable edits" {
+    editor : Editor
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    action_test_editor(^editor, ^scratch, """
+        main : fn () {}
+        next :: 1
+        """)
+    -- A diagnostic on the caret's line travels back verbatim as context; one
+    -- on another line does not.
+    group : DiagnosticGroup
+    own(^group.path, "/nonexistent-me-test/fix.n")
+    for line in [0.as(usize), 1] {
+        item := LanguageDiagnostic { line: line^ end_line: line^ end_character: 4 severity: 1 ... }
+        own(^item.raw,
+            scratch.pr($"\{\"range\":\{\},\"message\":\"line {line^}\",\"data\":\{\"fix\":7\}\}"))
+        group.items.push(item)
+    }
+    editor.language.groups.push(group)
+    editor.workspace.active_view().interaction.selection.collapse(5)
+    on editor.execute(^scratch, Command.CodeActions) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert editor.actions.stage == CodeActionStage.Listing
+    sent := action_test_sent(^editor, ^scratch)
+    assert action_test_has(sent, "\"method\":\"textDocument/codeAction\"")
+    assert action_test_has(sent, "\"range\":{\"start\":{\"line\":0,\"character\":5},\"en"
+        +"d\":\{\"line\":0,\"character\":5\}\}")
+    assert action_test_has(sent, "\"diagnostics\":[{\"range\":{},\"message\":\"line "
+        +"0\",\"data\":\{\"fix\":7\}\}]")
+    id := editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":[\{\"title\":\"Insert a comment\",\"kind\":\"refactor\",\"edit\":\{\"changes\":\{\"file:///nonexistent-me-test/fix.n\":[\{\"range\":\{\"start\":\{\"line\":1,\"character\":0\},\"end\":\{\"line\":1,\"character\":0\}\},\"newText\":\"-- note\\n\"\}]\}\}\},\{\"title\":\"Change `:` to `::`\",\"kind\":\"quickfix\",\"isPreferred\":true,\"edit\":\{\"changes\":\{\"file:///nonexistent-me-test/fix.n\":[\{\"range\":\{\"start\":\{\"line\":0,\"character\":5\},\"end\":\{\"line\":0,\"character\":6\}\},\"newText\":\"::\"\}]\}\}\}]\}"))
+    assert editor.picker.active && editor.picking_actions
+    assert editor.actions.stage == CodeActionStage.Choosing
+    assert editor.picker.entries[editor.picker.matches[0]].label == "Change "
+        +"`:` to `::` · quickfix"
+    assert editor.picker.entries[editor.picker.matches[0]].annotation == "★"
+    action_test_enter(^editor, ^scratch)
+    doc := ^editor.workspace.active_document().text
+    assert doc.text() == """
+        main :: fn () {}
+        next :: 1
+        """
+    assert !editor.picker.active && !editor.picking_actions
+    assert editor.actions.stage == CodeActionStage.Idle
+    assert bytes_text(editor.message).starts_with("Applied Change")
+    on editor.execute(^scratch, Command.Undo) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert doc.text() == """
+        main : fn () {}
+        next :: 1
+        """
+    -- Escape closes the picker and forgets the request; an empty reply says so.
+    action_test_attach(^editor, ^scratch)
+    on editor.execute(^scratch, Command.CodeActions) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    id = editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":[\{\"title\":\"Fix\",\"edit\":\{\"changes\":\{\}\}\}]\}"))
+    editor.picker_key(^scratch,
+                      TermKeyEvent { scan_code: Escape action: Press ... })
+    assert !editor.picker.active && editor.actions.stage == CodeActionStage.Idle
+    assert editor.language.action_id == 0
+    on editor.execute(^scratch, Command.CodeActions) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    id = editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":null\}"))
+    assert !editor.picker.active && bytes_text(editor.message) == "No code "
+        +"actions here"
+    -- A reply for text that changed meanwhile is discarded.
+    on editor.execute(^scratch, Command.CodeActions) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on editor.execute(^scratch, Command.Duplicate) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    editor.poll_code_actions(^scratch)
+    assert editor.actions.stage == CodeActionStage.Idle
+    assert bytes_text(editor.message).starts_with("Code actions cancelled")
+}
+
+test "code actions resolve lazily and run commands that apply server edits" {
+    editor : Editor
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    action_test_editor(^editor, ^scratch, """
+        value := 1
+        """)
+    editor.language.resolves_actions = yes
+    uri := "file:///nonexistent-me-test/fix.n"
+    -- An action with neither edit nor command is resolved first.
+    on editor.execute(^scratch, Command.CodeActions) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    id := editor.language.action_id
+    _  := action_test_sent(^editor, ^scratch)
+
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":[\{\"title\":\"Lazy\",\"data\":7\}]\}"))
+    action_test_enter(^editor, ^scratch)
+    assert editor.actions.stage == CodeActionStage.Resolving
+    sent := action_test_sent(^editor, ^scratch)
+    assert action_test_has(sent, "\"method\":\"codeAction/resolve\",\"params\":{\"titl"
+        +"e\":\"Lazy\",\"data\":7\}")
+    id = editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":\{\"title\":\"Lazy\",\"edit\":\{\"documentChanges\":[\{\"textDocument\":\{\"uri\":\"{uri}\",\"version\":1\},\"edits\":[\{\"range\":\{\"start\":\{\"line\":0,\"character\":0\},\"end\":\{\"line\":0,\"character\":5\}\},\"newText\":\"total\"\}]\}]\}\}\}"))
+    doc := ^editor.workspace.active_document().text
+    assert doc.text() == """
+        total := 1
+        """
+    assert editor.actions.stage == CodeActionStage.Idle
+    -- A bare Command runs through workspace/executeCommand; its applyEdit
+    -- callback is applied and acknowledged.
+    action_test_attach(^editor, ^scratch)
+    on editor.execute(^scratch, Command.CodeActions) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    id = editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":[\{\"title\":\"Organise\",\"command\":\"tool.organise\",\"arguments\":[\"{uri}\",2]\}]\}"))
+    _ = action_test_sent(^editor, ^scratch)
+    action_test_enter(^editor, ^scratch)
+    assert editor.actions.stage == CodeActionStage.Executing
+    sent = action_test_sent(^editor, ^scratch)
+    assert action_test_has(sent, scratch.pr($"\"method\":\"workspace/executeCommand\",\"params\":\{\"command\":\"tool.organise\",\"arguments\":[\"{uri}\",2]\}"))
+    id = editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":\"edit-1\",\"method\":\"workspace/applyEdit\",\"params\":\{\"edit\":\{\"changes\":\{\"{uri}\":[\{\"range\":\{\"start\":\{\"line\":1,\"character\":0\},\"end\":\{\"line\":1,\"character\":0\}\},\"newText\":\"-- organised\\n\"\}]\}\}\}\}"))
+    assert doc.text() == """
+        total := 1
+        -- organised
+        """
+    sent = action_test_sent(^editor, ^scratch)
+    assert action_test_has(sent, "\"id\":\"edit-1\",\"result\":{\"applied\":true}")
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":null\}"))
+    assert editor.actions.stage == CodeActionStage.Idle
+    assert bytes_text(editor.message) == "Ran Organise"
+    -- Outside a command, server edit requests are declined unapplied.
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"workspace/applyEdit\",\"params\":\{\"edit\":\{\"changes\":\{\}\}\}\}"))
+    sent = action_test_sent(^editor, ^scratch)
+    assert action_test_has(sent, "\"id\":9,\"result\":{\"applied\":false")
+    assert doc.text() == """
+        total := 1
+        -- organised
+        """
+    -- An action with an edit and a command applies the edit, then waits for
+    -- the server to see it before running the command.
+    action_test_attach(^editor, ^scratch)
+    on editor.execute(^scratch, Command.CodeActions) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    id = editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":[\{\"title\":\"Both\",\"edit\":\{\"changes\":\{\"{uri}\":[\{\"range\":\{\"start\":\{\"line\":0,\"character\":0\},\"end\":\{\"line\":0,\"character\":0\}\},\"newText\":\"pub \"\}]\}\},\"command\":\{\"title\":\"Then\",\"command\":\"tool.then\"\}\}]\}"))
+    _ = action_test_sent(^editor, ^scratch)
+    action_test_enter(^editor, ^scratch)
+    assert doc.text() == """
+        pub total := 1
+        -- organised
+        """
+    assert editor.actions.stage == CodeActionStage.Waiting
+    assert !action_test_has(action_test_sent(^editor, ^scratch), "executeComman"
+        +"d")
+    action_test_attach(^editor, ^scratch)
+    editor.poll_code_actions(^scratch)
+    assert editor.actions.stage == CodeActionStage.Executing
+    sent = action_test_sent(^editor, ^scratch)
+    assert action_test_has(sent, "\"params\":{\"command\":\"tool.then\"}")
+    id = editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":\{\"code\":-1,\"message\":\"nope\"\}\}"))
+    assert bytes_text(editor.message) == "Both failed: nope"
+    -- A disabled action explains itself and changes nothing.
+    action_test_attach(^editor, ^scratch)
+    on editor.execute(^scratch, Command.CodeActions) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    id = editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":[\{\"title\":\"Extract\",\"disabled\":\{\"reason\":\"Select an expression\"\}\}]\}"))
+    action_test_enter(^editor, ^scratch)
+    assert bytes_text(editor.message) == "Code action unavailable: Select an "
+        +"expression"
+    assert editor.actions.stage == CodeActionStage.Idle
 }

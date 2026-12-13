@@ -1,0 +1,288 @@
+-- LSP code actions (textDocument/codeAction). This module parses a server's
+-- reply into pickable actions and tracks one request from the moment it is sent
+-- until its edits and command have run. The editor drives the exchange; edits
+-- are staged and validated by RenamePlan before anything changes.
+use buffer
+use json
+use modes
+use native
+use rename
+use std.text
+use workspace
+
+pub CodeAction :: plex {
+    title     [..]u8
+    kind      [..]u8
+    -- The server's JSON for the action (a CodeAction, or a bare Command),
+    -- forwarded unchanged to codeAction/resolve or workspace/executeCommand.
+    raw       [..]u8
+    preferred bool
+    disabled  [..]u8
+}
+
+impl CodeAction {
+
+    pub release :: fn (self: ^Self) {
+        self.title.free()
+        self.kind.free()
+        self.raw.free()
+        self.disabled.free()
+    }
+
+    -- The picker line: the title, then the kind so it can be filtered on.
+    pub label :: fn (self: ^Self, scratch: ^arena) -> string {
+        on self.kind.count == 0 => return bytes_text(self.title)
+        return scratch.pr($"{bytes_text(self.title)} · {bytes_text(self.kind)}")
+    }
+
+}
+
+pub CodeActionStage :: enum {
+    Idle
+    -- Waiting for the textDocument/codeAction reply.
+    Listing
+    -- The picker is open.
+    Choosing
+    -- Waiting for codeAction/resolve to supply the edit or command.
+    Resolving
+    -- The action's edit is applied; its command waits for the server to see
+    -- the edited text before it runs.
+    Waiting
+    -- workspace/executeCommand is in flight; the server may ask ME to apply
+    -- edits with workspace/applyEdit meanwhile.
+    Executing
+}
+
+pub CodeActionSession :: plex {
+    stage        CodeActionStage
+    mode         FileMode
+    view_id      usize
+    document_id  usize
+    anchor       usize
+    active       usize
+    dependencies [..]RenameRevision
+    actions      [..]CodeAction
+    title        [..]u8
+    command      [..]u8
+    plan         RenamePlan
+}
+
+impl CodeActionSession {
+
+    pub cancel :: fn (self: ^Self) {
+        self.stage = CodeActionStage.Idle
+        for action in self.actions {
+            action.release()
+        }
+        self.actions.clear()
+        self.dependencies.clear()
+        self.title.clear()
+        self.command.clear()
+        self.plan.release()
+    }
+
+    pub release :: fn (self: ^Self) {
+        self.cancel()
+        self.actions.free()
+        self.dependencies.free()
+        self.title.free()
+        self.command.free()
+    }
+
+    -- Records the buffer, selection and every same-language document revision,
+    -- so a reply computed for other text is never applied.
+    pub capture :: fn (self: ^Self, workspace: ^Workspace) {
+        self.cancel()
+        self.mode = workspace.active_document().file_mode()
+        self.view_id = workspace.surface.view_id
+        self.document_id = workspace.active_view().document_id
+        self.anchor = workspace.active_view().interaction.selection.anchor
+        self.active = workspace.active_view().interaction.selection.active
+        for id, entry in workspace.documents {
+            on entry.file_mode() == self.mode &&
+                entry.path.count > 0 => self.dependencies.push(RenameRevision { id identity: entry.language_identity revision: entry.text.storage.revision() })
+        }
+        self.stage = CodeActionStage.Listing
+    }
+
+    pub current :: fn (self: ^Self, workspace: ^Workspace) -> bool {
+        on workspace.surface.view_id != self.view_id ||
+            workspace.active_view().document_id != self.document_id ||
+            workspace.active_view().interaction.selection.anchor != self.anchor ||
+            workspace.active_view().interaction.selection.active != self.active => return no
+        count : usize = 0
+        for id, entry in workspace.documents {
+            on entry.file_mode() != self.mode || entry.path.count == 0 => again
+            on count >= self.dependencies.count => return no
+            known := self.dependencies[count]
+            on known.id != id ||
+                known.identity != entry.language_identity ||
+                known.revision != entry.text.storage.revision() => return no
+            count += 1
+        }
+        return count == self.dependencies.count
+    }
+
+}
+
+-- Parses a textDocument/codeAction reply. Preferred actions come first; the
+-- server's order is otherwise kept. Disabled actions keep their reason so the
+-- picker can explain why they cannot run.
+pub parse_code_actions :: fn (scratch : ^arena,
+                              source  : string,
+                              actions : ^[..]CodeAction) -> void\string {
+    for action in actions^ {
+        action.release()
+    }
+    actions.clear()
+    reader : Json
+    defer reader.release()
+    reader.parse(source)?
+    error := reader.field(0, "error")
+    on error < reader.nodes.count => return scratch.pr($"Code actions failed: {reader.text(reader.field(error, "message"))}")!
+    result := reader.field(0, "result")
+    on result >= reader.nodes.count ||
+        reader.nodes[result].kind == JsonKind.Null => return
+    on reader.nodes[result].kind != JsonKind.Array => return "Invalid code "
+        +"action reply"!
+    preferred : usize = 0
+    child             := result + 1
+
+    for child < reader.nodes[result].after {
+        on actions.count >= 256 => return "Code action limit exceeded"!
+        on reader.nodes[child].kind != JsonKind.Object => return "Invalid code "
+            +"action"!
+        title := reader.text(reader.field(child, "title"))
+        on title.count == 0 ||
+            title.count > 1024 => return "Invalid code action title"!
+        action : CodeAction
+        own(^action.title, title)
+        own(^action.raw, reader.raw(child))
+        -- A bare Command has a string `command`; a CodeAction's is an object.
+        command := reader.field(child, "command")
+        on command < reader.nodes.count && reader.nodes[command].kind == JsonKind.String {
+            yes => own(^action.kind, "command")
+
+            else => {
+                own(^action.kind, reader.text(reader.field(child, "kind")))
+                action.preferred = reader.nodes.count > reader.field(child, "isPreferred") && reader.nodes[reader.field(child, "isPreferred")].text == "true"
+                disabled := reader.field(child, "disabled")
+                on disabled < reader.nodes.count => {
+                    reason := reader.text(reader.field(disabled, "reason"))
+                    own(^action.disabled,
+                        on reason.count > 0 { yes => reason else => "Disabled" })
+                }
+            }
+        }
+        on action.preferred {
+            yes => {
+                actions.push(action)
+                index := actions.count - 1
+                for index > preferred {
+                    temporary := actions^[index]
+                    actions^[index] = actions^[index - 1]
+                    actions^[index - 1] = temporary
+                    index -= 1
+                }
+                preferred += 1
+            }
+
+            else => actions.push(action)
+        }
+        child = reader.nodes[child].after
+    }
+}
+
+-- Edit staging reports problems in rename's words; restate them for actions.
+pub action_message :: fn (scratch: ^arena, message: string) -> string {
+    result         := ""
+    offset : usize = 0
+
+    for offset < message.count {
+        on message[offset..].starts_with("Rename") => {
+            result = scratch.pr($"{result}Code action")
+            offset += 6
+            again
+        }
+        on message[offset..].starts_with("rename") => {
+            result = scratch.pr($"{result}code action")
+            offset += 6
+            again
+        }
+        result = scratch.pr($"{result}{message[offset..offset + 1]}")
+        offset += 1
+    }
+    return result
+}
+
+test "code action replies keep preferred actions first and recognise commands" {
+    scratch : arena
+    defer scratch.done()
+    actions : [..]CodeAction
+
+    defer {
+        for action in actions {
+            action.release()
+        }
+        actions.free()
+    }
+    reply := "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":["
+        +"\{\"title\":\"Disable for this line\",\"kind\":\"quickfix\",\"edit\":\{\"changes\":\{\}\}\},"
+        +"\{\"title\":\"Remove import\",\"kind\":\"quickfix\",\"isPreferred\":true\},"
+        +"\{\"title\":\"Organise\",\"command\":\"ruff.applyOrganizeImports\",\"arguments\":[1]\},"
+        +"\{\"title\":\"Extract\",\"kind\":\"refactor.extract\",\"disabled\":\{\"reason\":\"Select an expression\"\}\},"
+        +"\{\"title\":\"Fix all\",\"isPreferred\":true\}]\}"
+    on parse_code_actions(^scratch, reply, ^actions) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert actions.count == 5
+    assert bytes_text(actions[0].title) == "Remove import" && actions[0].preferred
+    assert bytes_text(actions[1].title) == "Fix all" && actions[1].preferred
+    assert bytes_text(actions[2].title) == "Disable for this line"
+    assert bytes_text(actions[3].kind) == "command"
+    assert bytes_text(actions[3].raw) == "{\"title\":\"Organise\",\"command\":\"ruff.a"
+        +"pplyOrganizeImports\",\"arguments\":[1]\}"
+    assert bytes_text(actions[4].disabled) == "Select an expression"
+    assert actions[2].label(^scratch) == "Disable for this line · quickfix"
+    assert actions[1].label(^scratch) == "Fix all"
+    -- A null result means there is nothing to offer; errors are reported.
+    on parse_code_actions(^scratch, "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":null}", ^actions) {
+        _success => {
+            assert actions.count == 0
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on parse_code_actions(^scratch, "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-1"
+    +",\"message\":\"boom\"\}\}", ^actions) {
+        _success => {
+            assert no
+        }
+
+        error! => {
+            assert error == "Code actions failed: boom"
+        }
+    }
+    for invalid in ["{\"result\":{}}", "{\"result\":[1]}", "{\"result\":[{\"kind\":"
+    +"\"quickfix\"\}]\}"] {
+        on parse_code_actions(^scratch, invalid^, ^actions) {
+            _success => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+    }
+    assert action_message(^scratch, "Rename target changed on disk") == "Code "
+        +"action target changed on disk"
+    assert action_message(^scratch, "Invalid rename edit") == "Invalid code "
+        +"action edit"
+}

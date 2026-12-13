@@ -14,6 +14,9 @@ pub JsonNode :: plex {
     key   string
     text  string
     after usize
+    -- Source byte span of the whole value, so callers can echo it verbatim.
+    start usize
+    end   usize
 }
 
 -- A bounded, arena-backed reader for provider messages. Nodes use indices so
@@ -127,7 +130,9 @@ impl Json {
         on self.cursor == self.source.count => return "Missing JSON value"!
         index := self.nodes.count
         self.nodes.push(JsonNode {
-            key ...
+            key
+            start: self.cursor
+            ...
         })
         byte := self.source[self.cursor]
         on byte == '{' || byte == '[' => {
@@ -235,6 +240,7 @@ impl Json {
             }
         }
         self.nodes[index].after = self.nodes.count
+        self.nodes[index].end = self.cursor
         return index
     }
     pub parse :: fn (self: ^Self, source: string) -> void\string {
@@ -264,6 +270,12 @@ impl Json {
     pub text :: fn (self: ^Self, index: usize) -> string {
         on index < self.nodes.count && self.nodes[index].kind == JsonKind.String => return self.nodes[index].text
         return ""
+    }
+    -- The exact source text of a value (empty when absent), for forwarding
+    -- server-owned JSON such as diagnostics and code actions unchanged.
+    pub raw :: fn (self: ^Self, index: usize) -> string {
+        on index >= self.nodes.count => return ""
+        return self.source[self.nodes[index].start .. self.nodes[index].end]
     }
     pub integer :: fn (self: ^Self, index: usize) -> ?u64 {
         on index >= self.nodes.count || self.nodes[index].kind != JsonKind.Number => return nil
@@ -347,6 +359,19 @@ test "bounded JSON round-trips escapes and validates nested messages" {
     items := reader.field(reader.field(0, "params"), "items")
     assert reader.integer(items + 1) == 1
     assert reader.text(reader.nodes[items].after - 1) == "😀"
+    -- Raw spans reproduce each value exactly, including nested containers.
+    assert reader.raw(items) == "[1,2.5,-3e+2,true,null,\"\\ud83d\\ude00\"]"
+    assert reader.raw(items + 2) == "2.5" && reader.raw(reader.nodes.count) == ""
+    on reader.parse(" { \"a\" : [ 1 , { } ] } ") {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert reader.raw(0) == "{ \"a\" : [ 1 , { } ] }"
+    assert reader.raw(reader.field(0, "a")) == "[ 1 , { } ]"
     for invalid in ["", "[1,]", "{\"a\":1,\"a\":2}", "01", "1.", "true false", "\"\\ud800\"", "\"\\udc00\"", "\"\\q\""] {
         on reader.parse(invalid^) {
             _success => {

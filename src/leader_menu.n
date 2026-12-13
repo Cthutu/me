@@ -4,6 +4,7 @@
 pub LeaderOperation :: enum {
     Group
     BufferPicker
+    CodeActions
     KillBuffer
     BufferInfo
     BufferDiagnostics
@@ -31,6 +32,7 @@ pub LeaderEntry :: plex {
 }
 
 pub LEADER_ENTRIES :: [
+    LeaderEntry { sequence : "a"  label : "Code actions"        operation : CodeActions },
     LeaderEntry { sequence : "b"  label : "Buffers"             operation : Group },
     LeaderEntry { sequence : "bb" label : "Buffer picker"       operation : BufferPicker },
     LeaderEntry { sequence : "bk" label : "Kill buffer"         operation : KillBuffer },

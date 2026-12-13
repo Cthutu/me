@@ -22,6 +22,22 @@ O_NONBLOCK :: 0x800  -- Linux descriptor flag absent from the imported API.
 MAX_MESSAGE :: 1048576
 MAX_QUEUE   :: 8388608
 
+-- Advertised client capabilities. Code actions are offered as literals with
+-- their kinds; edits may arrive as `changes` or versioned `documentChanges`,
+-- and commands may call back with workspace/applyEdit. Resolve support is not
+-- advertised, so servers send complete actions; ME still resolves an action
+-- that arrives without an edit or command when the server offers resolution.
+CLIENT_CAPABILITIES :: "{\"general\":{\"positionEncodings\":[\"utf-16\"]},"
+    +"\"textDocument\":\{\"codeAction\":\{\"dynamicRegistration\":false,"
+    +"\"codeActionLiteralSupport\":\{\"codeActionKind\":\{\"valueSet\":[\"\","
+    +"\"quickfix\",\"refactor\",\"refactor.extract\",\"refactor.inline\","
+    +"\"refactor.rewrite\",\"source\",\"source.organizeImports\","
+    +"\"source.fixAll\"]\}\},\"isPreferredSupport\":true,"
+    +"\"disabledSupport\":true,\"dataSupport\":true\}\},"
+    +"\"workspace\":\{\"applyEdit\":true,\"workspaceEdit\":"
+    +"\{\"documentChanges\":true\},\"executeCommand\":"
+    +"\{\"dynamicRegistration\":false\}\}\}"
+
 append :: fn (bytes: ^[..]u8, text: string) {
     start := bytes.count
     bytes.resize_undefined_to(start + text.count)
@@ -226,12 +242,17 @@ impl DiagnosticTarget {
 }
 
 pub LanguageDiagnostic :: plex {
-    line      usize
-    character usize
-    severity  usize
-    message   [..]u8
-    full      [..]u8
-    rendered  bool
+    line          usize
+    character     usize
+    end_line      usize
+    end_character usize
+    severity      usize
+    message       [..]u8
+    full          [..]u8
+    rendered      bool
+    -- The server's own JSON for this diagnostic. Code action requests echo it
+    -- as context, because servers such as Ruff keep their fixes in `data`.
+    raw           [..]u8
 }
 
 pub DiagnosticGroup :: plex {
@@ -245,6 +266,7 @@ impl DiagnosticGroup {
         for item in self.items {
             item.message.free()
             item.full.free()
+            item.raw.free()
         }
         self.items.free()
         self.path.free()
@@ -279,6 +301,20 @@ pub NerdLsp :: plex {
     has_completion       bool
     has_signature        bool
     has_hover            bool
+    has_code_actions     bool
+    resolves_actions     bool
+    -- One code action exchange at a time: the action list, a resolve or a
+    -- workspace/executeCommand. Replies are kept whole for the editor.
+    action_id            u64
+    action_done          bool
+    action_started       Instant
+    action_reply         [..]u8
+    executing            bool
+    -- A server's workspace/applyEdit request, accepted only while one of our
+    -- commands runs. The editor applies it and answers with answer_apply.
+    apply_pending        bool
+    apply_id             [..]u8
+    apply_request        [..]u8
     mode                 FileMode
     python               bool
     pull_index           usize
@@ -601,7 +637,7 @@ impl NerdLsp {
 
         self.started = now()
         self.serial = 1
-        self.request(scratch, 1, "initialize", scratch.pr($"\{\"processId\":{parent},\"rootUri\":{json_quote(scratch, file_uri(scratch, root))},\"capabilities\":\{\"general\":\{\"positionEncodings\":[\"utf-16\"]\}\},\"clientInfo\":\{\"name\":\"ME\"\}\}"))?
+        self.request(scratch, 1, "initialize", scratch.pr($"\{\"processId\":{parent},\"rootUri\":{json_quote(scratch, file_uri(scratch, root))},\"capabilities\":{CLIENT_CAPABILITIES},\"clientInfo\":\{\"name\":\"ME\"\}\}"))?
     }
 
     shutdown :: fn (self: ^Self) -> void\string {
@@ -685,6 +721,9 @@ impl NerdLsp {
 
         self.cancel_definition()
         self.cancel_assist()
+        self.cancel_action()
+        self.has_code_actions = no
+        self.resolves_actions = no
         self.completion_triggers.clear()
         self.signature_triggers.clear()
         self.has_completion = no
@@ -718,6 +757,9 @@ impl NerdLsp {
         self.rename_error.free()
         self.reader.release()
         self.assist_reply.free()
+        self.action_reply.free()
+        self.apply_id.free()
+        self.apply_request.free()
         self.completion_triggers.free()
         self.signature_triggers.free()
     }
@@ -770,6 +812,113 @@ impl NerdLsp {
         self.rename_id = self.serial
         self.rename_started = now()
         self.request(scratch, self.serial, "textDocument/rename", scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, file_uri(scratch, path))}\},\"position\":\{\"line\":{line},\"character\":{character}\},\"newName\":{json_quote(scratch, name)}\}"))?
+    }
+
+    -- Forgets any code action exchange. A pending workspace/applyEdit is
+    -- declined so the server is never left waiting for an answer.
+    pub cancel_action :: fn (self: ^Self) {
+        on self.apply_pending => {
+            scratch : arena
+            defer scratch.done()
+            self.answer_apply(^scratch, no, reason = "Code action cancelled")
+        }
+        self.action_id = 0
+        self.action_done = no
+        self.executing = no
+        self.action_reply.clear()
+    }
+
+    -- Diagnostics overlapping lines `first..=last` of `path`, as the JSON array
+    -- the server published, for a code action request's context. A caret
+    -- (empty selection) asks with its whole line, so a fix is offered anywhere
+    -- on a line that has a problem.
+    pub action_context :: fn (self    : ^Self,
+                              scratch : ^arena,
+                              path    : string,
+                              first   : usize,
+                              last    : usize) -> string {
+        result := "["
+        for group in self.groups {
+            on bytes_text(group.path) != path => again
+            for item in group.items {
+                on item.raw.count == 0 ||
+                    item.line > last ||
+                    item.end_line < first => again
+                on result.count > 1 => result = scratch.pr($"{result},")
+                result = scratch.pr($"{result}{bytes_text(item.raw)}")
+            }
+        }
+        return scratch.pr($"{result}]")
+    }
+
+    begin_action :: fn (self: ^Self, workspace: ^Workspace) -> void\string {
+        self.cancel_action()
+        on self.failed ||
+            !self.current(workspace) => return "Language server is not ready"!
+        self.serial += 1
+        self.action_id = self.serial
+        self.action_started = now()
+    }
+
+    -- Requests the actions for a range (UTF-16 coordinates).
+    pub code_actions :: fn (self        : ^Self,
+                            scratch     : ^arena,
+                            workspace   : ^Workspace,
+                            path        : string,
+                            start       : (usize, usize),
+                            end         : (usize, usize),
+                            diagnostics : string) -> void\string {
+        on !self.has_code_actions => return scratch.pr($"{self.provider_label()} offers no code actions")!
+        self.begin_action(workspace)?
+        (start_line, start_character) := start
+        (end_line, end_character) := end
+        self.request(scratch, self.action_id, "textDocument/codeAction", scratch.pr($"\{\"textDocument\":\{\"uri\":{json_quote(scratch, file_uri(scratch, path))}\},\"range\":\{\"start\":\{\"line\":{start_line},\"character\":{start_character}\},\"end\":\{\"line\":{end_line},\"character\":{end_character}\}\},\"context\":\{\"diagnostics\":{diagnostics},\"triggerKind\":1\}\}"))?
+    }
+
+    -- Asks the server to fill in a lazily computed action (its raw JSON).
+    pub resolve_action :: fn (self      : ^Self,
+                              scratch   : ^arena,
+                              workspace : ^Workspace,
+                              action    : string) -> void\string {
+        self.begin_action(workspace)?
+        self.request(scratch, self.action_id, "codeAction/resolve", action)?
+    }
+
+    -- Runs a command through workspace/executeCommand. `arguments` is the raw
+    -- JSON array from the action, or empty when it had none.
+    pub execute_command :: fn (self      : ^Self,
+                               scratch   : ^arena,
+                               workspace : ^Workspace,
+                               command   : string,
+                               arguments : string) -> void\string {
+        self.begin_action(workspace)?
+        self.executing = yes
+        params := on arguments.count > 0 {
+            yes   => scratch.pr($"\{\"command\":{json_quote(scratch, command)},\"arguments\":{arguments}\}")
+            else  => scratch.pr($"\{\"command\":{json_quote(scratch, command)}\}")
+        }
+        self.request(scratch, self.action_id, "workspace/executeCommand", params)?
+    }
+
+    -- Answers the pending workspace/applyEdit request.
+    pub answer_apply :: fn (self    : ^Self,
+                            scratch : ^arena,
+                            applied : bool,
+                            reason  : string = "") {
+        on !self.apply_pending => return
+        self.apply_pending = no
+        result := on applied {
+            yes   => "{\"applied\":true}"
+            else  => scratch.pr($"\{\"applied\":false,\"failureReason\":{json_quote(scratch, reason)}\}")
+        }
+        on self.queue(scratch, scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{bytes_text(self.apply_id)},\"result\":{result}\}")) {
+            _success => {
+            }
+
+            error! => self.fail(error)
+        }
+        self.apply_id.clear()
+        self.apply_request.clear()
     }
 
     pub cancel_assist :: fn (self: ^Self) {
@@ -887,9 +1036,10 @@ impl NerdLsp {
         return count == self.documents.count
     }
 
-    sync :: fn (self      : ^Self,
-                scratch   : ^arena,
-                workspace : ^Workspace) -> void\string {
+    -- Public so cross-module tests can drive the protocol without a process.
+    pub sync :: fn (self      : ^Self,
+                    scratch   : ^arena,
+                    workspace : ^Workspace) -> void\string {
         changed         := no
         closed          := no
         index   : usize = 0
@@ -1042,13 +1192,16 @@ impl NerdLsp {
         for item in group.items {
             item.message.free()
             item.full.free()
+            item.raw.free()
         }
         group.items.clear()
         child := items + 1
         for child < reader.nodes[items].after {
             on group.items.count >= 128 => return "Nerd LSP diagnostic limit "
                 +"exceeded"!
-            start := reader.field(reader.field(child, "range"), "start")
+            start  := reader.field(reader.field(child, "range"), "start")
+            finish := reader.field(reader.field(child, "range"), "end")
+
             line := on reader.integer(reader.field(start, "line")) {
                 value  => value
                 else   => return "Invalid Nerd LSP position"!
@@ -1072,11 +1225,29 @@ impl NerdLsp {
                 severity > 4 ||
                 message.count > 8192 => return "Invalid Nerd LSP diagnostic"!
             diagnostic := LanguageDiagnostic {
-                line      : line.as(usize)
-                character : character.as(usize)
-                severity  : severity.as(usize)
+                line          : line.as(usize)
+                character     : character.as(usize)
+                end_line      : line.as(usize)
+                end_character : character.as(usize)
+                severity      : severity.as(usize)
                 ...
             }
+            -- Some providers omit the end; treat that as an empty range.
+            end_line      := reader.integer(reader.field(finish, "line"))
+            end_character := reader.integer(reader.field(finish, "character"))
+
+            on end_line => [row] {
+                on end_character => [column] {
+                    on row <= 2147483647 &&
+                        column <= 2147483647 &&
+                        (row > line || row == line && column >= character) => {
+                        diagnostic.end_line = row.as(usize)
+                        diagnostic.end_character = column.as(usize)
+                    }
+                }
+            }
+            raw := reader.raw(child)
+            on raw.count <= 65536 => own(^diagnostic.raw, raw)
             details := scratch.pr($"{message}\x1b[0m")
             related := reader.field(child, "relatedInformation")
 
@@ -1176,6 +1347,19 @@ impl NerdLsp {
                 self.queue(scratch, scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{raw},\"result\":{result}]\}"))?
                 return
             }
+            on method == "workspace/applyEdit" => {
+                -- Edits are applied only on behalf of a command ME is running,
+                -- never spontaneously, and only one at a time.
+                on self.executing &&
+                    !self.apply_pending => {
+                    self.apply_pending = yes
+                    own(^self.apply_id, raw)
+                    own(^self.apply_request, reader.source)
+                    return
+                }
+                self.queue(scratch, scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{raw},\"result\":\{\"applied\":false,\"failureReason\":\"ME applies server edits only while running a code action\"\}\}"))?
+                return
+            }
             on method == "client/registerCapability" ||
                 method == "window/workDoneProgress/create" => {
                 self.queue(scratch, scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{raw},\"result\":null\}"))?
@@ -1191,6 +1375,13 @@ impl NerdLsp {
                     !self.assist_done => {
                     self.assist_done = yes
                     own(^self.assist_reply, reader.source)
+                    return
+                }
+                on value == self.action_id &&
+                    self.action_id != 0 &&
+                    !self.action_done => {
+                    self.action_done = yes
+                    own(^self.action_reply, reader.source)
                     return
                 }
                 on value == self.rename_id &&
@@ -1225,10 +1416,14 @@ impl NerdLsp {
                     completion := reader.field(capabilities, "completionProvider")
                     signature  := reader.field(capabilities, "signatureHelpProvider")
                     hover      := reader.field(capabilities, "hoverProvider")
+                    actions    := reader.field(capabilities, "codeActionProvider")
 
                     self.has_completion = completion < reader.nodes.count && reader.nodes[completion].kind == JsonKind.Object
                     self.has_signature = signature < reader.nodes.count && reader.nodes[signature].kind == JsonKind.Object
                     self.has_hover = hover < reader.nodes.count && (reader.nodes[hover].kind == JsonKind.Object || reader.nodes[hover].text == "true")
+                    self.has_code_actions = actions < reader.nodes.count && (reader.nodes[actions].kind == JsonKind.Object || reader.nodes[actions].text == "true")
+                    resolve := reader.field(actions, "resolveProvider")
+                    self.resolves_actions = resolve < reader.nodes.count && reader.nodes[resolve].text == "true"
                     self.read_triggers(completion,
                                        "triggerCharacters",
                                        ^self.completion_triggers)
@@ -1280,10 +1475,10 @@ impl NerdLsp {
         }
     }
 
-    process_incoming :: fn (self      : ^Self,
-                            scratch   : ^arena,
-                            workspace : ^Workspace,
-                            current   : Instant) -> void\string {
+    pub process_incoming :: fn (self      : ^Self,
+                                scratch   : ^arena,
+                                workspace : ^Workspace,
+                                current   : Instant) -> void\string {
         for _index in [0 .. 4] {
             on !self.frame()? => break
             text := bytes_text(self.incoming)[self.body_start..self.body_start + self.body_length]
@@ -1300,6 +1495,13 @@ impl NerdLsp {
             self.assist_done = yes
             own(^self.assist_reply,
                 "{\"error\":{\"message\":\"Language request timed out\"}}")
+        }
+        on self.action_id != 0 &&
+            !self.action_done &&
+            elapsed(self.action_started, current) > from_ms(10000) => {
+            self.action_done = yes
+            own(^self.action_reply,
+                "{\"error\":{\"message\":\"Code action request timed out\"}}")
         }
         on self.rename_id != 0 &&
             !self.rename_done &&

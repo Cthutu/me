@@ -1642,8 +1642,10 @@ def leader_overlay(binary, folder):
         session.drain(1.1)
         shown = screen(session)
         assert b"Space menu" in shown and b"[ SPC ]" in shown and b"Open file" in shown, shown
-        assert shown.splitlines()[:14] == before.splitlines()[:14], "menu resized or scrolled the document"
-        assert all(b"visible-row-" not in row for row in shown.splitlines()[15:]), "document leaked through menu"
+        # Nine top-level entries (including Space a) make an 11-row menu.
+        assert shown.splitlines()[:13] == before.splitlines()[:13], "menu resized or scrolled the document"
+        assert all(b"visible-row-" not in row for row in shown.splitlines()[14:]), "document leaked through menu"
+        assert b"Code actions" in shown, shown
         # Both press repeats and releases must leave the delayed menu open.
         session.send(b"\x1b[32;1:2;32u\x1b[32;1:3u")
         assert b"Space menu" in screen(session) and b"Files" not in screen(session)
@@ -2938,12 +2940,15 @@ while True:
     message = json.loads(sys.stdin.buffer.read(int(headers["content-length"])))
     with (root / "lsp.log").open("a") as log:
         log.write(json.dumps(message) + "\n")
-    method = message["method"]
+    method = message.get("method")
     params = message.get("params")
     if method == "initialize":
         if mode == "gated":
             gate("startup")
-        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": 2}}})
+        capabilities = {"positionEncoding": "utf-16", "textDocumentSync": 2}
+        if (root / "actions.json").exists():
+            capabilities["codeActionProvider"] = {"resolveProvider": True}
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": capabilities}})
     elif method == "initialized" and mode == "malformed":
         sys.stdout.buffer.write(b"Content-Length: 1048577\r\n\r\n")
         sys.stdout.buffer.flush()
@@ -2991,6 +2996,20 @@ while True:
             for edit in document.get("edits", []):
                 edit["newText"] = params["newName"]
         send({"jsonrpc": "2.0", "id": message["id"], **configuration})
+    elif method == "textDocument/codeAction":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": json.loads((root / "actions.json").read_text())})
+    elif method == "codeAction/resolve":
+        resolved = dict(params)
+        resolved["edit"] = json.loads((root / "resolved.json").read_text())
+        send({"jsonrpc": "2.0", "id": message["id"], "result": resolved})
+    elif method == "workspace/executeCommand":
+        # Like Ruff's commands: ask the client to apply an edit, wait for the
+        # answer (recorded in the log by the read loop), then finish.
+        uri = params["arguments"][0]
+        send({"jsonrpc": "2.0", "id": "apply-1", "method": "workspace/applyEdit", "params": {"edit": {"changes": {uri: [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "newText": "-- organised\n"}]}}}})
+        pending_command = message["id"]
+    elif "method" not in message and message.get("id") == "apply-1":
+        send({"jsonrpc": "2.0", "id": pending_command, "result": None})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": message["id"], "result": None})
     elif method == "exit":
@@ -2998,6 +3017,95 @@ while True:
 '''.replace("MODE", repr(mode)))
     script.chmod(0o755)
     return {"PATH": str(tools) + os.pathsep + os.environ["PATH"]}
+
+
+def code_actions_transport(binary, folder):
+    """Space a lists actions with context, resolves, runs commands and applies server edits."""
+    import json
+    case = folder / "code-actions"
+    case.mkdir()
+    path = case / "fix.n"
+    path.write_bytes(b"main : fn () {}\nBROKEN\n")
+    uri = "file://" + str(path)
+    (case / "actions.json").write_text(json.dumps([
+        {"title": "Insert note", "kind": "refactor", "edit": {"changes": {uri: [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "newText": "-- note\n"}]}}},
+        {"title": "Change colon", "kind": "quickfix", "isPreferred": True, "edit": {"changes": {uri: [{"range": {"start": {"line": 0, "character": 5}, "end": {"line": 0, "character": 6}}, "newText": "::"}]}}},
+        {"title": "Lazy rename", "kind": "refactor.rewrite", "data": 1},
+        {"title": "Organise", "command": "fake.organise", "arguments": [uri]},
+    ]))
+    (case / "resolved.json").write_text(json.dumps({"changes": {uri: [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 4}}, "newText": "start"}]}}))
+    environment = fake_nerd(case)
+    with Session(binary, case, "-r", path.name, environment=environment) as session:
+        await_screen(session, b"E:1")
+        session.send(" a")
+        await_screen(session, b"Code actions")
+        shown = screen(session)
+        assert b"Enter apply" in shown, shown
+        # The preferred quick fix is listed first and marked.
+        rows = [row for row in shown.splitlines() if b"Change colon" in row or b"Insert note" in row]
+        assert b"Change colon" in rows[0] and "★".encode() in rows[0], rows
+        log = [json.loads(line) for line in (case / "lsp.log").read_text().splitlines()]
+        request = [entry for entry in log if entry.get("method") == "textDocument/codeAction"][-1]
+        assert request["params"]["range"]["start"] == {"line": 0, "character": 0}, request
+        assert [item["message"] for item in request["params"]["context"]["diagnostics"]] == ["Unknown BROKEN"], request
+        session.send(b"\x1b", 0.2)
+        assert b"Code actions" not in screen(session)
+        # Pick the fix on line one by filtering the picker.
+        session.send(" a")
+        await_screen(session, b"Code actions")
+        session.send("colon\r", 0.3)
+        session.send(b"\x13", 0.3)
+        assert path.read_bytes() == b"main :: fn () {}\nBROKEN\n", path.read_bytes()
+        assert b"Applied Change colon" in screen(session) or b"Saved" in screen(session), screen(session)
+        # A lazily computed action is resolved before it applies.
+        time.sleep(0.4)
+        session.send(" a")
+        await_screen(session, b"Code actions")
+        session.send("lazy\r", 0.5)
+        session.send(b"\x13", 0.3)
+        assert path.read_bytes() == b"start :: fn () {}\nBROKEN\n", path.read_bytes()
+        # A command runs on the server, which calls back with an edit.
+        time.sleep(0.4)
+        session.send(" a")
+        await_screen(session, b"Code actions")
+        session.send("organise\r")
+        await_screen(session, b"Ran Organise")
+        session.send(b"\x13", 0.3)
+        assert path.read_bytes() == b"-- organised\nstart :: fn () {}\nBROKEN\n", path.read_bytes()
+        log = [json.loads(line) for line in (case / "lsp.log").read_text().splitlines()]
+        answer = [entry for entry in log if entry.get("id") == "apply-1"]
+        assert answer and answer[0]["result"] == {"applied": True}, answer
+        # Undo reverts the server's edit like any other.
+        session.send(b"\x1a\x13", 0.3)
+        assert path.read_bytes() == b"start :: fn () {}\nBROKEN\n", path.read_bytes()
+        session.quit()
+
+
+def code_actions_real(binary, folder):
+    """Nerd's own server and Ruff supply working quick fixes through Space a."""
+    case = folder / "code-actions-real"
+    case.mkdir()
+    path = case / "colon.n"
+    path.write_bytes(b"main : fn () {\n}\n")
+    with Session(binary, case, "-r", path.name) as session:
+        await_screen(session, b"E:1", seconds=25)
+        # Nerd offers its fix with the caret on the single colon.
+        session.send("5l a")
+        await_screen(session, b"Change", seconds=25)
+        session.send(b"\r", 0.3)
+        session.send(b"\x13", 0.5)
+        assert path.read_bytes() == b"main :: fn () {\n}\n", path.read_bytes()
+        session.quit()
+    python = case / "unused.py"
+    python.write_bytes(b"import os\nprint(1)\n")
+    with Session(binary, case, "-r", python.name) as session:
+        await_screen(session, b"W:1", seconds=10)
+        session.send(" a")
+        await_screen(session, b"Remove unused import", seconds=10)
+        session.send("remove unused\r", 0.5)
+        session.send(b"\x13", 0.5)
+        assert python.read_bytes() == b"print(1)\n", python.read_bytes()
+        session.quit()
 
 
 def await_screen(session, expected, seconds=5):
@@ -4172,7 +4280,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, viewport_controls, python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, viewport_controls, python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

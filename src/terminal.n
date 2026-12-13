@@ -221,6 +221,7 @@ impl Terminal {
         self.editor.poll_navigation(^self.scratch)
         self.editor.poll_assistance(^self.scratch)
         self.editor.poll_rename(^self.scratch)
+        self.editor.poll_code_actions(^self.scratch)
         self.editor.poll_find()
         self.editor.poll_file_picker()
         current := now()
@@ -423,7 +424,7 @@ impl Terminal {
             yes   => bottom - list_y
             else  => 0
         }
-        list_width := on !self.editor.picking_files && inner >= 48 && rows >= 2 {
+        list_width := on !self.editor.picking_files && !self.editor.picking_actions && inner >= 48 && rows >= 2 {
             yes   => inner * 2 / 5
             else  => inner
         }
@@ -541,9 +542,11 @@ impl Terminal {
                                inner - list_width - 1,
                                rows)
         }
-        hint := on self.editor.picking_files {
-            yes   => "Enter open · Esc cancel"
-            else  => "Enter choose · Esc cancel · Ctrl+W close selected"
+        hint := on {
+            self.editor.picking_files => "Enter open · Esc cancel"
+            self.editor.picking_actions => "Enter apply · Esc cancel · ★ "
+                +"preferred"
+            else => "Enter choose · Esc cancel · Ctrl+W close selected"
         }
         on footer => self.text(left, bottom, hint, MUTED, GUTTER_PAPER, inner)
     }
@@ -1738,7 +1741,8 @@ impl Terminal {
         self.paint_assistance()
         on editor.picker.active => {
             preview : ?^Document = nil
-            on !editor.picking_files => {
+            on !editor.picking_files &&
+                !editor.picking_actions => {
                 on editor.picker.chosen() => [id] {
                     on id < editor.workspace.documents.count => preview = ^editor.workspace.documents[id].text
                 }
@@ -2146,9 +2150,9 @@ test "leader overlay is opaque and clipped without changing view geometry or mes
     assert view.rows == rows && view.top == top && view.selection.active == caret
     assert bytes_text(terminal.editor.message) == "Existing message"
     for glyph in terminal.glyphs {
-        assert glyph.y < 14
+        assert glyph.y < 13
     }
-    assert terminal.cells[15 * 80 + 2].rune == 'S'.as(u32)
+    assert terminal.cells[14 * 80 + 2].rune == 'S'.as(u32)
     terminal.editor.cancel_leader()
     terminal.paint(80, 24)
     assert view.rows == rows && bytes_text(terminal.editor.message) == "Existin"

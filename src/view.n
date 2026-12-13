@@ -75,6 +75,8 @@ pub Command :: enum {
     MatchBrace
     BeginFind
     RenameSymbol
+    -- LSP code actions at the caret or selection (Space a).
+    CodeActions
     JumpBack
     JumpForward
     SearchNext(bool)

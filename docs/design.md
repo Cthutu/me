@@ -387,6 +387,7 @@ behaviour still needs verification.
 Nerd has an existing `nerd lsp` server. Prefer an eventual LSP client/service to
 embedding compiler internals. Potential features include diagnostics, completion,
 navigation, semantic tokens, and code actions. Initial integration scope is open.
+Code actions were agreed and delivered as T67 (Space a, see docs/tasks.md).
 
 Still investigate paste boundaries, clipboard support, Unicode/grapheme editing,
 subprocess communication, resizing, and failure recovery before promising exact

@@ -5,6 +5,31 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T67 — LSP code actions — done
+
+Matt asked on 13 December 2026 for LSP code actions and chose Space a to open
+them.
+
+- ME advertises `textDocument.codeAction` (literal actions with kinds,
+  preferred, disabled and data support), `workspace.applyEdit`, versioned
+  `documentChanges` and `executeCommand`. Nerd's own server enables its code
+  actions on that capability; Ruff advertises quick fixes, fix-all and import
+  organisation. No Nerd change was needed.
+- Space a sends the caret position or selected range with the published
+  diagnostics on those lines, verbatim (Ruff keeps fixes in diagnostic `data`).
+  Actions appear in a picker, preferred first (★); disabled actions explain
+  themselves. Replies for changed text, caret or buffers are discarded.
+- Edits reuse the validated rename staging (now `RenamePlan.parse_edit`, with a
+  larger replacement limit) and apply as one undo step per buffer, unsaved.
+  Commands run through `workspace/executeCommand` after the server has seen an
+  action's edit; server `workspace/applyEdit` requests are applied only while
+  ME's command runs. Actions without an edit or command are resolved with
+  `codeAction/resolve` when the server supports it.
+- Native tests cover JSON raw spans, reply parsing and ordering, context,
+  picking, undo, cancellation, resolve, commands and applyEdit. PTY scenarios:
+  `code_actions_transport` (fake server) and `code_actions_real` (Nerd's `:`→`::`
+  fix and Ruff's unused-import fix).
+
 ## T66 — Vim-style `r` replace — done
 
 Matt asked on 13 December 2026 for Normal-mode `r` to replace the character

@@ -100,11 +100,14 @@ pub valid_rename_name :: fn (name: string) -> bool {
     return yes
 }
 
+-- A validated, staged WorkspaceEdit. Rename built it first; code actions and
+-- server workspace/applyEdit requests reuse it with a larger replacement limit.
 pub RenamePlan :: plex {
     ready bool
     files [..]RenameFile
     edits usize
     bytes usize
+    limit usize
 }
 
 impl RenamePlan {
@@ -202,8 +205,10 @@ impl RenamePlan {
                 text_node >= reader.nodes.count ||
                 reader.nodes[text_node].kind != JsonKind.String => return "Inva"
                 +"lid rename replacement"!
-            text := reader.text(text_node)
-            on text.count > 4096 => return "Rename replacement limit exceeded"!
+            text  := reader.text(text_node)
+            limit := on self.limit > 0 { yes => self.limit else => 4096.as(usize) }
+
+            on text.count > limit => return "Rename replacement limit exceeded"!
             on !keep_unchanged &&
                 text == doc.text()[start..end] => {
                 child = reader.nodes[child].after
@@ -261,7 +266,20 @@ impl RenamePlan {
         reader.parse(source)?
         error := reader.field(0, "error")
         on error < reader.nodes.count => return scratch.pr($"Rename failed: {reader.text(reader.field(error, "message"))}")!
-        result := reader.field(0, "result")
+        self.parse_edit(scratch, ^reader, reader.field(0, "result"), workspace, language, keep_unchanged = keep_unchanged)?
+    }
+
+    -- Stages the WorkspaceEdit at `result` in an already parsed message.
+    pub parse_edit :: fn (self           : ^Self,
+                          scratch        : ^arena,
+                          reader         : ^Json,
+                          result         : usize,
+                          workspace      : ^Workspace,
+                          language       : ^NerdLsp,
+                          keep_unchanged : bool = no) -> void\string {
+        limit := self.limit
+        self.release()
+        self.limit = limit
         on result >= reader.nodes.count ||
             reader.nodes[result].kind != JsonKind.Object => return "No rename "
             +"edits returned"!
@@ -277,7 +295,7 @@ impl RenamePlan {
             child := changes + 1
             for child < reader.nodes[changes].after {
                 path := uri_path(scratch, reader.nodes[child].key)?
-                self.add_file(scratch, ^reader, child, path, nil, workspace, language, keep_unchanged)?
+                self.add_file(scratch, reader, child, path, nil, workspace, language, keep_unchanged)?
                 child = reader.nodes[child].after
             }
         }
@@ -299,7 +317,7 @@ impl RenamePlan {
                     on version == nil => return "Invalid rename document "
                         +"version"!
                 }
-                self.add_file(scratch, ^reader, reader.field(child, "edits"), path, version, workspace, language, keep_unchanged)?
+                self.add_file(scratch, reader, reader.field(child, "edits"), path, version, workspace, language, keep_unchanged)?
                 child = reader.nodes[child].after
             }
         }

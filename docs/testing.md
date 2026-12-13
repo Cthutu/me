@@ -1,5 +1,19 @@
 # Test cadence
 
+## T67 — LSP code actions — 13 December 2026
+
+`just check` passes and all 319 native tests pass, including the new
+code-action tests in json.n, code_actions.n and editor.n (the leader overlay
+test now expects the extra Space a row). New PTY scenarios pass:
+`code_actions_transport` (fake server: context, preferred ordering, filtering,
+resolve, executeCommand with a workspace/applyEdit callback, undo) and
+`code_actions_real` (Nerd's own `:`→`::` fix and Ruff's unused-import fix).
+The full Linux PTY suite ran: 105 scenarios pass (including the two new ones
+and `leader_overlay`, updated for the extra menu row) and the JSON/YAML/C#
+tooling scenario is skipped (tools absent). `selection_units`, `undo_caret` and
+`nerd_format_history` still fail as recorded under T65, unrelated to this
+change. This is the broad run for the cadence; the counter restarts.
+
 ## T66 — Vim-style `r` replace — 13 December 2026
 
 `just check` passes and all 316 native tests pass, including the new `r`

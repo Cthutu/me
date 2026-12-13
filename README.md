@@ -15,6 +15,7 @@ shared buffer history, and independent view state. MS2 adds split panes and a
 file picker with cancellable discovery under the startup folder. Nerd, JSON,
 YAML and C# have language-server diagnostics, definitions, completion, hover
 and signatures, with rename and formatting where their tools support them;
+Space a offers the server's code actions (quick fixes and refactorings);
 C, Python and Markdown have highlighting modes. Facets remain future work.
 
 ## Build and run
@@ -130,6 +131,7 @@ these letters remain literal text in Insert and prompts.
 | `%` | Matching nested `()`, `[]` or `{}` under the cursor, with mode-aware exclusions |
 | `f` then a character | Label visible matches in the focused pane, then type a label to jump |
 | F2 | Prompt for a Nerd symbol rename and apply on Enter |
+| Normal Space a | Code actions at the caret or selection: pick one to apply its fix or refactoring |
 | F5 / F7 | Run / build or lint the saved current file using its mode |
 | `v` | Select the current line; repeat to extend; switch an existing selection to line units |
 | `y` / `x` / `p` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
@@ -313,6 +315,31 @@ target is revalidated before application. Pending replies are cancelled after
 source/caret/dependency changes. Provider and validation errors return to the
 name field with the entered name intact. Find and rename are
 unavailable during macro recording; `*` and `%` are recordable semantic commands.
+
+## Code actions
+
+Normal **Space a** asks the buffer's language server for code actions
+(`textDocument/codeAction`) at the caret, or over the selection when there is
+one. Diagnostics on the caret's line (or overlapping the selected lines) are sent
+back as context exactly as the server published them, so fixes that depend on
+diagnostic data (such as Ruff's) work. The actions appear in a picker, preferred
+fixes first and marked ★; type to filter by title or kind, Enter applies and
+Escape cancels. Disabled actions stay listed and explain why on Enter.
+
+An action's edit is staged and validated like a rename (open buffers, closed
+files and versioned edits; no file creation or deletion) and applied as one undo
+step per buffer, left unsaved. An action that only names a command runs through
+`workspace/executeCommand`; one with both an edit and a command applies the edit,
+waits for the server to see it, then runs the command. While its command runs, ME
+applies the server's `workspace/applyEdit` requests; at any other time they are
+declined. Lazily computed actions are resolved with `codeAction/resolve` first.
+Editing, moving or switching buffer before the reply arrives cancels the request.
+
+Nerd's own server offers quick fixes (for example `:` to `::` on a function
+definition, unused locals, missing imports, plex fields, enum variants and trait
+stubs) with the caret on the problem. Ruff offers quick fixes, "fix all" and
+import organisation for Python. The JSON, YAML and C# servers offer whatever
+actions they advertise.
 
 Normal `q` uses the same checkpoint/failure safeguards as `:q`, without saving
 backing files. Quitting cancels a draft recording and preserves the previous
