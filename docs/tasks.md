@@ -23,6 +23,18 @@ delete back to the line's logical indent rather than one Tab's worth of spaces.
 - Found on the way: a Nerd parser bug where a same-line comparison at the end of
   a value-table branch swallowed the next branch's head. Fixed in Nerd first.
 
+## T69a — Ctrl+Backspace joins lines at the last text — done
+
+Matt asked on 13 December 2026 that Ctrl+Backspace crossing the line start
+delete only the previous line's trailing whitespace, stopping at its last
+non-whitespace character.
+
+- Word deletion that would cross the line start now ends just after the
+  previous line's last non-whitespace character (or at its start when it is
+  blank), so the lines join without losing the previous word.
+- Native tests: word-deletion cases in editor.n. PTY: `word_delete` gains a
+  line-join case.
+
 ## T68 — Alt+Up/Down moves the current line — done
 
 Matt asked on 13 December 2026 for Alt+Up/Down to move the whole current line

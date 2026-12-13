@@ -999,6 +999,9 @@ navigation assigns `l` to right movement and moves line selection to `q`.
   and line-join policies apply to Insert deletion.
 - Explicit Ctrl+Backspace in Insert deletes the selection, or back to the previous
   Ctrl+Left word boundary (including intervening whitespace), as one undo operation.
+  When that would cross the line start, it joins the lines instead, deleting only
+  the previous line's trailing whitespace: it stops just after that line's last
+  non-whitespace character (agreed 13 December 2026, T69a).
   In Normal it deletes only a selection. In prompts it edits the prompt.
 - Both legacy `0x08` and `0x7f` are ordinary Backspace. This supersedes the earlier
   legacy-0x08 word-delete interpretation: a terminal sending the same byte for

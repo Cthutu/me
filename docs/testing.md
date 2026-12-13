@@ -1,5 +1,12 @@
 # Test cadence
 
+## T69a — Ctrl+Backspace joins lines at the last text — 13 December 2026
+
+`just check` passes and all 320 native tests pass, with updated and new
+word-deletion cases. PTY checks `word_delete` (new line-join case),
+`backspace_modes`, `backspace_insert` and `enhanced_key_actions` pass. Three
+rounds since the last broad run.
+
 ## T69 — Backspace returns to the logical indent — 13 December 2026
 
 `just check` passes and all 320 native tests pass, including new Backspace

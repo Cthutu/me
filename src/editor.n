@@ -4073,7 +4073,26 @@ impl Editor {
                             view.selection.anchor = start
                         }
 
-                        DeleteWordBack => view.move(doc, Direction.WordBack, 1, yes)
+                        DeleteWordBack => {
+                            view.move(doc, Direction.WordBack, 1, yes)
+
+                            -- Crossing the line start joins the lines, and
+                            -- takes only the previous line's trailing
+                            -- whitespace: deletion stops just after its last
+                            -- non-whitespace character.
+                            line := doc.line_at(position)
+                            on line > 0 &&
+                                view.selection.active < doc.line_start(line) => {
+                                first := doc.line_start(line - 1)
+                                stop  := doc.line_end(line - 1)
+
+                                for stop > first &&
+                                    whitespace(doc.content[stop - 1]) {
+                                    stop -= 1
+                                }
+                                view.selection.active = stop
+                            }
+                        }
 
                         else => view.selection.anchor = next_character(doc.text(),
                                                                        position)
@@ -6186,7 +6205,11 @@ test {
         check_word_delete("one two", 7, "one ", 4, anchor = 4, linewise = no, control = no, legacy = yes, state = Interaction.Normal)?
         check_word_delete("alpha beta", 10, "alpha bet", 9, anchor = nil, linewise = no, control = no, legacy = yes)?
         check_word_delete("alpha, ", 7, "alpha", 5)?
-        check_word_delete("alpha  \r\n  beta", 11, "beta", 0)?
+        -- Crossing the line start joins the lines, deleting only the previous
+        -- line's trailing whitespace (and this line's leading whitespace).
+        check_word_delete("alpha  \r\n  beta", 11, "alphabeta", 5)?
+        check_word_delete("one two\nthree", 8, "one twothree", 7)?
+        check_word_delete("one\n   \nthree", 8, "one\nthree", 4)?
         check_word_delete("alphabet soup", 5, "bet soup", 0)?
         check_word_delete("a é", 5, "a ", 2)?
         check_word_delete("a 👩‍💻", 13, "a ", 2)?

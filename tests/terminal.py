@@ -1074,6 +1074,16 @@ def word_delete(binary, folder):
             session.send(b"\x13")
             assert path.read_bytes() == b"beta", "Ctrl+Backspace did not delete the active selection"
             session.quit()
+    # Crossing the line start joins the lines, deleting only the previous
+    # line's trailing whitespace.
+    path.write_bytes(b"one  \n  two")
+    with Session(binary, folder, "-r", "words.txt") as session:
+        session.send("i")
+        session.send(b"\x1b[B\x1b[F\x1b[D\x1b[D\x1b[D")
+        session.send(b"\x1b[127;5u")
+        session.send(b"\x13")
+        assert path.read_bytes() == b"onetwo", path.read_bytes()
+        session.quit()
 
 
 def buffer_picker(binary, folder):
