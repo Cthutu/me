@@ -1,0 +1,126 @@
+use characters
+use std.text
+
+-- Normal-mode `r` (replace character) helpers. Positions are byte offsets on
+-- grapheme-cluster boundaries; a cluster such as "e" + U+0301 or a ZWJ emoji
+-- sequence is replaced as one character. Line breaks (LF or CR LF) are never
+-- replaced, matching Vim: a counted `r` stops at the end of its line.
+
+-- True when the cluster at `position` is a line break.
+pub is_line_break :: fn (text: string, position: usize) -> bool {
+    on position >= text.count => return no
+    return text[position] == '\n' || text[position] == '\r'
+}
+
+-- The end of `count` clusters starting at `position`, or nil when fewer than
+-- `count` clusters remain before the end of the line (Vim then does nothing).
+pub replace_span :: fn (text: string, position: usize, count: usize) -> ?usize {
+    end := position
+    for _ in [0 .. count] {
+        on end >= text.count || is_line_break(text, end) => return nil
+        end = next_character(text, end)
+    }
+    return end
+}
+
+-- Accepts the runes `r` may write: printable scalars, Tab and Enter (10).
+pub replaceable_rune :: fn (rune: u32) -> bool {
+    on rune == 9 || rune == 10                     => return yes
+    on rune < 32 || rune == 127 || rune > 0x10ffff => return no
+    return rune < 0xd800 || rune > 0xdfff
+}
+
+-- Replace every non-line-break cluster in [start, end) with `replacement`,
+-- keeping line breaks so a multi-line selection keeps its shape.
+pub replaced_characters :: fn (scratch     : ^arena,
+                               text        : string,
+                               start       : usize,
+                               end         : usize,
+                               replacement : string) -> string {
+    -- Each cluster is at least one byte, so this bounds the result.
+    bytes            := scratch.alloc_bytes((end - start) * replacement.count + (end - start))
+    used     : usize = 0
+    position         := start
+
+    for position < end {
+        next := next_character(text, position)
+        on next > end => next = end
+        on is_line_break(text, position) {
+            yes => {
+                -- Copy the break verbatim, including CR LF.
+                for byte in text[position..next] {
+                    bytes[used] = byte^
+                    used += 1
+                }
+            }
+
+            else => {
+                for byte in replacement {
+                    bytes[used] = byte^
+                    used += 1
+                }
+            }
+        }
+        position = next
+    }
+    return bytes[..used].as(string)
+}
+
+-- Encode a replacement rune (already checked by replaceable_rune) as UTF-8.
+pub rune_text :: fn (scratch: ^arena, rune: u32) -> string {
+    bytes := scratch.alloc_bytes(4)
+    size  := rune.as(Rune).utf8_encode(bytes[..])
+
+    return bytes[..size].as(string)
+}
+
+test "replace span counts grapheme clusters and stops at the line end" {
+    text := "aé👩‍💻b\r\nc"
+    -- "e" + combining acute is one cluster; the ZWJ emoji is one cluster.
+    on replace_span(text, 0, 3) {
+        end => {
+            assert text[end..] == "b\r\nc"
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on replace_span(text, 0, 4) {
+        end => {
+            assert text[end..] == "\r\nc"
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert replace_span(text, 0, 5) == nil
+    -- Nothing can be replaced on a line break or at the end of the text.
+    assert replace_span(text, text.count - 3, 1) == nil
+    assert replace_span(text, text.count, 1) == nil
+}
+
+test "replaced characters keep line breaks and replace whole clusters" {
+    scratch : arena
+    defer scratch.done()
+    text := "aé\r\n👩‍💻\nz"
+    assert replaced_characters(^scratch, text, 0, text.count, "x") == "xx\r\nx\nx"
+    assert replaced_characters(^scratch, text, 1, text.count - 1, "é") == "é\r\né\n"
+    assert replaced_characters(^scratch, text, 0, 0, "x") == ""
+}
+
+test "replaceable runes exclude control characters and surrogates" {
+    assert replaceable_rune('x'.as(u32)) && replaceable_rune(9) && replaceable_rune(10)
+    assert replaceable_rune(0x1f469) && replaceable_rune(0xe9)
+    assert !replaceable_rune(0) && !replaceable_rune(13) && !replaceable_rune(27)
+    assert !replaceable_rune(127) && !replaceable_rune(0xd800) && !replaceable_rune(0x110000)
+}
+
+test "rune text encodes UTF-8" {
+    scratch : arena
+    defer scratch.done()
+    assert rune_text(^scratch, 'x'.as(u32)) == "x"
+    assert rune_text(^scratch, 0xe9) == "é"
+    assert rune_text(^scratch, 0x1f469) == "👩"
+}

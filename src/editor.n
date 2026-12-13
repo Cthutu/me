@@ -5,6 +5,7 @@ on "windows" {
 }
 
 use buffer
+use character_replace
 use characters
 use codec
 use completion
@@ -2453,6 +2454,63 @@ impl Editor {
         view.state = Interaction.Insert
     }
 
+    -- Normal-mode `r`: replace `count` grapheme clusters at the caret, or every
+    -- cluster of a non-empty selection, as one undoable edit. Line breaks are
+    -- kept; Enter (rune 10) replaces the whole span with one line break. As in
+    -- Vim, a count running past the end of the line changes nothing.
+    replace_characters :: fn (self    : ^Self,
+                              scratch : ^arena,
+                              count   : usize,
+                              rune    : u32) -> void\string {
+        on !replaceable_rune(rune) => return "Cannot replace with that "
+            +"character"!
+        entry    := self.workspace.active_document()
+        doc      := ^entry.text
+        view     := ^self.workspace.active_view().interaction
+        text     := doc.text()
+        breaking := rune == 10
+        start    := view.selection.start()
+        end      := view.selection.end()
+
+        on view.selection.empty() => {
+            on replace_span(text, start, count) {
+                span => end = span
+
+                else => {
+                    on start >= text.count ||
+                        is_line_break(text, start) => return "Nothing to "
+                        +"replace"!
+                    return "Not enough characters to replace"!
+                }
+            }
+        }
+        ending := entry.line_ending(doc.line_at(start))
+        replacement := on breaking {
+            yes   => ending
+            else  => rune_text(scratch, rune)
+        }
+        payload := on breaking {
+            yes   => replacement
+            else  => replaced_characters(scratch, text, start, end, replacement)
+        }
+        -- Vim leaves the caret on the last replaced character, after a line
+        -- break on the new line, and at the start of a replaced selection.
+        caret := on {
+            breaking                => start + payload.count
+            view.selection.empty()  => start + payload.count - replacement.count
+            else                    => start
+        }
+        view.selection = Selection { anchor: start active: end ... }
+        on view.replace_selection(doc, payload) {
+            _ok => {
+            }
+
+            _error! => return "Cannot replace characters"!
+        }
+        view.place(doc, caret, no)
+        self.dirty = yes
+    }
+
     -- Enter and line-opening commands create one edit, including indentation.
     newline :: fn (self: ^Self, scratch: ^arena, key: u32) -> void\string {
         entry   := self.workspace.active_document()
@@ -2673,6 +2731,7 @@ impl Editor {
         self.workspace.active_view().keyboard.count = 0
         self.workspace.active_view().keyboard.delete_count = 0
         self.workspace.active_view().keyboard.change_pending = no
+        self.workspace.active_view().keyboard.replace_pending = no
         self.tell("Recording cancelled")
     }
 
@@ -3345,6 +3404,7 @@ impl Editor {
                 PasteText(_),
                 Change,
                 ChangeLine,
+                ReplaceCharacters { count: _, rune: _ },
                 MoveSelection { backwards: _, count: _ } => return "Doctor "
                     +"reports are read-only"!
 
@@ -3716,6 +3776,8 @@ impl Editor {
             }
 
             ChangeLine => self.change_line()?
+
+            ReplaceCharacters { count, rune } => self.replace_characters(scratch, count, rune)?
 
             Change => {
                 on view.linewise {
@@ -4291,6 +4353,21 @@ impl Editor {
             on (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) != 0 => self.suppress_character = key.character != nil
             return
         }
+        -- `r` consumes the next key before chords, leader keys and pickers.
+        on self.workspace.active_view().keyboard.replace_pending => {
+            command := self.workspace.active_view().keyboard.key(key)
+            on self.workspace.active_view().keyboard.suppress_text => {
+                self.workspace.active_view().keyboard.suppress_text = no
+                self.suppress_character = yes
+            }
+            on command => [value] on self.execute(scratch, value) {
+                _success => {
+                }
+
+                error! => self.tell(error)
+            }
+            return
+        }
         on key.modifiers == TERM_MOD_ALT &&
             self.prompt_kind == 0 &&
             !self.picker.active &&
@@ -4508,6 +4585,7 @@ impl Editor {
         text_view := self.workspace.active_view()
         text_view.keyboard.count = 0
         text_view.keyboard.change_pending = no
+        text_view.keyboard.replace_pending = no
         text_view.keyboard.delete_count = 0
         text_view.keyboard.goto_pending = no
         text_view.keyboard.viewport_pending = no
@@ -4631,6 +4709,7 @@ impl Editor {
         }
         text_view := self.workspace.active_view()
         on rune == ' '.as(u32) &&
+            !text_view.keyboard.replace_pending &&
             !text_view.keyboard.goto_pending &&
             !text_view.keyboard.viewport_pending &&
             self.prompt_kind == 0 &&
@@ -5845,6 +5924,7 @@ test "paste helpers normalise terminal line breaks, adopt CR LF endings and keep
         c
         d
         """
+
     assert normalise_paste(^scratch, "") == ""
     assert with_line_endings(^scratch, """
         a
@@ -7745,6 +7825,144 @@ test "line change prefix cancels safely and records and replays" {
     repeat_keys(^editor, ^scratch, "j.")
     assert doc.text() == "  X\n\tX"
     assert editor.workspace.active_view().interaction.state == Interaction.Normal
+}
+
+test "r replaces grapheme clusters with counts as one undoable edit" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("aébc\nxy") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    repeat_keys(^editor, ^scratch, "rZ")
+    assert doc.text() == "Zébc\nxy" && view.selection.active == 0
+    -- "e" + combining acute is one character; the caret lands on the last
+    -- replacement, as in Vim.
+    repeat_keys(^editor, ^scratch, "l2rQ")
+    assert doc.text() == "ZQQc\nxy" && view.selection.active == 2
+    assert view.state == Interaction.Normal
+    applied := doc.applied
+    editor.character(^scratch, 26)
+    assert doc.text() == "Zébc\nxy" && doc.applied == applied - 1
+    editor.character(^scratch, 18)
+    assert doc.text() == "ZQQc\nxy"
+    -- A count past the end of the line changes nothing.
+    repeat_keys(^editor, ^scratch, "9rq")
+    assert doc.text() == "ZQQc\nxy" && doc.applied == applied
+    assert !editor.workspace.active_view().keyboard.replace_pending
+    -- Escape cancels; command letters, digits and Space are replacements.
+    repeat_keys(^editor, ^scratch, "r\x1b")
+    assert !editor.workspace.active_view().keyboard.replace_pending && doc.applied == applied
+    repeat_keys(^editor, ^scratch, "rj")
+    assert doc.text() == "ZQjc\nxy" && view.selection.active == 2
+    repeat_keys(^editor, ^scratch, "r3")
+    assert doc.text() == "ZQ3c\nxy"
+    repeat_keys(^editor, ^scratch, "r ")
+    assert doc.text() == "ZQ c\nxy" && !editor.leader
+    -- Wide replacements are encoded as UTF-8.
+    editor.character(^scratch, 'r'.as(u32))
+    editor.character(^scratch, 0x1f469)
+    assert doc.text() == "ZQ👩c\nxy" && view.selection.active == 2
+}
+
+test "r Enter splits the line and Tab replaces literally" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("abcd\nef") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    repeat_keys(^editor, ^scratch, "l2r")
+    assert editor.workspace.active_view().keyboard.replace_pending
+    editor.key(^scratch,
+               TermKeyEvent { scan_code: Enter action: Press character: 13.as(u32) ... })
+    editor.character(^scratch, 13)
+    -- Two characters become one line break; the caret starts the new line.
+    assert doc.text() == "a\nd\nef" && view.selection.active == 2
+    assert view.state == Interaction.Normal && !editor.workspace.active_view().keyboard.replace_pending
+    editor.character(^scratch, 26)
+    assert doc.text() == "abcd\nef"
+    repeat_keys(^editor, ^scratch, "r")
+    editor.key(^scratch,
+               TermKeyEvent { scan_code: Tab action: Press character: 9.as(u32) ... })
+    editor.character(^scratch, 9)
+    assert doc.text() == "a\tcd\nef"
+    -- Other keys cancel without editing.
+    repeat_keys(^editor, ^scratch, "r")
+    editor.key(^scratch,
+               TermKeyEvent { scan_code: ArrowDown action: Press ... })
+    assert !editor.workspace.active_view().keyboard.replace_pending && doc.text() == "a\tcd\nef"
+    assert view.selection.active == 1
+}
+
+test "r replaces every character of a selection and keeps line breaks" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("ab\ncd\nef") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    repeat_keys(^editor, ^scratch, "2v")
+    assert !view.selection.empty()
+    repeat_keys(^editor, ^scratch, "2r")
+    assert !editor.workspace.active_view().keyboard.replace_pending && doc.applied == 0
+    repeat_keys(^editor, ^scratch, "r-")
+    assert doc.text() == "--\n--\nef" && doc.applied == 1
+    assert view.selection.empty() && view.selection.active == 0
+    editor.character(^scratch, 26)
+    assert doc.text() == "ab\ncd\nef"
+}
+
+test "r is recorded and replayed with its count" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("abc\ndef") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    repeat_keys(^editor, ^scratch, "[2rx]")
+    assert doc.text() == "xxc\ndef"
+    repeat_keys(^editor, ^scratch, "j.")
+    assert doc.text() == "xxc\ndxx"
 }
 
 test "diagnostic issues panel scrolls within bounds and consumes modal input" {

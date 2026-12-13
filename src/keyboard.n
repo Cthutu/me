@@ -56,6 +56,74 @@ test "Normal selection starters shifted fine-tuners and Z hover remain literal i
     assert keyboard.character('Z'.as(u32), Interaction.Insert) == nil
 }
 
+test "r waits for its replacement and keeps its count" {
+    keyboard : Keyboard
+    assert keyboard.character('3'.as(u32), Interaction.Normal) == nil
+    assert keyboard.character('r'.as(u32), Interaction.Normal) == nil
+    assert keyboard.replace_pending && keyboard.replace_count == 3
+    -- A digit after r is the replacement, not more count.
+    on keyboard.character('7'.as(u32), Interaction.Normal) {
+        command => on command {
+            ReplaceCharacters { count, rune } => {
+                assert count == 3 && rune == '7'.as(u32)
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert !keyboard.replace_pending && keyboard.count == 0
+    -- Escape cancels; a counted r with a selection is refused.
+    assert keyboard.character('r'.as(u32), Interaction.Normal) == nil
+    assert keyboard.key(TermKeyEvent { scan_code: Escape action: Press character: 27.as(u32) ... }) == nil
+    assert !keyboard.replace_pending && keyboard.suppress_text
+    assert keyboard.character(27, Interaction.Normal) == nil
+    assert keyboard.character('2'.as(u32), Interaction.Normal, selected = yes) == nil
+    on keyboard.character('r'.as(u32), Interaction.Normal, selected = yes) {
+        command => on command {
+            Error(_) => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert !keyboard.replace_pending
+    -- r is literal text in Insert.
+    assert keyboard.character('r'.as(u32), Interaction.Insert) == nil && !keyboard.replace_pending
+    -- Enter from either the key or a legacy byte replaces with a line break.
+    assert keyboard.character('r'.as(u32), Interaction.Normal) == nil
+    on keyboard.key(TermKeyEvent { scan_code: Enter action: Press character: 13.as(u32) ... }) {
+        command => on command {
+            ReplaceCharacters { count, rune } => {
+                assert count == 1 && rune == 10
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.character(13, Interaction.Normal) == nil
+    assert keyboard.character('r'.as(u32), Interaction.Normal) == nil
+    assert keyboard.key(TermKeyEvent { scan_code: LeftShift action: Press ... }) == nil
+    assert keyboard.replace_pending
+}
+
 -- Share physical Ctrl-letter aliases with popup navigation; legacy control
 -- bytes retain their existing Backspace/Enter interpretation in std.term.
 pub navigation_scan_code :: fn (key: TermKeyEvent) -> TermScanCode {
@@ -76,6 +144,9 @@ pub Keyboard :: plex {
     delete_count     usize
     change_pending   bool
     suppress_text    bool
+    -- `r` waits for its replacement character; the count is kept until then.
+    replace_pending  bool
+    replace_count    usize
 }
 
 impl Keyboard {
@@ -89,8 +160,48 @@ impl Keyboard {
         return count
     }
 
+    -- The key after `r`: Enter and Tab are replacements, Escape cancels, and a
+    -- printable key waits for its paired character event. Any other key, or a
+    -- Ctrl/Alt chord, cancels the replacement.
+    replace_key :: fn (self: ^Self, key: TermKeyEvent) -> ?Command {
+        -- Enhanced terminals report modifier keys separately from text.
+        on key.scan_code {
+            LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper => return nil
+
+            else => {
+            }
+        }
+        self.suppress_text = key.character != nil
+        on key.scan_code == TermScanCode.Escape => {
+            self.replace_pending = no
+            return nil
+        }
+        on (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) == 0 => {
+            rune: ?u32 = on key.scan_code {
+                Enter, NumpadEnter  => 10
+                Tab                 => 9
+
+                Space => on key.character == nil { yes => 32 else => nil }
+
+                else => nil
+            }
+            on rune => [value] {
+                self.replace_pending = no
+                return Command.ReplaceCharacters { count: self.replace_count rune: value }
+            }
+            on key.character != nil => {
+                -- The paired character event supplies the replacement.
+                self.suppress_text = no
+                return nil
+            }
+        }
+        self.replace_pending = no
+        return Command.Error("Replace cancelled")
+    }
+
     pub key :: fn (self: ^Self, key: TermKeyEvent) -> ?Command {
         on key.action == TermKeyAction.Release => return nil
+        on self.replace_pending                => return self.replace_key(key)
         on key.scan_code == TermScanCode.Escape &&
             (self.goto_pending || self.viewport_pending) => {
             self.goto_pending = no
@@ -268,6 +379,20 @@ impl Keyboard {
             self.suppress_text = no
             return nil
         }
+        -- The character after `r` is its replacement, even a command letter or
+        -- digit. Traditional terminals deliver Enter, Tab and Escape as bytes.
+        on self.replace_pending => {
+            self.replace_pending = no
+            return on rune {
+                27      => nil
+                10, 13  => Command.ReplaceCharacters { count: self.replace_count rune: 10 }
+
+                else => on rune == 9 || (rune >= 32 && rune != 127) {
+                    yes   => Command.ReplaceCharacters { count: self.replace_count rune }
+                    else  => Command.Error("Replace cancelled")
+                }
+            }
+        }
         -- Traditional terminals send control bytes without modifier metadata.
         on rune {
             14 => {
@@ -361,6 +486,15 @@ impl Keyboard {
                 +"count")
             on selected => return Command.Change
             self.change_pending = yes
+            return nil
+        }
+        on rune == 'r'.as(u32) => {
+            -- A selection already says what to replace.
+            on selected &&
+                counted => return Command.Error("Command does not "
+                +"accept a count with a selection")
+            self.replace_pending = yes
+            self.replace_count = count
             return nil
         }
         on counted &&

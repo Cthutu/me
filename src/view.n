@@ -84,6 +84,13 @@ pub Command :: enum {
         backwards bool
         count     usize
     }
+    -- Normal-mode r: replace `count` grapheme clusters at the caret, or every
+    -- cluster in a non-empty selection, with `rune`. A rune of 10 (Enter)
+    -- replaces the span with one line break instead.
+    ReplaceCharacters {
+        count usize
+        rune  u32
+    }
 }
 
 pub Clipboard :: plex {

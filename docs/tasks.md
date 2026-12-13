@@ -5,6 +5,28 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T66 — Vim-style `r` replace — done
+
+Matt asked on 13 December 2026 for Normal-mode `r` to replace the character
+under the cursor, as in Vim. `r` was previously unbound.
+
+- `r<char>` replaces the grapheme cluster under the cursor; `3rx` replaces three.
+  A count past the end of the line changes nothing ("Not enough characters to
+  replace"). Line breaks are never replaced. The caret ends on the last
+  replacement, as in Vim.
+- Enter replaces the counted characters with one line break in the buffer's
+  line ending; Tab is literal; Escape or a non-text key cancels. The character
+  after `r` is always the replacement, including digits, Space and command
+  letters. The pending `r` (and its count) shows in the status line.
+- With a selection, `r` replaces every grapheme in it and keeps line breaks;
+  Enter replaces the selection with one line break. A count with a selection is
+  refused.
+- Each replacement is one undoable edit (`Command.ReplaceCharacters`), recorded
+  for `.` replay (repeat tag 23, validated on load).
+- Native tests cover the helpers, keyboard pending state, counts, graphemes,
+  Enter/Tab/cancel, selections, undo and record/replay; the `replace_character`
+  PTY scenario covers CR LF files, the status indicator, undo and replay.
+
 ## T65 — Bracketed paste — done
 
 Matt agreed on 13 December 2026 to add bracketed paste: pasted text is inserted

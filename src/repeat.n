@@ -1,3 +1,4 @@
+use character_replace
 use codec
 use native
 use std.text
@@ -53,7 +54,8 @@ pub recordable :: fn (command: Command) -> bool {
         Paste,
         PasteText(_),
         Change,
-        ChangeLine => yes
+        ChangeLine,
+        ReplaceCharacters { count: _, rune: _ } => yes
 
         else => no
     }
@@ -238,6 +240,7 @@ impl RepeatRecording {
                 CommandLine(_)                              => 20
                 MoveSelection { backwards: _, count: _ }    => 21
                 PasteText(_)                                => 22
+                ReplaceCharacters { count: _, rune: _ }     => 23
                 else                                        => 0
             }
             first  : u64 = 0
@@ -259,6 +262,11 @@ impl RepeatRecording {
                         yes   => 1
                         else  => 0
                     }
+                }
+
+                ReplaceCharacters { count, rune } => {
+                    first  = count.as(u64)
+                    second = rune.as(u64)
                 }
 
                 EnterInsert(value)       => first = value.as(u64)
@@ -311,6 +319,8 @@ impl RepeatRecording {
             on tag == 1 &&
                 second >= REPEAT_DIRECTIONS.count.as(u64) => return "Invalid "
                 +"recording direction"!
+            on tag == 23 &&
+                (first == 0 || second > 0x10ffff || !replaceable_rune(second.as(u32))) => return "Invalid recording replacement"!
             on tag == 3 &&
                 first != 'i'.as(u64) &&
                 first != 'a'.as(u64) &&
@@ -342,6 +352,7 @@ impl RepeatRecording {
                 20    => Command.CommandLine(text)
                 21    => Command.MoveSelection { backwards: third == 1 count: first.as(usize) }
                 22    => Command.PasteText(text)
+                23    => Command.ReplaceCharacters { count: first.as(usize) rune: second.as(u32) }
                 else  => return "Unknown recording action"!
             }
             loaded.append(command, 0, 0)
@@ -472,6 +483,8 @@ test "recording codec round trips every supported command and byte filenames" {
         Command.PasteText("pasted\n\tdd"),
         Command.Change,
         Command.ChangeLine,
+        Command.ReplaceCharacters { count : 3 rune : 0x1f469 },
+        Command.ReplaceCharacters { count : 1 rune : 10 },
     ]
     for command in commands {
         recording.append(command^, 0, 0)
@@ -508,6 +521,39 @@ test "recording codec round trips every supported command and byte filenames" {
         else => {
             assert no, "Expected a recorded paste"
         }
+    }
+}
+
+test "recording codec rejects invalid replacement runes and zero counts" {
+    for variant in [0.as(usize), 1, 2] {
+        encoded : Encoder
+        defer encoded.bytes.free()
+        encoded.text("ME/REPEAT/1")
+        encoded.number(1)
+        encoded.number(23)
+        encoded.number(on variant^ == 0 {
+            yes   => 0
+            else  => 1
+        })
+        encoded.number(on variant^ {
+            1     => 27
+            2     => 0xd800
+            else  => 'x'.as(u64)
+        })
+        encoded.number(0)
+        encoded.text("")
+        encoded.number(fingerprint(bytes_text(encoded.bytes)))
+        recording : RepeatRecording
+        defer recording.release()
+        on recording.decode(bytes_text(encoded.bytes)) {
+            _success => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+        assert recording.saved.count == 0
     }
 }
 

@@ -134,6 +134,8 @@ these letters remain literal text in Insert and prompts.
 | `v` | Select the current line; repeat to extend; switch an existing selection to line units |
 | `y` / `x` / `p` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` / `cc` | Change a selection / current line and enter Insert; line changes retain indentation and the line ending |
+| `r` then a character / `3rx` | Replace the grapheme under the cursor / three graphemes, as one undoable, recordable edit; Enter splits the line, Escape cancels, and a count past the line end changes nothing |
+| `r` with a selection | Replace every grapheme in the selection, keeping its line breaks; Enter replaces the selection with one line break |
 | `d` | Delete an existing selection immediately; otherwise begin pending `dd` |
 | `dd` / `3dd` | Delete the current line / three lines; retain Normal and clipboard |
 | Backspace | Insert: delete backwards or delete selection; Normal: delete selection only |

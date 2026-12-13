@@ -1,5 +1,12 @@
 # Test cadence
 
+## T66 — Vim-style `r` replace — 13 December 2026
+
+`just check` passes and all 316 native tests pass, including the new `r`
+tests in character_replace.n, keyboard.n, editor.n and repeat.n. Focused PTY
+checks pass: the new `replace_character`, `normal_bindings`,
+`repeat_recording` and `repeat_failure`. One round since the last broad run.
+
 ## T65 — Bracketed paste — 13 December 2026
 
 Built against the `std.term` paste change, now merged and installed as Nerd
