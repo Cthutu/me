@@ -5,6 +5,24 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T69 — Backspace returns to the logical indent — done
+
+Matt asked on 13 December 2026 for Backspace in whitespace-only leading text to
+delete back to the line's logical indent rather than one Tab's worth of spaces.
+
+- With only whitespace before the caret and the caret beyond the logical
+  indent, Backspace deletes straight back to it as one undoable edit. At or
+  within the logical indent, the existing one-Tab step still applies, so a
+  further Backspace keeps outdenting.
+- `Editor.logical_indent` takes the nearest earlier text line's leading
+  whitespace (blank lines are skipped), one level deeper after a block opener
+  (Nerd/JSON/C# brackets, Python `:`, YAML `:`/`|`/`>`) and one level
+  shallower when the caret's line starts with a closing bracket.
+- Native tests: new Backspace caret cases in editor.n and the logical-indent
+  language test (Nerd, JSON, Python, YAML).
+- Found on the way: a Nerd parser bug where a same-line comparison at the end of
+  a value-table branch swallowed the next branch's head. Fixed in Nerd first.
+
 ## T68 — Alt+Up/Down moves the current line — done
 
 Matt asked on 13 December 2026 for Alt+Up/Down to move the whole current line

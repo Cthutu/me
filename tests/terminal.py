@@ -1023,6 +1023,17 @@ def backspace_insert(binary, folder):
                 expected = (remaining if initial else b"") + b"X"
                 assert path.read_bytes() == expected, (report, path.read_bytes())
                 session.quit()
+    # With only whitespace before the caret, Backspace returns to the logical
+    # indent (the previous text line's) in one step, then steps by one Tab.
+    path.write_bytes(b"  a\n        ")
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send("i")
+        session.send(b"\x1b[B\x1b[F")
+        session.send(b"\x7f")
+        session.send("X")
+        session.send(b"\x13")
+        assert path.read_bytes() == b"  a\n  X", path.read_bytes()
+        session.quit()
     # Recorded deletion retains Insert for the following text on playback too.
     with Session(binary, folder, "-r") as session:
         session.normal()

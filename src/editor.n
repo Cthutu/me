@@ -3025,6 +3025,83 @@ impl Editor {
         view.linewise = no
     }
 
+    -- The indentation a line ought to have, judged from the nearest earlier
+    -- line with text: that line's leading whitespace, one level deeper when it
+    -- opens a block (the same openers Enter indents after), and one level
+    -- shallower when this line starts with a closing bracket. `limit` is the
+    -- offset in this line where its own leading text is considered to start.
+    logical_indent :: fn (self    : ^Self,
+                          scratch : ^arena,
+                          line    : usize,
+                          limit   : usize) -> string {
+        entry := self.workspace.active_document()
+        doc   := ^entry.text
+        mode  := entry.file_mode()
+
+        -- Find the nearest earlier line that is not blank.
+        previous := line
+        found    := no
+
+        for previous > 0 && !found {
+            previous -= 1
+            found    = doc.first_text(previous) < doc.line_end(previous)
+        }
+        on !found => return ""
+        on mode != FileMode.PlainText => {
+            _ := entry.update_syntax()
+        }
+        start := doc.line_start(previous)
+        end   := doc.line_end(previous)
+        base  := leading(doc.text()[start..end], end - start)
+        width := self.indent_width()
+
+        -- The last byte of the previous line that is neither whitespace nor
+        -- comment decides whether it opens a block.
+        last := end
+        for last > start &&
+            (whitespace(doc.content[last - 1]) ||
+                entry.syntax_style(previous, last - 1 - start) == SyntaxStyle.Comment) {
+            last -= 1
+        }
+        on last == start => return base
+        byte  := doc.content[last - 1]
+        style := entry.syntax_style(previous, last - 1 - start)
+
+        opens := on mode {
+            Python              => byte == ':' && style == SyntaxStyle.Operator
+            Yaml                => (byte == ':' || byte == '|' || byte == '>') && style != SyntaxStyle.String
+            Nerd, Json, CSharp  => (byte == '{' || byte == '[' || byte == '(') && style == SyntaxStyle.Operator
+            else                => no
+        }
+
+        -- A closing bracket at the start of this line sits one level out.
+        closes := no
+        on mode == FileMode.Nerd ||
+            mode == FileMode.Json ||
+            mode == FileMode.CSharp => {
+            here  := doc.line_start(line)
+            right := here + limit
+
+            for right < doc.line_end(line) &&
+                whitespace(doc.content[right]) {
+                right += 1
+            }
+            on right < doc.line_end(line) => {
+                closer := doc.content[right]
+
+                closes = (closer == '}' || closer == ']' || closer == ')') && entry.syntax_style(line, right - here) == SyntaxStyle.Operator
+            }
+        }
+        return on opens {
+            yes => on closes {
+                yes   => base
+                else  => deeper(scratch, base, width)
+            }
+
+            else => on closes { yes => shallower(base, width) else => base }
+        }
+    }
+
     pub duplicate :: fn (self: ^Self, scratch: ^arena) -> void\EditError {
         entry    := self.workspace.active_document()
         doc      := ^entry.text
@@ -3978,6 +4055,20 @@ impl Editor {
                                     on doc.content[index] != ' ' => spaces = no
                                 }
                                 on spaces => start = position - width
+                            }
+
+                            -- With nothing but whitespace before the caret
+                            -- and the caret beyond the line's logical indent,
+                            -- Backspace returns straight to that indent.
+                            -- At or within it, the soft-tab step above applies.
+                            line_start := doc.line_start(line)
+                            on leading &&
+                                position > line_start => {
+                                target := self.logical_indent(scratch, line, position - line_start)
+                                stop   := line_start + target.count
+
+                                on position > stop &&
+                                    doc.text()[line_start..stop] == target => start = stop
                             }
                             view.selection.anchor = start
                         }
@@ -6017,6 +6108,14 @@ test {
         check_caret("alpha beta", 10, Command.DeleteWordBack, "alpha ", 6)?
         check_caret("a👩‍💻b", 12, Command.Backspace, "ab", 1)?
         check_caret("    x", 4, Command.Backspace, "x", 0)?
+        -- Whitespace-only text before the caret: Backspace returns to the
+        -- logical indent (the previous text line's), skipping blank lines,
+        -- and only falls back to one step once it is there.
+        check_caret("  a\n        ", 12, Command.Backspace, "  a\n  ", 6)?
+        check_caret("  a\n   x", 7, Command.Backspace, "  a\n  x", 6)?
+        check_caret("  a\n\n      ", 11, Command.Backspace, "  a\n\n  ", 7)?
+        check_caret("  a\n  ", 6, Command.Backspace, "  a\n ", 5)?
+        check_caret("        a\n            ", 22, Command.Backspace, "        a\n        ", 18)?
         check_caret("ab\r\ncd", 4, Command.Backspace, "abcd", 2)?
         check_caret("﻿abc", 6, Command.Backspace, "﻿ab", 5)?
         check_caret("abcd", 3, Command.Backspace, "ad", 1, anchor = 1)?
@@ -8153,6 +8252,7 @@ test {
         assert !view.linewise
         anchor := view.selection.anchor
         active := view.selection.active
+
         editor.key(^scratch,
                    { scan_code: ArrowDown modifiers: TERM_MOD_ALT ... })
         assert doc.text() == "head\ntail\none\ntwo"
@@ -8679,6 +8779,55 @@ test "doctor report preserves source and uses dedicated buffer colours" {
     assert entry.syntax_style(2, 0) == SyntaxStyle.DoctorFailure
 }
 
+test "Backspace in leading whitespace returns to the language's logical indent" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    -- Each case: file name, text, caret, text after one Backspace.
+    Case :: plex {
+        path     string
+        text     string
+        caret    usize
+        expected string
+    }
+    cases := [
+        Case { path : "/main.n"      text : "main :: fn () {\n          "   caret : 26 expected : "main :: fn () {\n    " },
+        Case { path : "/main.n"      text : "main :: fn () {\n        }"    caret : 24 expected : "main :: fn () {\n}" },
+        Case { path : "/main.n"      text : "    x := 1\n        }"         caret : 19 expected : "    x := 1\n}" },
+        Case { path : "/data.json"   text : "{\n      "                     caret : 8  expected : "{\n  " },
+        Case { path : "/tool.py"     text : "def f():  # start\n          " caret : 28 expected : "def f():  # start\n    " },
+        Case { path : "/config.yaml" text : "items:\n      "                caret : 13 expected : "items:\n  " },
+    ]
+    for sample in cases {
+        entry := editor.workspace.active_document()
+        own(^entry.path, sample.path)
+        on entry.text.load(sample.text) {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        view := ^editor.workspace.active_view().interaction
+        view.state = Interaction.Insert
+        view.place(^entry.text, sample.caret, no)
+        on editor.execute(^scratch, Command.Backspace) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        assert entry.text.text() == sample.expected, sample.path
+        assert view.selection.active == sample.caret - (sample.text.count - sample.expected.count)
+    }
+}
+
 test "JSON CSharp paired indentation and YAML mapping and list continuation" {
     editor : Editor
     editor.workspace.lock_fd = -1
@@ -9187,6 +9336,7 @@ test "code actions send context, pick preferred fixes and apply undoable edits" 
     assert editor.actions.stage == CodeActionStage.Choosing
     assert editor.picker.entries[editor.picker.matches[0]].label == "Change "
         +"`:` to `::` · quickfix"
+
     assert editor.picker.entries[editor.picker.matches[0]].annotation == "★"
     action_test_enter(^editor, ^scratch)
     doc := ^editor.workspace.active_document().text
@@ -9194,6 +9344,7 @@ test "code actions send context, pick preferred fixes and apply undoable edits" 
         main :: fn () {}
         next :: 1
         """
+
     assert !editor.picker.active && !editor.picking_actions
     assert editor.actions.stage == CodeActionStage.Idle
     assert bytes_text(editor.message).starts_with("Applied Change")
@@ -9209,6 +9360,7 @@ test "code actions send context, pick preferred fixes and apply undoable edits" 
         main : fn () {}
         next :: 1
         """
+
     -- Escape closes the picker and forgets the request; an empty reply says so.
     action_test_attach(^editor, ^scratch)
     on editor.execute(^scratch, Command.CodeActions) {
@@ -9241,6 +9393,7 @@ test "code actions send context, pick preferred fixes and apply undoable edits" 
                         scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":null\}"))
     assert !editor.picker.active && bytes_text(editor.message) == "No code "
         +"actions here"
+
     -- A reply for text that changed meanwhile is discarded.
     on editor.execute(^scratch, Command.CodeActions) {
         _success => {
@@ -9301,6 +9454,7 @@ test "code actions resolve lazily and run commands that apply server edits" {
     assert doc.text() == """
         total := 1
         """
+
     assert editor.actions.stage == CodeActionStage.Idle
     -- A bare Command runs through workspace/executeCommand; its applyEdit
     -- callback is applied and acknowledged.
@@ -9330,6 +9484,7 @@ test "code actions resolve lazily and run commands that apply server edits" {
         total := 1
         -- organised
         """
+
     sent = action_test_sent(^editor, ^scratch)
     assert action_test_has(sent, "\"id\":\"edit-1\",\"result\":{\"applied\":true}")
     action_test_receive(^editor,
@@ -9347,6 +9502,7 @@ test "code actions resolve lazily and run commands that apply server edits" {
         total := 1
         -- organised
         """
+
     -- An action with an edit and a command applies the edit, then waits for
     -- the server to see it before running the command.
     action_test_attach(^editor, ^scratch)
@@ -9368,6 +9524,7 @@ test "code actions resolve lazily and run commands that apply server edits" {
         pub total := 1
         -- organised
         """
+
     assert editor.actions.stage == CodeActionStage.Waiting
     assert !action_test_has(action_test_sent(^editor, ^scratch), "executeComman"
         +"d")
@@ -9398,5 +9555,6 @@ test "code actions resolve lazily and run commands that apply server edits" {
     action_test_enter(^editor, ^scratch)
     assert bytes_text(editor.message) == "Code action unavailable: Select an "
         +"expression"
+
     assert editor.actions.stage == CodeActionStage.Idle
 }

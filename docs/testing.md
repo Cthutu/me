@@ -1,5 +1,18 @@
 # Test cadence
 
+## T69 — Backspace returns to the logical indent — 13 December 2026
+
+`just check` passes and all 320 native tests pass, including new Backspace
+caret cases and the logical-indent language test in editor.n. PTY:
+`backspace_insert` gains a logical-indent case; `backspace_modes`,
+`intelligent_indentation` and `markdown_indentation` pass. A full PTY run
+stopped at the known pre-existing `selection_units` failure after the first
+ten checks passed. Nerd fix 1ad38b95 (value-table comparison lookahead): the
+regression case fails before and passes after in debug and release; the full
+Nerd gate gave 81 passed, 2 skipped and 2 failed, both `lsp/definition.lsp`,
+which also fails on Nerd `main` without the fix. Two rounds since the last
+broad run.
+
 ## T68 — Alt+Up/Down moves the current line — 13 December 2026
 
 `just check` passes and all 319 native tests pass, including the extended Alt
