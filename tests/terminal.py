@@ -3684,6 +3684,14 @@ def intelligent_indentation(binary, folder):
         session.send(b"\x13")
         assert nerd.read_bytes() == b"{\n    X\n}", nerd.read_bytes()
         session.quit()
+    # Enter after a multi-line call returns to the statement's indent rather
+    # than the argument alignment.
+    nerd.write_bytes(b"main :: fn() {\n    w := make(d,\n              f(d))\n}")
+    with Session(binary, folder, "-r", nerd.name, environment=environment) as session:
+        session.send("jjA\rX")
+        session.send(b"\x13")
+        assert nerd.read_bytes() == b"main :: fn() {\n    w := make(d,\n              f(d))\n    X\n}", nerd.read_bytes()
+        session.quit()
     markdown = folder / "notes.md"
     markdown.write_bytes(b"- [x] done")
     with Session(binary, folder, "-r", markdown.name) as session:

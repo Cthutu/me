@@ -2902,7 +2902,17 @@ impl Editor {
             yes   => line_end
             else  => start
         }
-        base   := leading(doc.text()[line_start..line_end], limit - line_start)
+        -- After the end of a multi-line call, the new line takes the
+        -- statement's indent rather than the argument alignment.
+        anchor       := on above {
+            yes   => line
+            else  => self.statement_line(line, limit)
+        }
+        anchor_start := doc.line_start(anchor)
+        base         := on anchor == line {
+            yes   => leading(doc.text()[line_start..line_end], limit - line_start)
+            else  => leading(doc.text()[anchor_start..doc.line_end(anchor)], doc.line_end(anchor) - anchor_start)
+        }
         prefix := base
         paired := no
         mode   := entry.file_mode()
@@ -3025,6 +3035,49 @@ impl Editor {
         view.linewise = no
     }
 
+    -- The line whose indentation governs `line`, read up to the absolute
+    -- offset `stop` within it. When that text closes brackets opened on
+    -- earlier lines (the end of a multi-line call, for example), this is the
+    -- line where they balance: the statement's own line, not its argument
+    -- alignment. Otherwise, or when brackets never balance, it is `line`.
+    -- Brackets in strings and comments do not count.
+    statement_line :: fn (self: ^Self, line: usize, stop: usize) -> usize {
+        entry := self.workspace.active_document()
+        doc   := ^entry.text
+
+        on entry.file_mode() != FileMode.PlainText => {
+            _ := entry.update_syntax()
+        }
+        depth : isize = 0
+
+        for scan in [0.as(usize) .. 1000] {
+            here  := line - scan
+            first := doc.line_start(here)
+            last  := on here == line {
+                yes   => stop
+                else  => doc.line_end(here)
+            }
+
+            for offset in [first .. last] {
+                style := entry.syntax_style(here, offset - first)
+                on style == SyntaxStyle.String ||
+                    style == SyntaxStyle.Comment => again
+                on doc.content[offset] {
+                    ')', ']', '}'  => depth += 1
+                    '(', '[', '{'  => depth -= 1
+
+                    else => {
+                    }
+                }
+            }
+            -- Balanced here: this line starts the statement. A bracket left
+            -- open means `line` sits inside it, so it keeps its own indent.
+            on depth == 0 => return here
+            on depth < 0 || here == 0 => return line
+        }
+        return line
+    }
+
     -- The indentation a line ought to have, judged from the nearest earlier
     -- line with text: that line's leading whitespace, one level deeper when it
     -- opens a block (the same openers Enter indents after), and one level
@@ -3056,38 +3109,8 @@ impl Editor {
 
         -- When the previous line closes brackets opened on earlier lines (the
         -- end of a multi-line call, for example), the indent comes from the
-        -- line that opened them: the statement's own line, not its argument
-        -- alignment. Brackets in strings and comments do not count.
-        anchor         := previous
-        depth  : isize = 0
-
-        for scan in [0.as(usize) .. 1000] {
-            here  := previous - scan
-            first := doc.line_start(here)
-
-            for offset in [first .. doc.line_end(here)] {
-                style := entry.syntax_style(here, offset - first)
-                on style == SyntaxStyle.String ||
-                    style == SyntaxStyle.Comment => again
-                on doc.content[offset] {
-                    ')', ']', '}'  => depth += 1
-                    '(', '[', '{'  => depth -= 1
-
-                    else => {
-                    }
-                }
-            }
-            on depth <= 0 {
-                yes => {
-                    -- Balanced here, or the previous line itself leaves a
-                    -- bracket open: indent from this line.
-                    on depth == 0 => anchor = here
-                    break
-                }
-
-                else => on here == 0 => break
-            }
-        }
+        -- line that opened them, not the argument alignment.
+        anchor := self.statement_line(previous, end)
         anchor_start := doc.line_start(anchor)
         anchor_end   := doc.line_end(anchor)
         base         := leading(doc.text()[anchor_start..anchor_end], anchor_end - anchor_start)
@@ -8889,6 +8912,53 @@ test "Backspace in leading whitespace returns to the language's logical indent" 
         }
         assert entry.text.text() == sample.expected, sample.path
         assert view.selection.active == sample.caret - (sample.text.count - sample.expected.count)
+    }
+}
+
+test "Enter after a multi-line call takes the statement's indent" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    -- Each case: file name, text, and the text after Enter at its end.
+    Case :: plex {
+        path     string
+        text     string
+        expected string
+    }
+    cases := [
+        -- The call closes on this line: back to the statement's indent.
+        Case { path: "/main.n" text: "    w := make(d,\n              f(d, s))" expected: "    w := make(d,\n              f(d, s))\n    " },
+        Case { path: "/notes.txt" text: "  x = f(a,\n        b)" expected: "  x = f(a,\n        b)\n  " },
+        -- Still inside the call: keep the argument alignment.
+        Case { path: "/main.n" text: "    w := make(d,\n              r," expected: "    w := make(d,\n              r,\n              " },
+    ]
+    for sample in cases {
+        entry := editor.workspace.active_document()
+        own(^entry.path, sample.path)
+        on entry.text.load(sample.text) {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        view := ^editor.workspace.active_view().interaction
+        view.state = Interaction.Insert
+        view.place(^entry.text, sample.text.count, no)
+        on editor.newline(^scratch, 0) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        assert entry.text.text() == sample.expected, sample.path
+        assert view.selection.active == sample.expected.count
     }
 }
 

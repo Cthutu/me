@@ -1,5 +1,12 @@
 # Test cadence
 
+## T69c — Enter after a multi-line call — 14 December 2026
+
+All 321 native tests pass, including the new Enter test. PTY check
+`intelligent_indentation` (new multi-line call case) passes. Nerd's full gate
+on the local-type-scope fix: 81 passed, 2 skipped, 2 failed (both the
+pre-existing `lsp/definition.lsp`). Five rounds since the last broad run.
+
 ## T69b — Backspace after a multi-line call — 14 December 2026
 
 `just check` passes and all 320 native tests pass, including two new

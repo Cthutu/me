@@ -756,6 +756,10 @@ Keep mode-specific behaviour customisable through the future modes system.
   agreed 14 December 2026), one level deeper after a block opener
   (the same openers Enter indents after) and one level shallower before a
   closing bracket. At or within the logical indent, the one-Tab rule applies.
+- Enter at the end of a line that closes brackets opened on earlier lines (for
+  example the last line of a multi-line call) indents the new line from the
+  statement's first line, not the argument alignment; while the brackets are
+  still open, the new line keeps the alignment (agreed 14 December 2026, T69c).
 - Explore a heuristic to infer spaces-per-Tab for existing files. Four remains
   the fallback default; the detector's rules, confidence, facet precedence, and
   how the inferred width affects Backspace are not yet specified. Detection must

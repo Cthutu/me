@@ -36,6 +36,22 @@ argument alignment.
 - Native: two new cases in the logical-indent test (Nerd call, bracket inside a
   string). PTY: `backspace_insert` gains a multi-line call case.
 
+## T69c — Enter after a multi-line call — done
+
+Matt reported on 14 December 2026 that pressing Enter after the last line of a
+multi-line call left the caret under the arguments rather than at the
+statement's indent.
+
+- `Editor.newline` takes its base indent from the statement's first line, found
+  with the same bracket balancing as T69b (`Editor.statement_line`, ignoring
+  strings and comments). Lines whose brackets are still open keep their own
+  indent, so the argument alignment continues.
+- Native: new Enter test (closed Nerd call, plain-text call, still-open call).
+  PTY: `intelligent_indentation` gains a multi-line call case.
+- Found on the way: a Nerd sema bug where same-named function-local types in
+  different functions resolved typed literals to the wrong type. Fixed in Nerd
+  first (6cf239a0).
+
 ## T69a — Ctrl+Backspace joins lines at the last text — done
 
 Matt asked on 13 December 2026 that Ctrl+Backspace crossing the line start
