@@ -751,7 +751,9 @@ Keep mode-specific behaviour customisable through the future modes system.
 - When only whitespace lies between the line start and the caret, and the caret
   is beyond the line's logical indent, Backspace deletes back to that indent in
   one step (agreed 13 December 2026, T69). The logical indent is the nearest
-  earlier text line's leading whitespace, one level deeper after a block opener
+  earlier text line's leading whitespace (or, when that line closes brackets
+  opened on earlier lines, the leading whitespace of the line that opened them,
+  agreed 14 December 2026), one level deeper after a block opener
   (the same openers Enter indents after) and one level shallower before a
   closing bracket. At or within the logical indent, the one-Tab rule applies.
 - Explore a heuristic to infer spaces-per-Tab for existing files. Four remains

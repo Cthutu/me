@@ -23,6 +23,19 @@ delete back to the line's logical indent rather than one Tab's worth of spaces.
 - Found on the way: a Nerd parser bug where a same-line comparison at the end of
   a value-table branch swallowed the next branch's head. Fixed in Nerd first.
 
+## T69b — Backspace after a multi-line call — done
+
+Matt reported on 14 December 2026 that after a multi-line call whose arguments
+are aligned under the open bracket, Backspace should return to the statement's
+indent (under the `_` of `_window := XCreateSimpleWindow(...)`), not the
+argument alignment.
+
+- `Editor.logical_indent` now walks up from the previous text line while its
+  brackets close ones opened earlier (ignoring strings and comments) and takes
+  the indent of the line where they balance.
+- Native: two new cases in the logical-indent test (Nerd call, bracket inside a
+  string). PTY: `backspace_insert` gains a multi-line call case.
+
 ## T69a — Ctrl+Backspace joins lines at the last text — done
 
 Matt asked on 13 December 2026 that Ctrl+Backspace crossing the line start

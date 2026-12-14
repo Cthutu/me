@@ -1,5 +1,13 @@
 # Test cadence
 
+## T69b — Backspace after a multi-line call — 14 December 2026
+
+`just check` passes and all 320 native tests pass, including two new
+logical-indent cases. PTY checks `backspace_modes`, `backspace_insert` (new
+multi-line call case), `intelligent_indentation` and `word_delete` pass.
+`nerd format src/editor.n` takes about 100 seconds on this 9,000-line file (it
+is quick on small files). Four rounds since the last broad run.
+
 ## T69a — Ctrl+Backspace joins lines at the last text — 13 December 2026
 
 `just check` passes and all 320 native tests pass, with updated and new

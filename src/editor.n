@@ -3052,8 +3052,45 @@ impl Editor {
         }
         start := doc.line_start(previous)
         end   := doc.line_end(previous)
-        base  := leading(doc.text()[start..end], end - start)
         width := self.indent_width()
+
+        -- When the previous line closes brackets opened on earlier lines (the
+        -- end of a multi-line call, for example), the indent comes from the
+        -- line that opened them: the statement's own line, not its argument
+        -- alignment. Brackets in strings and comments do not count.
+        anchor         := previous
+        depth  : isize = 0
+
+        for scan in [0.as(usize) .. 1000] {
+            here  := previous - scan
+            first := doc.line_start(here)
+
+            for offset in [first .. doc.line_end(here)] {
+                style := entry.syntax_style(here, offset - first)
+                on style == SyntaxStyle.String ||
+                    style == SyntaxStyle.Comment => again
+                on doc.content[offset] {
+                    ')', ']', '}'  => depth += 1
+                    '(', '[', '{'  => depth -= 1
+
+                    else => {
+                    }
+                }
+            }
+            on depth <= 0 {
+                yes => {
+                    -- Balanced here, or the previous line itself leaves a
+                    -- bracket open: indent from this line.
+                    on depth == 0 => anchor = here
+                    break
+                }
+
+                else => on here == 0 => break
+            }
+        }
+        anchor_start := doc.line_start(anchor)
+        anchor_end   := doc.line_end(anchor)
+        base         := leading(doc.text()[anchor_start..anchor_end], anchor_end - anchor_start)
 
         -- The last byte of the previous line that is neither whitespace nor
         -- comment decides whether it opens a block.
@@ -8817,12 +8854,16 @@ test "Backspace in leading whitespace returns to the language's logical indent" 
         expected string
     }
     cases := [
-        Case { path : "/main.n"      text : "main :: fn () {\n          "   caret : 26 expected : "main :: fn () {\n    " },
-        Case { path : "/main.n"      text : "main :: fn () {\n        }"    caret : 24 expected : "main :: fn () {\n}" },
-        Case { path : "/main.n"      text : "    x := 1\n        }"         caret : 19 expected : "    x := 1\n}" },
-        Case { path : "/data.json"   text : "{\n      "                     caret : 8  expected : "{\n  " },
-        Case { path : "/tool.py"     text : "def f():  # start\n          " caret : 28 expected : "def f():  # start\n    " },
-        Case { path : "/config.yaml" text : "items:\n      "                caret : 13 expected : "items:\n  " },
+        Case { path : "/main.n"      text : "main :: fn () {\n          "                                                caret : 26 expected : "main :: fn () {\n    " },
+        Case { path : "/main.n"      text : "main :: fn () {\n        }"                                                 caret : 24 expected : "main :: fn () {\n}" },
+        Case { path : "/main.n"      text : "    x := 1\n        }"                                                      caret : 19 expected : "    x := 1\n}" },
+        Case { path : "/data.json"   text : "{\n      "                                                                  caret : 8  expected : "{\n  " },
+        -- After a multi-line call the indent is the statement's, not the
+        -- argument alignment; brackets in strings do not count.
+        Case { path : "/main.n"      text : "    w := make(d,\n              r,\n              f(d, s))\n              " caret : 71 expected : "    w := make(d,\n              r,\n              f(d, s))\n    " },
+        Case { path : "/main.n"      text : "  x = f(a,\n        \")\",\n        b)\n        "                           caret : 43 expected : "  x = f(a,\n        \")\",\n        b)\n  " },
+        Case { path : "/tool.py"     text : "def f():  # start\n          "                                              caret : 28 expected : "def f():  # start\n    " },
+        Case { path : "/config.yaml" text : "items:\n      "                                                             caret : 13 expected : "items:\n  " },
     ]
     for sample in cases {
         entry := editor.workspace.active_document()

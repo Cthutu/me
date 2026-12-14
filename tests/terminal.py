@@ -1034,6 +1034,17 @@ def backspace_insert(binary, folder):
         session.send(b"\x13")
         assert path.read_bytes() == b"  a\n  X", path.read_bytes()
         session.quit()
+    # After a multi-line call, Backspace returns to the statement's indent
+    # rather than the argument alignment.
+    path.write_bytes(b"    w := make(d,\n              r)\n              ")
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send("i")
+        session.send(b"\x1b[B\x1b[B\x1b[F")
+        session.send(b"\x7f")
+        session.send("X")
+        session.send(b"\x13")
+        assert path.read_bytes() == b"    w := make(d,\n              r)\n    X", path.read_bytes()
+        session.quit()
     # Recorded deletion retains Insert for the following text on playback too.
     with Session(binary, folder, "-r") as session:
         session.normal()
