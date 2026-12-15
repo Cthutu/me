@@ -115,12 +115,12 @@ pub choose_shell :: fn (scratch: ^arena) -> ShellChoice\string {
         for candidate in candidates {
             on candidate.count > 0 => {
                 on metadata(scratch, candidate^) => [info] {
-                    on (info.mode & 0xf000) == 0x8000 => return shell_choice(scratch, candidate^, "bash", "--login")
+                    on (info.mode & 0xf000) == 0x8000 => return shell_choice(scratch, candidate^, "bash", second = "--login")
                 }
             }
         }
         on installed_tool(scratch, "pwsh") {
-            path => return shell_choice(scratch, path, "pwsh", "-NoLogo")
+            path => return shell_choice(scratch, path, "pwsh", second = "-NoLogo")
 
             _error! => {
             }
@@ -128,7 +128,7 @@ pub choose_shell :: fn (scratch: ^arena) -> ShellChoice\string {
         return shell_choice(scratch,
                             installed_tool(scratch, "powershell")?,
                             "powershell",
-                            "-NoLogo")
+                            second = "-NoLogo")
     }
 }
 
@@ -694,6 +694,7 @@ test "terminal keys encode text, controls, Alt prefixes and xterm sequences" {
     assert encode(^scratch, TermScanCode.ArrowLeft, TERM_MOD_CONTROL, nil) == "\x1b[1;5D"
     assert encode(^scratch, TermScanCode.PageDown, TERM_MOD_SHIFT, nil) == "\x1b[6"
         +";2~"
+
     assert encode(^scratch, TermScanCode.F1, 0, nil) == "\x1bOP"
     assert encode(^scratch, TermScanCode.F12, 0, nil) == "\x1b[24~"
     assert encode(^scratch, TermScanCode.Escape, TERM_MOD_ALT, 27) == "\x1b\x1b"
@@ -715,10 +716,13 @@ test "Git Bash is found beside Git for Windows' git.exe" {
     defer scratch.done()
     assert git_bash_for(^scratch, "C:\\Program Files\\Git\\cmd\\git.exe") == "C"
         +":\\Program Files\\Git\\bin\\bash.exe"
+
     assert git_bash_for(^scratch, "C:/Tools/Git/bin/git.exe") == "C:/Tools/Git/"
         +"bin/bash.exe"
+
     assert git_bash_for(^scratch, "C:\\Git\\mingw64\\bin\\git.exe") == "C:\\Git\\"
         +"bin\\bash.exe"
+
     assert git_bash_for(^scratch, "C:\\Users\\me\\scoop\\shims\\git.exe") == ""
     assert git_bash_for(^scratch, "git.exe") == ""
 }
