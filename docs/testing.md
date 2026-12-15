@@ -1,5 +1,13 @@
 # Test cadence
 
+## T85 — PTY continuation parsers — 15 December 2026 (Linux, full PTY run)
+
+Only `tests/` changed, so the native suite was not repeated (369 passed under
+T84 on the same editor source). The full `just test-terminal` run on the debug
+binary now completes: 112 passed, 1 skipped (real JSON/YAML/C# tools absent).
+This includes `selection_units`, `undo_caret` and `nerd_format_history`, which
+had failed since T74. The release build succeeds.
+
 ## T84 — Whole-pane horizontal scrolling — 15 December 2026 (Linux, broad run)
 
 `just check` passes and all 369 native tests pass, including the new
@@ -9,7 +17,7 @@ pointer sideways without moving the caret`. Full PTY run on the debug binary,
 check by check: every check passed except `language_tools_and_doctor`, which was
 skipped (JSON/YAML/C# tools absent). The known pre-existing failures
 `selection_units`, `undo_caret` and `nerd_format_history` were left out of this
-run. They fail on `main` too, as recorded under T74. The release build succeeds.
+run. They fail on `main` too, as recorded under T74 (fixed in T85). The release build succeeds.
 
 ## T83a — Markdown table alignment — 15 December 2026 (Linux, native)
 
@@ -36,7 +44,7 @@ tests (one drives real git through stage, diff, unstage, discard, commit, log
 and show). Full PTY run on the debug binary: 106 passed, 1 skipped (real
 JSON/YAML/C# tools missing), 3 failed: `selection_units`, `undo_caret` and
 `nerd_format_history`. All three also fail on `main` at 6d5472d: the first two
-parse the continuation snapshot without the ME/MS1/7 mode field. New PTY check
+parse the continuation snapshot without the ME/MS1/7 mode field. (Fixed in T85.) New PTY check
 `git_mode` and the updated `leader_overlay` pass. Release build succeeds.
 
 ## T63 — Backtick bash terminal pane (branch `shell-mode`) — 15 December 2026

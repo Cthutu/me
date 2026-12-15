@@ -916,7 +916,8 @@ def undo_caret(binary, folder):
         old.extend(encoded(text()) + encoded(text()))
         old.extend(struct.pack("<QQ", number(), number()))
         report_flags.append(offset)
-        assert number() == 0
+        assert number() == 0  # v6 special-report flag
+        assert number() == 0  # v7 mode override (automatic)
         old.extend(encoded(text()))
         applied, count = number(), number()
         old.extend(struct.pack("<QQ", applied, count))
@@ -929,7 +930,8 @@ def undo_caret(binary, folder):
     cursor = 16
     for flag in report_flags:
         legacy_prefix.extend(data[cursor:flag])
-        cursor = flag + 8
+        # Skip the v6 report flag and v7 mode override, which v2-v5 lack.
+        cursor = flag + 16
     legacy_prefix.extend(data[cursor:view_start])
     views = number()
     legacy_views = bytearray(struct.pack("<Q", views))
@@ -3920,6 +3922,7 @@ def nerd_format_history(binary, folder):
         assert text() == states[3], "undo/redo changed the saved baseline"
         assert number() == 1 and number() == 0  # Existing, present backing file.
         assert number() == 0  # Ordinary document, not a Doctor report.
+        assert number() == 0  # v7 mode override: automatic (Nerd by extension).
         assert text() == states[applied], "formatting undo restored different bytes"
         assert number() == applied and number() == 4, "history was cleared or regrouped"
         assert path.read_bytes() == states[3], "undo/redo rewrote the backing file"

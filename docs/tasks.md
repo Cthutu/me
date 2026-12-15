@@ -5,6 +5,19 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T85 — Stale continuation parsers in PTY checks — done
+
+Matt agreed on 15 December 2026 to fix the three PTY checks that had failed on
+`main` since T74: `selection_units`, `undo_caret` and `nerd_format_history`.
+
+- Root cause: the checks decode the continuation snapshot themselves, and none
+  had been updated for the per-document mode override that `ME/MS1/7` added
+  after the special-report flag (`:m`, commit c893790). The editor was right;
+  the parsers read the mode field as the document text.
+- The parsers now read the mode field, and the legacy v1–v5 snapshots they
+  build drop it together with the report flag.
+- PTY: the three checks pass and `just test-terminal` runs to the end.
+
 ## T84 — Whole-pane horizontal scrolling and horizontal wheel — done
 
 Matt reported on 15 December 2026 that long lines do not scroll left or right,

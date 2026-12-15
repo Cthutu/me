@@ -40,6 +40,9 @@ def continuation_versions(binary, folder, session_type):
     text(); text()  # path and saved baseline
     number(); number()  # file flags
     report_flag = offset
+    assert number() == 0  # v6 special-report flag
+    # v7 mode override (0 = automatic). Versions 1-5 predate both fields, so
+    # the legacy payloads below drop these 16 bytes together.
     assert number() == 0
     text()  # document
     assert number() == 0 and number() == 0  # no history/caret hints to migrate
@@ -57,7 +60,7 @@ def continuation_versions(binary, folder, session_type):
     pane_start = offset
     for version in (1, 2, 3, 4, 5):
         header = struct.pack('<Q', 8) + f'ME/MS1/{version}'.encode()
-        payload = header + data[16:report_flag] + data[report_flag + 8:view_start] + (data[view_start:access_start] if version == 5 else legacy)
+        payload = header + data[16:report_flag] + data[report_flag + 16:view_start] + (data[view_start:access_start] if version == 5 else legacy)
         if version >= 3:
             payload += data[access_start:pane_start]
         if version >= 4:
