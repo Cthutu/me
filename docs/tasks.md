@@ -5,6 +5,23 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T77 — Backtick toggles the terminal — done
+
+From Matt's feature backlog (`features.md`), agreed 15 December 2026
+(design §"Terminal panes"):
+
+- Normal backtick in the focused terminal pane hides it. The shell keeps
+  running; the next backtick shows the terminal again in a split placed like
+  Space w s. A split pane closes; as the final pane it switches to the most
+  recently used other buffer.
+- From another pane backtick still focuses a visible terminal rather than
+  hiding it, and with no terminal it still opens one.
+- In the terminal's Insert mode backtick is typed into the shell, so hiding
+  from there is Escape then backtick.
+- Provisional: a shown-again terminal keeps the mode it was hidden in.
+- Native: `backtick hides the focused terminal and shows it again` (all
+  platforms, no shell needed).
+
 ## T76 — Git status letters, one stage key and automatic refresh — done
 
 Matt reviewed Git mode on 15 December 2026 and asked for fewer keys and terser,

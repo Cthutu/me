@@ -461,10 +461,35 @@ impl Editor {
         return nil
     }
 
-    -- Backtick: focus the terminal pane, or open the shell in a new split
-    -- placed like Space w s.
+    -- Backtick in the focused terminal (Normal mode) hides it; the shell keeps
+    -- running and the next backtick shows it again (T77). A split pane
+    -- closes; the final pane switches to the most recently used other buffer.
+    hide_terminal :: fn (self: ^Self, id: usize) {
+        self.workspace.panes.ensure(self.workspace.surface.view_id)
+        on self.workspace.panes.focused != 0 => {
+            self.close_pane()
+            return
+        }
+        self.workspace.record_access()
+        shown := no
+        for other in self.workspace.access_order {
+            on !shown &&
+                other^ != id &&
+                other^ < self.workspace.documents.count => shown = self.workspace.focus_document(other^)
+        }
+        on !shown => self.workspace.add_empty()
+        self.workspace.active_view().interaction.state = Interaction.Normal
+        self.changed()
+    }
+
+    -- Backtick: open the shell in a new split placed like Space w s, focus
+    -- its pane, show it again when hidden, or hide it when focused.
     pub open_terminal :: fn (self: ^Self, scratch: ^arena) -> void\string {
         on self.terminal_document() => [id] {
+            on self.workspace.active_document().terminal_mode => {
+                self.hide_terminal(id)
+                return
+            }
             self.workspace.panes.ensure(self.workspace.surface.view_id)
             for index, node in self.workspace.panes.nodes {
                 on node.used &&
@@ -11533,6 +11558,63 @@ test "Git mode ? shows the key help popup and any key closes it" {
     for key in GIT_KEYS {
         assert key.label.count > 0
     }
+}
+
+test "backtick hides the focused terminal and shows it again" {
+    scratch : arena
+    defer scratch.done()
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    editor.workspace.add_empty()
+    editor.workspace.panes.ensure(0)
+    editor.workspace.panes.arrange(80, 23)
+    -- A terminal buffer with no shell: hiding and showing never reach it.
+    entry : DocumentEntry
+    entry.terminal_mode = yes
+    on entry.text.load("") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    entry.text.read_only = yes
+    editor.workspace.documents.push(entry)
+    text_view : TextView
+    text_view.document_id = 1
+    editor.workspace.views.push(text_view)
+    on editor.workspace.split_view(SplitAxis.Automatic, 1) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert editor.workspace.active_document().terminal_mode
+    -- Focused in Normal, backtick closes the pane but keeps the buffer.
+    editor.character(^scratch, '`'.as(u32))
+    assert editor.message.count == 0, bytes_text(editor.message)
+    assert !editor.workspace.active_document().terminal_mode && editor.workspace.panes.focused == 0
+    assert editor.terminal_document() == 1 && editor.workspace.documents.count == 2
+    -- The next backtick shows it again in a split.
+    editor.character(^scratch, '`'.as(u32))
+    assert editor.workspace.active_document().terminal_mode && editor.workspace.panes.focused != 0
+    -- From another pane backtick focuses the terminal rather than hiding it.
+    editor.workspace.focus_pane(Direction.Left)
+    editor.character(^scratch, '`'.as(u32))
+    assert editor.workspace.active_document().terminal_mode && editor.workspace.panes.focused != 0
+    -- As the final pane it switches to the most recently used other buffer.
+    editor.workspace.focus_pane(Direction.Left)
+    editor.close_pane()
+    assert editor.workspace.active_document().terminal_mode && editor.workspace.panes.focused == 0
+    editor.character(^scratch, '`'.as(u32))
+    assert editor.workspace.active_view().document_id == 0 && editor.workspace.documents.count == 2
+    assert editor.workspace.active_view().interaction.state == Interaction.Normal
+    editor.character(^scratch, '`'.as(u32))
+    assert editor.workspace.active_document().terminal_mode && editor.workspace.panes.focused != 0
 }
 
 on "linux" {

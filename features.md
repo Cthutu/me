@@ -10,10 +10,8 @@
 
 ## Usability
 
-- `gD` for goto definition in other new window
 - Hide `.git` and `.gitignore`-referenced files/directories from fuzzy open (can toggle on/off)
 - Mode-based wrap (code-based modes wrap comments, markdown wraps paragraph) via Alt+Q
-- Backtick toggles shell
 
 ## Window control
 

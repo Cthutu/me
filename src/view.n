@@ -58,7 +58,7 @@ pub Command :: enum {
     Save
     Quit
     BufferPicker
-    -- Backtick: focus or open the terminal pane (T63).
+    -- Backtick: open, focus, hide or show the terminal pane (T63, T77).
     Terminal
     FilePicker
     CloseBuffer

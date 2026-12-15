@@ -541,7 +541,10 @@ messages and popups stay distinct.
 ## Terminal panes
 
 Normal **\`** (backtick) opens a shell in a new split placed like Space w s, or
-focuses the terminal pane when one is open. Linux runs `bash`; Windows runs Git
+focuses the terminal pane when one is open. In the focused terminal (Normal, so
+Escape then **\`** from Insert) backtick hides it while the shell keeps running;
+the next backtick shows it again. Hiding the final pane switches to the most
+recently used other buffer. Linux runs `bash`; Windows runs Git
 Bash when installed, otherwise PowerShell (`pwsh`, then `powershell`). The shell
 starts in the editor's startup folder.
 

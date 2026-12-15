@@ -24,6 +24,12 @@ Agreed 9 December 2026 in follow-up answers:
   selects and copies its transcript; Insert mode sends input to bash, and
   entering Insert moves the caret back to bash's live prompt/cursor.
 - Normal backtick focuses an existing terminal pane, otherwise opens one.
+- Matt, 15 December 2026 (T77): Normal backtick in the focused terminal pane
+  hides it without ending the shell, and the next backtick shows it again in a
+  split placed like Space w s. As the final pane it switches to the most
+  recently used other buffer. Backtick from another pane still focuses a
+  visible terminal; in the terminal's Insert mode backtick reaches the shell,
+  so hiding from there is Escape then backtick.
 - When bash exits its pane and buffer close. Terminals are not saved in
   continuation, so a restart opens none.
 
