@@ -923,9 +923,10 @@ MS1; persist the layout actually supported by each milestone.
 ### Agreed
 
 - No soft wrapping by default; use horizontal scrolling.
-- Experiment with scrolling **only the current line** horizontally, rather than
-  shifting all visible lines. Exact scroll reset and selection rendering rules
-  still need definition and hands-on evaluation.
+- Horizontal scrolling moves the whole pane (T84, replacing the earlier
+  current-line-only experiment). It follows the caret after any movement or
+  edit, keeping up to 4 columns of context without passing the line end, and
+  horizontal wheel notches scroll the pane under the pointer by 8 columns.
 - Show line numbers in a gutter. Normal uses relative numbers with an absolute
   current line; Insert uses absolute numbers. Agreed revision, 8 December 2026:
   while the `:` command prompt is active, show absolute numbers in every pane.

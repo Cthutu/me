@@ -5,6 +5,20 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T84 — Whole-pane horizontal scrolling and horizontal wheel — in progress
+
+Matt reported on 15 December 2026 that long lines do not scroll left or right,
+and asked for horizontal mouse-wheel support (design §16).
+
+- The horizontal offset applies to every visible line, follows the caret
+  whenever it moves or is revealed (with a 4-column margin that never scrolls
+  past the line end) and is no longer reset when the caret changes line.
+- A horizontal wheel notch (xterm 66/67, Shift+wheel, Windows) scrolls the
+  pane under the pointer 8 columns without moving focus or the caret.
+- Native: `the whole pane scrolls sideways to follow the caret`, `a horizontal
+  wheel scrolls the pane under the pointer sideways without moving the caret`
+  and the `src.view` follow/wheel tests.
+
 ## T83 — Alt+Q mode-based wrap — done
 
 From Matt's feature backlog (`features.md`), agreed 15 December 2026

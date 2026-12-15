@@ -325,7 +325,10 @@ pub TextView :: plex {
     document_id         usize
     interaction         View
     keyboard            Keyboard
-    previous_caret_line usize
+    -- Where the caret was at the last paint, so the pane can follow the
+    -- caret sideways whenever it moves (T84).
+    previous_caret_line   usize
+    previous_caret_column usize
 }
 
 pub Surface :: plex {
@@ -1102,9 +1105,13 @@ impl Workspace {
                 view.selection.active < doc.line_start(0) => view.repair(doc)
             -- Retain positions/scroll, but always resume in Normal.
             view.state = Interaction.Normal
-            -- Restored horizontal scrolling must not look like a fresh line
-            -- change on the first paint of each independently mounted view.
+            -- Restored horizontal scrolling is kept as saved: the first paint
+            -- must not mistake the restored caret for a caret movement and
+            -- scroll each independently mounted view to it again.
             text_view.previous_caret_line = doc.line_at(view.selection.active)
+            text_view.previous_caret_column = display_column(doc.text(),
+                                                             doc.line_start(text_view.previous_caret_line),
+                                                             view.selection.active)
             self.views.push(text_view)
         }
         self.surface.view_id = reader.number()?.as(usize)
@@ -1846,7 +1853,7 @@ test {
             restored.restore(^scratch)?
             assert restored.panes.nodes.count == 3 && restored.panes.nodes[0].vertical
             assert restored.surface.view_id == right && restored.active_view().interaction.selection.active == 7
-            assert restored.active_view().interaction.horizontal == 1 && restored.active_view().previous_caret_line == 1
+            assert restored.active_view().interaction.horizontal == 1 && restored.active_view().previous_caret_line == 1 && restored.active_view().previous_caret_column == 1
             -- A valid checksum must not allow two panes to mount the same view.
             damaged : [..]u8
             defer damaged.free()

@@ -1319,29 +1319,42 @@ impl Terminal {
             yes   => digits + 2
             else  => 0
         }
+        -- Whether the caret was within the pane's columns before this paint,
+        -- so a resize keeps a visible caret visible without undoing a
+        -- deliberate wheel scroll away from it.
+        caret_column := display_column(doc.text(),
+                                       doc.line_start(caret_line),
+                                       view.selection.active)
+        caret_shown  := caret_column >= view.horizontal && caret_column < view.horizontal + view.columns
+        old_columns  := view.columns
+
         view.columns = width - gutter
         -- The shell's size follows the focused pane showing it.
         on terminal &&
             (active || !editor.workspace.active_document().terminal_mode) => editor.shell.request_size(view.columns, view.rows)
         on view.viewport_placement != 0 => view.position_viewport(doc, view.viewport_placement)
-        on caret_line != text_view.previous_caret_line => view.horizontal = 0
+        -- Horizontal scrolling moves the whole pane (T84). It follows the
+        -- caret whenever the caret is revealed or has moved since the last
+        -- paint, whatever moved it (motions, edits, undo, search, another
+        -- pane's edit on the same line), and on a resize that would otherwise
+        -- push a visible caret out of view. A wheel scroll does not move the
+        -- caret, so it stays where the user put it until the next movement.
+        caret_moved := caret_line != text_view.previous_caret_line || caret_column != text_view.previous_caret_column
+
         text_view.previous_caret_line = caret_line
+        text_view.previous_caret_column = caret_column
+        on view.reveal ||
+            caret_moved ||
+            (view.columns != old_columns && caret_shown) => view.follow_column(caret_column, line_width(doc, caret_line))
         on view.reveal => {
             on caret_line < view.top => view.top = caret_line
             on caret_line >= view.top + view.rows => view.top = caret_line - view.rows + 1
-            column := display_column(doc.text(),
-                                     doc.line_start(caret_line),
-                                     view.selection.active)
-            on column < view.horizontal => view.horizontal = column
-            on view.columns > 0 &&
-                column >= view.horizontal + view.columns => view.horizontal = column - view.columns + 1
             view.reveal = no
         }
         on active &&
             (editor.prompt_kind == 'R'.as(u32) || editor.diagnostic_popup.count > 0 || editor.assist_ui.kind != 0 || (editor.picker.active && editor.picking_actions)) => {
             self.rename_bounds = PaneRect { x: rect.x y: rect.y width height: on height > 1 { yes => height - 1 else => height } }
-            column         := display_column(doc.text(), doc.line_start(caret_line), view.selection.active)
-            visible_column := on column >= view.horizontal { yes => column - view.horizontal else => 0 }
+            visible_column := on caret_column >= view.horizontal { yes => caret_column - view.horizontal else => 0 }
 
             on visible_column >= view.columns => visible_column = on view.columns > 0 {
                 yes   => view.columns - 1
@@ -1415,10 +1428,9 @@ impl Terminal {
                     on severity > 0 => self.set(gutter - 1, row, 0x25b2.as(u32), on severity == 1 { yes => ALERT else => GUTTER_INK }, paper)
                 }
             }
-            horizontal := on line == caret_line {
-                yes   => view.horizontal
-                else  => 0
-            }
+            -- Every line shares the pane's horizontal scroll (T84), so text,
+            -- selections, search matches and find labels stay aligned.
+            horizontal := view.horizontal
             position          := doc.line_start(line)
             end               := doc.line_end(line)
             column    : usize = 0
@@ -2021,9 +2033,13 @@ pub input_hook :: fn (input: TermInput) {
                 terminal.paste.clear()
             }
 
-            MouseWheel(x, y, _dx, dy) => {
+            -- std.term reports a vertical notch as dy (positive is up) and a
+            -- horizontal one as dx (positive is right): xterm's buttons 66/67
+            -- and Shift+wheel (which terminals send as buttons 68/69) arrive
+            -- as dx, as does a Windows console's horizontal wheel.
+            MouseWheel(x, y, dx, dy) => {
                 editor := ^terminal.editor
-                on dy != 0 &&
+                on (dx != 0 || dy != 0) &&
                     editor.prompt_kind == 0 &&
                     !editor.picker.active &&
                     !editor.leader &&
@@ -2032,9 +2048,6 @@ pub input_hook :: fn (input: TermInput) {
                     !editor.confirmation.active &&
                     !editor.overwrite.active &&
                     !editor.diagnostics.active => {
-                    direction := on dy > 0 { yes => Direction.ScrollUp else => Direction.ScrollDown }
-                    amount    := on dy > 0 { yes => dy.as(i64) else => -dy.as(i64) }
-
                     -- Scroll the pane under the pointer without moving focus,
                     -- so a reference pane can be browsed while typing in
                     -- another. Compact layouts show only the focused view, and
@@ -2052,10 +2065,16 @@ pub input_hook :: fn (input: TermInput) {
                         }
                     }
                     view := ^workspace.views[view_id]
-                    view.interaction.move(^workspace.documents[view.document_id].text,
-                                          direction,
-                                          amount.as(usize) * 3,
-                                          no)
+                    doc  := ^workspace.documents[view.document_id].text
+
+                    on dy != 0 => {
+                        direction := on dy > 0 { yes => Direction.ScrollUp else => Direction.ScrollDown }
+                        amount    := on dy > 0 { yes => dy.as(i64) else => -dy.as(i64) }
+
+                        view.interaction.move(doc, direction, amount.as(usize) * 3, no)
+                    }
+                    -- Sideways scrolling leaves the caret where it is (T84).
+                    on dx != 0 => view.interaction.scroll_sideways(doc, dx.as(i64) * WHEEL_COLUMNS)
                 }
             }
 
@@ -3132,6 +3151,159 @@ test "the mouse wheel scrolls the pane under the pointer without moving focus" {
     input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
     assert workspace.views[focused].interaction.top == 0
     assert workspace.views[other].interaction.top == 3
+}
+
+test "a horizontal wheel scrolls the pane under the pointer sideways without moving the caret" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    lines : [..]u8
+    defer lines.free()
+    for _ in [0 .. 30] {
+        for _ in [0 .. 100] {
+            lines.push('x')
+        }
+        lines.push('\n')
+    }
+    on terminal.editor.workspace.active_document().text.load(bytes_text(lines)) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 24)
+    on terminal.editor.workspace.split_pane(SplitAxis.Columns) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    terminal.paint(80, 24)
+    workspace := ^terminal.editor.workspace
+    focused   := workspace.surface.view_id
+    focus     := workspace.panes.focused
+    other     := on focused == 0 { yes => 1.as(usize) else => 0 }
+    caret     := workspace.views[other].interaction.selection.active
+
+    -- Right (dx > 0) over the unfocused left pane moves only that pane.
+    events := [TermInputEvent.MouseWheel(5, 3, 1, 0)]
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    assert workspace.views[other].interaction.horizontal == WHEEL_COLUMNS
+    assert workspace.views[focused].interaction.horizontal == 0
+    assert workspace.surface.view_id == focused && workspace.panes.focused == focus
+    assert workspace.views[other].interaction.selection.active == caret
+
+    -- Painting must not drag the pane back to its caret, now off-screen.
+    terminal.paint(80, 24)
+    assert workspace.views[other].interaction.horizontal == WHEEL_COLUMNS
+
+    -- Scrolling right stops once the longest line's end cell is in view,
+    -- and scrolling left stops at the first column.
+    for _ in [0 .. 40] {
+        input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    }
+    columns := workspace.views[other].interaction.columns
+    assert workspace.views[other].interaction.horizontal == 101 - columns
+    events[0] = TermInputEvent.MouseWheel(5, 3, -1, 0)
+    for _ in [0 .. 40] {
+        input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    }
+    assert workspace.views[other].interaction.horizontal == 0
+
+    -- The next caret movement brings the caret back into view.
+    events[0] = TermInputEvent.MouseWheel(5, 3, 1, 0)
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    view := ^workspace.views[other].interaction
+    view.place(^workspace.documents[0].text, 1, no)
+    terminal.paint(80, 24)
+    assert view.horizontal == 0
+}
+
+test "the whole pane scrolls sideways to follow the caret" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    text : [..]u8
+    defer text.free()
+    for byte in "short\n" {
+        text.push(byte^)
+    }
+    -- "000,001,...,039,": 160 columns, each number at a multiple of four.
+    for index in [0 .. 40] {
+        text.push('0')
+        text.push('0' + (index / 10).as(u8))
+        text.push('0' + (index % 10).as(u8))
+        text.push(',')
+    }
+    for byte in "\nend" {
+        text.push(byte^)
+    }
+    entry := ^terminal.editor.workspace.documents[0]
+    on entry.text.load(bytes_text(text)) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^terminal.editor.workspace.active_view().interaction
+    doc  := ^entry.text
+    long := doc.line_start(1)
+
+    terminal.paint(80, 24)
+    -- A one-digit gutter leaves 77 text columns from cell 3.
+    assert view.columns == 77 && view.horizontal == 0
+
+    -- The caret at the end of the long line shows its end cell at the right.
+    view.place(doc, doc.line_end(1), no)
+    terminal.paint(80, 24)
+    assert view.horizontal == 161 - 77
+    -- Every line shifts with the caret line: "021," starts at column 84,
+    -- and the short line above has scrolled out of view entirely.
+    assert terminal.cells[80 + 3].rune == '0'.as(u32) && terminal.cells[80 + 4].rune == '2'.as(u32) && terminal.cells[80 + 5].rune == '1'.as(u32)
+    assert terminal.cells[3].rune == ' '.as(u32)
+
+    -- Moving to a short line scrolls back to show its caret, with the
+    -- margin's columns of context once the pane must move.
+    view.place(doc, 2, no)
+    terminal.paint(80, 24)
+    assert view.horizontal == 0
+    assert terminal.cells[3].rune == 's'.as(u32) && terminal.cells[80 + 3].rune == '0'.as(u32)
+
+    -- A caret within the visible columns leaves the pane where it is.
+    view.place(doc, long + 40, no)
+    terminal.paint(80, 24)
+    assert view.horizontal == 0
+
+    -- A jump to the right edge keeps a margin of context beyond the caret,
+    -- even when the caret moved without asking to be revealed.
+    view.selection.collapse(long + 100)
+    view.reveal = no
+    terminal.paint(80, 24)
+    assert view.horizontal == 100 + HORIZONTAL_MARGIN + 1 - 77
+
+    -- Typing at the end of the long line keeps following the caret.
+    view.place(doc, doc.line_end(1), no)
+    view.state = Interaction.Insert
+    for _ in [0 .. 3] {
+        on view.replace_selection(doc, "abc,") {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        terminal.paint(80, 24)
+    }
+    assert view.horizontal == 173 - 77
 }
 
 test "signature popup shows only the signature and highlights the argument across wraps" {

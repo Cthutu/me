@@ -60,14 +60,14 @@ impl LabelledFind {
         self.targets.clear()
         self.group = nil
         view       := self.snapshot
-        caret_line := doc.line_at(view.selection.active)
         last       := view.top + view.rows
 
         on last > doc.lines.count => last = doc.lines.count
         for line in [view.top .. last] {
             position           := doc.line_start(line)
             end                := doc.line_end(line)
-            horizontal         := on line == caret_line { yes => view.horizontal else => 0.as(usize) }
+            -- The whole pane shares one horizontal scroll (T84).
+            horizontal         := view.horizontal
             column     : usize = 0
 
             for position < end {

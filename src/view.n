@@ -137,6 +137,32 @@ pub display_column :: fn (text: string, start: usize, position: usize) -> usize 
     return column
 }
 
+-- Horizontal scrolling (T84) moves the whole pane: `View.horizontal` is the
+-- first display column shown on every visible line, not just the caret's.
+--
+-- When the pane follows the caret sideways it tries to keep this many columns
+-- of context between the caret and the edge it is approaching, so a search or
+-- word jump to the far edge shows a little of what comes next. The margin
+-- shrinks in narrow panes, never past a quarter of the width.
+pub HORIZONTAL_MARGIN :: 4
+
+-- Columns moved by one notch of a horizontal mouse wheel (or Shift+wheel).
+pub WHEEL_COLUMNS :: 8
+
+pub horizontal_margin :: fn (columns: usize) -> usize {
+    on columns == 0 => return 0
+    quarter := (columns - 1) / 4
+    return on quarter < HORIZONTAL_MARGIN {
+        yes   => quarter
+        else  => HORIZONTAL_MARGIN.as(usize)
+    }
+}
+
+-- The display width of one line, excluding its line ending.
+pub line_width :: fn (doc: ^Document, line: usize) -> usize {
+    return display_column(doc.text(), doc.line_start(line), doc.line_end(line))
+}
+
 pub word_kind :: fn (text: string, position: usize) -> u8 {
     return character_kind(text, position)
 }
@@ -248,6 +274,76 @@ impl View {
             else  => 0
         }
         self.reveal = no
+    }
+
+    -- Scroll the pane sideways just enough to show display column `column`
+    -- of a line `width` columns wide (T84). The margin is only used where the
+    -- line has text to show beyond the caret, so typing at the end of a line
+    -- scrolls one column at a time and a line that fits is never shifted
+    -- merely to make room for the margin. Leaving `horizontal` alone when the
+    -- caret is already visible means a pane scrolled to show a longer line
+    -- does not jump back when the caret moves within the visible columns.
+    pub follow_column :: fn (self: ^Self, column: usize, width: usize) {
+        on self.columns == 0 => return
+        margin := horizontal_margin(self.columns)
+
+        -- Approaching the left edge: keep `margin` columns to the caret's left.
+        on self.horizontal > 0 &&
+            column < self.horizontal + margin => {
+            self.horizontal = on column > margin {
+                yes   => column - margin
+                else  => 0
+            }
+            return
+        }
+        -- Approaching the right edge: show the caret's cell plus up to
+        -- `margin` further columns, but no further than the line's end cell.
+        on column + margin >= self.horizontal + self.columns => {
+            wanted := column + margin + 1 - self.columns
+            limit  := on width + 1 > self.columns {
+                yes   => width + 1 - self.columns
+                else  => 0
+            }
+
+            on wanted > limit => wanted = limit
+            -- `wanted` always shows the caret itself: width >= column.
+            on wanted > self.horizontal => self.horizontal = wanted
+        }
+    }
+
+    -- Horizontal wheel scrolling (T84): move the pane `amount` columns left
+    -- (negative) or right (positive) without moving the caret. Scrolling right
+    -- stops once the longest visible line's end cell reaches the right edge;
+    -- scrolling left stops at the first column. Like vertical wheel scrolling
+    -- this clears any pending reveal, so the caret is brought back into view
+    -- only by the next caret movement or edit.
+    pub scroll_sideways :: fn (self: ^Self, doc: ^Document, amount: i64) {
+        self.reveal = no
+        on amount < 0 => {
+            distance := (-amount).as(usize)
+            self.horizontal = on self.horizontal > distance {
+                yes   => self.horizontal - distance
+                else  => 0
+            }
+            return
+        }
+        longest : usize = 0
+        last            := self.top + self.rows
+
+        on last > doc.lines.count => last = doc.lines.count
+        for line in [self.top .. last] {
+            width := line_width(doc, line)
+            on width > longest => longest = width
+        }
+        limit := on longest + 1 > self.columns {
+            yes   => longest + 1 - self.columns
+            else  => 0
+        }
+        -- A caret-revealed scroll may already be further right; never pull
+        -- it back while the user asked to go right.
+        on self.horizontal >= limit => return
+        self.horizontal += amount.as(usize)
+        on self.horizontal > limit => self.horizontal = limit
     }
 
     pub repair :: fn (self: ^Self, doc: ^Document) {
@@ -791,6 +887,62 @@ test {
         assert view.top == 0
     }
 
+}
+
+test "the pane follows the caret sideways with a margin but never past the line end" {
+    view : View
+    view.columns = 20
+    assert horizontal_margin(20) == 4 && horizontal_margin(9) == 2 && horizontal_margin(1) == 0
+    -- A caret inside the visible columns leaves the pane alone.
+    view.follow_column(10, 100)
+    assert view.horizontal == 0
+    -- Approaching the right edge keeps four columns of context.
+    view.follow_column(30, 100)
+    assert view.horizontal == 15
+    -- Typing at the end of a line has nothing beyond it to show.
+    view.horizontal = 0
+    view.follow_column(30, 30)
+    assert view.horizontal == 11
+    -- A line that fits is never shifted for the margin.
+    view.horizontal = 0
+    view.follow_column(18, 19)
+    assert view.horizontal == 0
+    -- Moving back left keeps the margin on the left as well, down to zero.
+    view.horizontal = 15
+    view.follow_column(16, 100)
+    assert view.horizontal == 12
+    view.follow_column(2, 100)
+    assert view.horizontal == 0
+}
+
+test "horizontal wheel scrolling stops at the first column and the longest visible line" {
+    doc : Document
+    defer doc.release()
+    on doc.load("short\n0123456789012345678901234567890123456789\nend\n0123456789012345678901234567890123456789012345678901234567890123456789") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view : View
+    view.rows = 3
+    view.columns = 20
+    view.reveal = yes
+    view.scroll_sideways(^doc, 8)
+    assert view.horizontal == 8 && !view.reveal && view.selection.active == 0
+    view.scroll_sideways(^doc, 99)
+    -- 40 columns plus the end cell, in a 20-column pane; line 4 is not shown.
+    assert view.horizontal == 21
+    view.scroll_sideways(^doc, -8)
+    assert view.horizontal == 13
+    view.scroll_sideways(^doc, -99)
+    assert view.horizontal == 0
+    -- A pane already further right than the limit is not pulled back.
+    view.horizontal = 30
+    view.scroll_sideways(^doc, 8)
+    assert view.horizontal == 30
 }
 
 test "view widths handle emoji presentation, flags, tabs and isolated combining characters" {
