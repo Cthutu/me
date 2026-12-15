@@ -370,12 +370,11 @@ pub GitKeyHelp :: plex {
 }
 
 pub GIT_KEYS :: [
-    GitKeyHelp { key : "s"     label : "Stage file, section or selection" },
-    GitKeyHelp { key : "u"     label : "Unstage file, section or selection" },
+    GitKeyHelp { key : "s"     label : "Stage, or unstage if staged (file, section or selection)" },
     GitKeyHelp { key : "x"     label : "Discard changes (asks Y/N)" },
     GitKeyHelp { key : "Tab"   label : "Show or hide the file's diff" },
     GitKeyHelp { key : "Enter" label : "Visit the file or line; show a commit" },
-    GitKeyHelp { key : "r"     label : "Refresh" },
+    GitKeyHelp { key : "r"     label : "Refresh (also automatic on showing and saving)" },
     GitKeyHelp { key : "c"     label : "Commit in *commit* (Ctrl+S commits)" },
     GitKeyHelp { key : "a"     label : "Amend the last commit" },
     GitKeyHelp { key : "l"     label : "Log of the last 200 commits" },
@@ -385,7 +384,7 @@ pub GIT_KEYS :: [
 
 -- Two short lines so that the help fits an 80-column pane.
 pub GIT_HELP      ::
-                     "Keys: s stage  u unstage  x discard  Tab diff  Enter visit  r refresh"
+                     "Keys: s stage/unstage  x discard  Tab diff  Enter visit  r refresh"
 pub GIT_HELP_MORE :: "Keys: c commit  a amend  l log  q close  ? help"
 
 -- Adds a diff's hunks below its file line. File headers are left out (the file
@@ -463,16 +462,48 @@ render_diff :: fn (scratch : ^arena,
     on shown == 0 => push_line(text, lines, "  (no textual changes)", GitLine { kind: GitLineKind.Diff section entry target: 0 })
 }
 
--- One file's line in `*git*`: "  modified        path", or just the path for untracked
--- files. Renames show "old -> new".
+-- The status code shown before a file in `*git*`: git's own letter (M, A, D,
+-- R, C, T), `?` for untracked files and git's two-letter code (UU, AA, ...)
+-- for unmerged ones.
+pub status_code :: fn (entry: GitEntry) -> string {
+    on entry.section == GitSection.Untracked => return "?"
+    on entry.code.count == 0 => return "?"
+    return entry.code
+}
+
+-- One file's line in `*git*`: "  M  path", with the path at column five.
+-- Renames show "old -> new".
 file_line :: fn (scratch: ^arena, entry: GitEntry) -> string {
     name := clean_text(scratch, entry.path)
     on entry.original.count > 0 => name = scratch.pr($"{clean_text(scratch, entry.original)} -> {name}")
-    on entry.section == GitSection.Untracked => return scratch.pr($"  {name}")
-    label   := change_label(entry)
-    padding := on label.count < 16 { yes => 16 - label.count else => 1 }
+    code    := status_code(entry)
+    padding := on code.count < 3 { yes => 3 - code.count else => 1 }
 
-    return scratch.pr($"  {label}{"                "[..padding]}{name}")
+    return scratch.pr($"  {code}{"   "[..padding]}{name}")
+}
+
+-- The colour of a `*git*` status code, or nil when `line` is not a file line.
+-- File lines are "  X  path" or "  XY path"; X is an upper-case letter or `?`.
+status_code_style :: fn (line: string) -> ?SyntaxStyle {
+    on line.count < 6 || line[0] != ' ' || line[1] != ' ' => return nil
+    letter := line[2]
+    on letter != '?' && (letter < 'A' || letter > 'Z') => return nil
+    on line[3] != ' ' => {
+        -- Unmerged: two letters, then one space.
+        on line[3] < 'A' || line[3] > 'Z' || line[4] != ' ' => return nil
+        return SyntaxStyle.DoctorFailure
+    }
+    on line[4] != ' ' => return nil
+    return on letter {
+        'A'       => SyntaxStyle.DiffAdded
+        'D'       => SyntaxStyle.DiffRemoved
+        'M'       => SyntaxStyle.Marker
+        'R', 'C'  => SyntaxStyle.Link
+        'T'       => SyntaxStyle.Emphasis
+        'U'       => SyntaxStyle.DoctorFailure
+        '?'       => SyntaxStyle.Comment
+        else      => nil
+    }
 }
 
 -- Builds the `*git*` text and its line map. `lines[n]` describes line n.
@@ -539,6 +570,10 @@ pub git_style :: fn (line: string, offset: usize, log: bool) -> SyntaxStyle {
             }
             on offset > space && offset <= close => return SyntaxStyle.Link
         }
+        return SyntaxStyle.Text
+    }
+    on status_code_style(line) => [style] {
+        on offset >= 2 && offset < 4 && line[offset] != ' ' => return style
         return SyntaxStyle.Text
     }
     on {
@@ -732,6 +767,10 @@ pub GitSession :: plex {
     restore_at   usize
     -- Steps held back by the x confirmation.
     confirm      [..]GitStep
+    -- Automatic refresh: whether `*git*` was already the active buffer, and
+    -- the editor's save count when it last refreshed.
+    shown        bool
+    seen_saves   u64
 }
 
 impl GitSession {
@@ -800,6 +839,15 @@ impl GitSession {
 
     -- Refresh: status, then any open diffs (queued when the status arrives),
     -- then redraw.
+    -- Whether a status refresh is running or queued.
+    pub refreshing :: fn (self: ^Self) -> bool {
+        on self.active && self.current.purpose == GitPurpose.Status => return yes
+        for step in self.steps {
+            on step.purpose == GitPurpose.Status => return yes
+        }
+        return no
+    }
+
     pub queue_refresh :: fn (self: ^Self, focus: bool = no) {
         _      := self.queue(GitPurpose.Status, ["status", "--porcelain=v2", "--branch", "-z"], "status", no)
         render := self.queue(GitPurpose.Render, [], "", no)
@@ -930,7 +978,7 @@ test "Git mode: status rendering maps lines to sections, files and diff targets"
         Staged changes (0)
         
         Unstaged changes (1)
-          modified        a.n
+          M  a.n
         @@ -1,3 +1,3 @@
          one
         -two
@@ -938,7 +986,7 @@ test "Git mode: status rendering maps lines to sections, files and diff targets"
          three
         
         Untracked files (1)
-          b.txt
+          ?  b.txt
         """)
     -- Header lines are dropped from inline diffs.
     assert !find_text(rendered, "index 1..2")
@@ -963,7 +1011,16 @@ test "Git mode: colours distinguish diffs, headings and log hashes" {
     assert git_style("@@ -1 +1 @@", 0, no) == SyntaxStyle.DiffHunk
     assert git_style("--- a/file", 0, no) == SyntaxStyle.Comment
     assert git_style("Staged changes (1)", 0, no) == SyntaxStyle.Heading
-    assert git_style("  modified   file", 2, no) == SyntaxStyle.Text
+    assert git_style("  M  file", 2, no) == SyntaxStyle.Marker
+    assert git_style("  M  file", 5, no) == SyntaxStyle.Text
+    assert git_style("  A  file", 2, no) == SyntaxStyle.DiffAdded
+    assert git_style("  D  file", 2, no) == SyntaxStyle.DiffRemoved
+    assert git_style("  R  old -> new", 2, no) == SyntaxStyle.Link
+    assert git_style("  ?  file", 2, no) == SyntaxStyle.Comment
+    assert git_style("  UU file", 3, no) == SyntaxStyle.DoctorFailure
+    -- Diff context lines and other text are not status codes.
+    assert git_style("  if  x", 2, no) == SyntaxStyle.Text
+    assert git_style("  MM", 2, no) == SyntaxStyle.Text
     assert git_style("abc1234 (HEAD -> main) Message", 3, yes) == SyntaxStyle.Marker
     assert git_style("abc1234 (HEAD -> main) Message", 10, yes) == SyntaxStyle.Link
     assert git_style("abc1234 (HEAD -> main) Message", 25, yes) == SyntaxStyle.Text

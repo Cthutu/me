@@ -5,6 +5,19 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T76 — Git status letters, one stage key and automatic refresh — in progress (branch `git-mode`)
+
+Matt reviewed Git mode on 15 December 2026 and asked for fewer keys and terser,
+coloured statuses (design §"Git mode — agreed 15 December 2026").
+
+- File lines show git's status letter (`M`, `A`, `D`, `R`, `C`, `T`, `?`, or a
+  two-letter unmerged code such as `UU`) in a colour per kind instead of words.
+- `s` toggles: staged files are unstaged, all others staged; `u` is removed.
+- `*git*` refreshes itself when it becomes the active buffer and after every
+  save; `r` stays as a fallback at Matt's request. Other keys are unchanged.
+- Native: Git mode render/style tests and the real-git Git mode test (toggle,
+  auto-refresh after a save and on returning to `*git*`).
+
 ## T75 — Red Normal, green Insert — done
 
 Matt asked on 15 December 2026 to swap the mode colours: the cursor and status
@@ -23,7 +36,7 @@ status buffer (design §"Git mode — agreed 15 December 2026").
 - Space g g and `:git` open or refresh the special `*git*` buffer, rooted at
   the repository top level of the active file's folder (or the startup folder).
 - `*git*` lists the branch, upstream ahead/behind, and Unmerged, Staged,
-  Unstaged and Untracked files. Normal keys: `s` stage, `u` unstage, `x`
+  Unstaged and Untracked files. Normal keys: `s` stage/unstage (T76), `x`
   discard (Y/N), Tab inline diff, Enter visit, `r` refresh, `c` commit, `a`
   amend, `l` log, `q` close, `?` help popup listing these keys (any key or
   Escape dismisses it; added at Matt's request the same day).

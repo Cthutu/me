@@ -2465,25 +2465,29 @@ the root again from the startup folder.
 **Contents.** A key-help line, the repository root, the branch with its upstream
 and ahead/behind counts (from `git status --porcelain=v2 --branch -z`), then
 Unmerged (only when present), Staged, Unstaged and Untracked sections, each with
-a count and one line per file. Renames show `old -> new`.
+a count and one line per file. Renames show `old -> new`. Each file line starts
+with git's status letter rather than a word (T76): `M`, `A`, `D`, `R`, `C`, `T`,
+`?` for untracked files, and git's two-letter code (`UU`, `AA`, `DU`, ...) for
+unmerged files. Letters are coloured by kind: added green, deleted red,
+modified amber, renamed/copied cyan, type change purple, untracked grey and
+unmerged bright red. `*commit*`'s comment lines keep git's words.
 
 **Keys in Normal mode in `*git*`.** Movement keys keep working, except that `l`
 opens the log rather than moving right.
 
 | Key | Action |
 | --- | --- |
-| `s` | Stage the file, the whole section under a section heading, or every file line a selection touches (`git add -A`) |
-| `u` | Unstage staged files (`git restore --staged`; `git rm --cached` before the first commit) |
+| `s` | Move the file, the whole section under a section heading, or every file line a selection touches to the other side: staged files are unstaged (`git restore --staged`; `git rm --cached` before the first commit) and all others staged (`git add -A`). If a selection holds both halves of a partly staged file, unstaging runs first, leaving it wholly staged. Replaces the separate `u` (Matt, 15 December 2026, T76) |
 | `x` | After a Y/N confirmation: discard unstaged changes (`git restore`), discard staged and unstaged changes (`git restore --staged --worktree --source=HEAD`; `git rm -f` for new files), or delete untracked files (`git clean -f -d`). Unmerged files are refused |
 | Tab | Toggle an inline diff below the file (`git diff`, `git diff --cached`, or a `--no-index` diff for an untracked file); on a diff line it collapses that file's diff |
 | Enter | Visit the file; on a diff line, visit the file at that line of the new version |
-| `r` | Refresh status and every open diff |
+| `r` | Refresh status and every open diff. Kept as a fallback: `*git*` also refreshes itself whenever it becomes the active buffer and after every save (T76) |
 | `c` / `a` | Open `*commit*` / amend: `*commit*` pre-filled with the last message |
 | `l` | Open `*git-log*` (`git log --oneline --decorate -n 200`) |
 | `q` | Kill the Git buffer (also in `*git-log*` and `*git-show*`) |
 | `?` | Help popup listing every Git key (also in `*git-log*` and `*git-show*`), drawn like the Space menu; any key or Escape dismisses it without acting (Matt, 15 December 2026) |
 
-After a stage, unstage or discard, the caret returns to the same position within
+After `s` or a discard, the caret returns to the same position within
 the section it acted in. Diff lines are coloured: additions green, removals red,
 hunk headers cyan, file headers as headings.
 

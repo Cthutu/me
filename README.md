@@ -481,17 +481,20 @@ filesystem traversal to finish before returning input to the editor.
 buffer for the repository that contains the active file, or the startup folder.
 Like `*doctor*` it is a reused, read-only special buffer that refuses `:m` and
 saves. It shows the branch, its upstream with ahead/behind counts, and the
-Unmerged (when present), Staged, Unstaged and Untracked files. Git runs in the
-background without a shell; failures show git's own message.
+Unmerged (when present), Staged, Unstaged and Untracked files. Each file shows
+git's coloured status letter: `M` modified (amber), `A` added (green), `D`
+deleted (red), `R`/`C` renamed or copied (cyan), `T` type change (purple), `?`
+untracked (grey), and git's two-letter code such as `UU` for unmerged files
+(bright red). Git runs in the background without a shell; failures show git's
+own message.
 
 | Key in `*git*` (Normal) | Action |
 | --- | --- |
-| `s` | Stage the file under the caret, a whole section from its heading, or every file a selection touches |
-| `u` | Unstage staged files |
+| `s` | Stage the file under the caret, a whole section from its heading, or every file a selection touches; on staged files it unstages them instead |
 | `x` | Discard changes (or delete untracked files) after a Y/N question; unmerged files are refused |
 | Tab | Show or hide the file's diff inline; Tab on a diff line hides it |
 | Enter | Visit the file; on a diff line, visit that line |
-| `r` | Refresh |
+| `r` | Refresh (`*git*` also refreshes itself whenever it is shown and after each save) |
 | `c` / `a` | Write a commit / amend the last one in `*commit*` |
 | `l` | Show the last 200 commits in `*git-log*`; Enter there shows one in `*git-show*` |
 | `q` | Close the Git buffer (also `*git-log*` and `*git-show*`) |
