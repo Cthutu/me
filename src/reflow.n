@@ -10,7 +10,8 @@ use std.text
 -- repeated decoration (such as ` * `) is reproduced on every new line. Prose
 -- modes (Markdown, plain text and `*commit*`) wrap paragraphs, keeping list
 -- markers with a hanging indent and leaving headings, tables, code blocks and
--- rules alone. Blank lines, including blank comment lines, always separate
+-- rules alone; in Markdown, Alt+Q in a pipe table aligns its columns instead
+-- (T83a). Blank lines, including blank comment lines, always separate
 -- paragraphs. In Nerd, `--|` lines are never wrapped, matching `nerd format`.
 
 pub REFLOW_WIDTH :: 80.as(usize)
@@ -25,16 +26,19 @@ pub ReflowSyntax :: plex {
     blocks bool
     -- Nerd keeps `--|` lines and `-- [` / `-- ]` region markers as written.
     nerd   bool
+    -- Markdown aligns the columns of a pipe table instead of wrapping it.
+    tables bool
 }
 
 -- The wrapping rules for a mode, or nil when Alt+Q has nothing to wrap (JSON,
 -- terminals and read-only special buffers).
 pub reflow_syntax :: fn (mode: FileMode, commit: bool) -> ?ReflowSyntax {
     return on mode {
-        PlainText, Markdown  => ReflowSyntax { prose: yes ... }
-        Nerd                 => ReflowSyntax { marker: "--" nerd: yes ... }
-        C, CSharp            => ReflowSyntax { marker: "//" blocks: yes ... }
-        Python, Yaml         => ReflowSyntax { marker: "#" ... }
+        PlainText     => ReflowSyntax { prose: yes ... }
+        Markdown      => ReflowSyntax { prose: yes tables: yes ... }
+        Nerd          => ReflowSyntax { marker: "--" nerd: yes ... }
+        C, CSharp     => ReflowSyntax { marker: "//" blocks: yes ... }
+        Python, Yaml  => ReflowSyntax { marker: "#" ... }
 
         -- Commit messages are prose; their `#` lines read as headings, which
         -- are never wrapped.
@@ -527,13 +531,23 @@ impl Reflow {
         index                 := first_line
 
         for index <= last_line {
-            on self.paragraph(index) => [found] {
+            -- In Markdown, a table is aligned rather than wrapped.
+            is_table := self.is_table_row(index)
+            found := on is_table {
+                yes   => self.table(index)
+                else  => self.paragraph(index)
+            }
+            on found => [found] {
                 -- Untouched lines between paragraphs are copied as they are.
                 on paragraphs == 0 {
                     yes   => start = self.starts[found.top]
                     else  => append(^output, self.text[self.ends[previous_end - 1]..self.starts[found.top]])
                 }
-                on self.fill(^output, found.region, found.top, found.end, caret, ending) => [value] {
+                at := on is_table {
+                    yes   => self.format_table(^output, found.top, found.end, caret, ending)
+                    else  => self.fill(^output, found.region, found.top, found.end, caret, ending)
+                }
+                on at => [value] {
                     placed = value
                 }
                 previous_end = found.end
@@ -561,6 +575,158 @@ impl Reflow {
             text  : self.scratch.pr(wrapped)
             caret : position
         }
+    }
+
+    -- A Markdown pipe table row: a line, outside code, starting with `|`.
+    is_table_row :: fn (self: ^Self, index: usize) -> bool {
+        on !self.syntax.tables || self.code[index] => return no
+        line := self.line(index)
+        return line[leading_end(line)..].starts_with("|")
+    }
+
+    -- The whole table through line `index`: its neighbouring table rows.
+    table :: fn (self: ^Self, index: usize) -> ?Paragraph {
+        top := index
+        for top > 0 && self.is_table_row(top - 1) {
+            top -= 1
+        }
+        end := index + 1
+        for end < self.starts.count && self.is_table_row(end) {
+            end += 1
+        }
+        region := Region { kind: RegionKind.Prose first: 0 end: self.starts.count ... }
+        return Paragraph { region top end }
+    }
+
+    -- Align a table's columns: each cell is padded to its column's widest
+    -- text (at least three columns, for the delimiter row's dashes), honouring
+    -- the delimiter row's `:---`, `:---:` and `---:` alignment, which is kept.
+    -- Short rows gain empty cells. When the caret is in the table, return its
+    -- new offset in `output`, keeping it at the same place in its cell's text.
+    format_table :: fn (self   : ^Self,
+                        output : ^[..]u8,
+                        top    : usize,
+                        end    : usize,
+                        caret  : usize,
+                        ending : string) -> ?usize {
+        -- Every row's cells, flattened; `firsts` holds each row's first cell
+        -- index followed by the total, so row r has cells firsts[r]..firsts[r+1].
+        cells : [..]Cell
+        defer cells.free()
+        firsts : [..]usize
+        defer firsts.free()
+        for row in [top .. end] {
+            firsts.push(cells.count)
+            split_cells(^cells, self.line(row), self.starts[row])
+        }
+        firsts.push(cells.count)
+        rows            := end - top
+        columns : usize = 0
+
+        for row in [0 .. rows] {
+            count := firsts[row + 1] - firsts[row]
+            on count > columns => columns = count
+        }
+        -- Column widths and the alignment colons of the delimiter row.
+        widths : [..]usize
+        defer widths.free()
+        lefts : [..]bool
+        defer lefts.free()
+        rights : [..]bool
+        defer rights.free()
+        delimiters : [..]bool
+        defer delimiters.free()
+        for _ in [0 .. columns] {
+            widths.push(3)
+            lefts.push(no)
+            rights.push(no)
+        }
+        for row in [0 .. rows] {
+            delimiter := firsts[row + 1] > firsts[row]
+            for index in [firsts[row] .. firsts[row + 1]] {
+                on !delimiter_cell(cells[index].text) => delimiter = no
+            }
+            delimiters.push(delimiter)
+            for index in [firsts[row] .. firsts[row + 1]] {
+                column := index - firsts[row]
+                text   := cells[index].text
+
+                on delimiter {
+                    yes => {
+                        lefts[column] = text[0] == ':'
+                        rights[column] = text[text.count - 1] == ':'
+                    }
+
+                    else => {
+                        width := text_width(text)
+                        on width > widths[column] => widths[column] = width
+                    }
+                }
+            }
+        }
+        placed : ?usize = nil
+        indent          := self.line(top)[..leading_end(self.line(top))]
+
+        for row in [0 .. rows] {
+            on row > 0 => append(output, ending)
+            row_start := output.count
+            append(output, indent)
+            append(output, "|")
+            for column in [0 .. columns] {
+                index   := firsts[row] + column
+                present := index < firsts[row + 1]
+                width   := widths[column]
+
+                append(output, " ")
+                on delimiters[row] {
+                    yes => {
+                        dashes := width
+                        on lefts[column] => {
+                            append(output, ":")
+                            dashes -= 1
+                        }
+                        on rights[column] => dashes -= 1
+                        for _ in [0 .. dashes] {
+                            append(output, "-")
+                        }
+                        on rights[column] => append(output, ":")
+                    }
+
+                    else => {
+                        text := on present {
+                            yes   => cells[index].text
+                            else  => ""
+                        }
+                        gap := width - text_width(text)
+                        before := on {
+                            lefts[column] && rights[column]  => gap / 2
+                            rights[column]                   => gap
+                            else                             => 0.as(usize)
+                        }
+                        spaces(output, before)
+                        -- The caret keeps its offset within the cell's text.
+                        on present &&
+                            caret >= cells[index].from &&
+                            caret <= cells[index].to => {
+                            offset : usize = 0
+                            on caret > cells[index].source => offset = caret - cells[index].source
+                            on offset > text.count => offset = text.count
+                            placed = output.count + offset
+                        }
+                        append(output, text)
+                        spaces(output, gap - before)
+                    }
+                }
+                append(output, " |")
+            }
+            -- A caret elsewhere on the row (on the delimiter row, or before
+            -- its first bar) goes to the row's start.
+            line := top + row
+            on placed == nil &&
+                caret >= self.starts[line] &&
+                caret <= self.ends[line] => placed = row_start + indent.count
+        }
+        return placed
     }
 
     -- The paragraph through line `index`, or nil when the line has no words
@@ -674,6 +840,75 @@ split_words :: fn (words: ^[..]Word, body: string, source: usize) {
             at += 1
         }
         words.push(Word { text: body[start..at] source: source + start })
+    }
+}
+
+-- One Markdown table cell: its trimmed text and that text's offset in the whole
+-- text, and the span between its bars (`from` to `to`).
+Cell :: plex {
+    text   string
+    source usize
+    from   usize
+    to     usize
+}
+
+-- Split a table row (starting at byte `base` of the text) into its cells. A bar
+-- inside backticks or escaped as `\|` does not end a cell, and nothing after
+-- the closing bar counts as a cell.
+split_cells :: fn (cells: ^[..]Cell, line: string, base: usize) {
+    at   := leading_end(line) + 1
+    from := at
+    code := no
+
+    for at < line.count {
+        byte := line[at]
+        on {
+            byte == '\\' => at += 2
+            byte == '`' => {
+                code = !code
+                at   += 1
+            }
+            byte == '|' && !code => {
+                push_cell(cells, line, from, at, base)
+                at   += 1
+                from = at
+            }
+            else => at += 1
+        }
+    }
+    on from < line.count &&
+        !blank(line[from..]) => push_cell(cells, line, from, line.count, base)
+}
+
+push_cell :: fn (cells : ^[..]Cell,
+                 line  : string,
+                 from  : usize,
+                 to    : usize,
+                 base  : usize) {
+    raw  := line[from..to]
+    lead := leading_end(raw)
+
+    cells.push(Cell { text: raw[lead..].trim_end() source: base + from + lead from: base + from to: base + to })
+}
+
+-- A delimiter row cell: dashes with optional alignment colons, as `:---:`.
+delimiter_cell :: fn (text: string) -> bool {
+    on text.count == 0 => return no
+    dashes : usize = 0
+    for at, byte in text {
+        on byte^ == '-' => {
+            dashes += 1
+            again
+        }
+        on byte^ == ':' && (at == 0 || at + 1 == text.count) => again
+        return no
+    }
+    return dashes > 0
+}
+
+spaces :: fn (output: ^[..]u8, count: usize) {
+    for _ in [0 .. count] {
+        append(output, " ")
     }
 }
 
@@ -804,6 +1039,8 @@ test {
 
     c_comments :: fn () => ReflowSyntax { marker: "//" blocks: yes ... }
 
+    markdown :: fn () => ReflowSyntax { prose: yes tables: yes ... }
+
     prose :: fn () => ReflowSyntax { prose: yes ... }
 
     contains :: fn (text: string, part: string) -> bool {
@@ -845,6 +1082,7 @@ test "Alt+Q joins short comment lines and leaves --| lines and code alone" {
         --| keep   this
         -- three
         """
+
     -- The caret is in `keep` (byte 13); `wrap` would take the `--|` bar as the
     -- caret marker.
     assert wrap_range(^scratch, """
@@ -878,6 +1116,7 @@ test "Alt+Q repeats a block comment's decoration and keeps its closer" {
          */
         int x; /* code */
         """
+
     -- Text on the opening and closing lines joins the paragraph.
     assert wrap(^scratch, """
         /* one
@@ -885,6 +1124,7 @@ test "Alt+Q repeats a block comment's decoration and keeps its closer" {
         """, c_comments()) == """
         /* one tw^o */
         """
+
     -- A single-line comment aligns new lines under the opener's text.
     long := scratch.pr($"/* {LONG} {LONG} */")
     on reflow(^scratch, long, c_comments(), 3, 3, 3, "\n") {
@@ -908,6 +1148,7 @@ test "Alt+Q repeats a block comment's decoration and keeps its closer" {
         """, c_comments()) == """
         // a ^b
         """
+
     -- `/*` inside a string does not open a comment.
     assert wrap(^scratch, """
         s = "/*";
@@ -934,6 +1175,7 @@ test "Alt+Q wraps Markdown paragraphs and list items but not headings or code" {
         
         three
         """
+
     assert wrap(^scratch, """
         - one
           t|wo
@@ -942,12 +1184,14 @@ test "Alt+Q wraps Markdown paragraphs and list items but not headings or code" {
         - one t^wo
         - three
         """
+
     assert wrap(^scratch, """
         > one
         > t|wo
         """, prose()) == """
         > one t^wo
         """
+
     assert wrap(^scratch, """
         ```
         a|
@@ -991,4 +1235,56 @@ test "Alt+Q with a selection wraps every paragraph it touches in one edit" {
         e
         f
         """
+}
+
+test "Alt+Q aligns a Markdown table's columns and keeps its alignment colons" {
+    scratch : arena
+    defer scratch.done()
+    text :=
+        """
+        Intro
+        
+        | Name | Qty |
+        |---|--:|
+        | apple | 3 |
+        | kiwi fruit | 12 |
+        """
+    -- The caret before `Name` stays there.
+    assert wrap_range(^scratch, text, markdown(), 9, 9, 9) == """
+        Intro
+        
+        | ^Name       | Qty |
+        | ---------- | --: |
+        | apple      |   3 |
+        | kiwi fruit |  12 |
+        """
+
+    aligned :=
+        """
+        | Name       | Qty |
+        | ---------- | --: |
+        | apple      |   3 |
+        | kiwi fruit |  12 |
+        """
+    assert wrap_range(^scratch, aligned, markdown(), 2, 2, 2) == "error: "
+        +"Already wrapped"
+
+    -- Centred columns, code spans and escaped bars, and a short row.
+    text = """
+        | a | b |
+        | :-: | - |
+        | `x|y` | \\| |
+        | z |
+        """
+    assert wrap_range(^scratch, text, markdown(), 2, 2, 2) == """
+        |   ^a   | b   |
+        | :---: | --- |
+        | `x|y` | \\|  |
+        |   z   |     |
+        """
+
+    -- Plain text has no tables.
+    assert wrap_range(^scratch, """
+        | a | b |
+        """, prose(), 2, 2, 2) == "error: No paragraph to wrap here"
 }

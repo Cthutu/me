@@ -21,6 +21,17 @@ From Matt's feature backlog (`features.md`), agreed 15 December 2026
 - Native: the `src.reflow` tests and `Alt+Q rewraps the paragraph or comment at
   the caret as one undoable edit`.
 
+### T83a — Alt+Q aligns Markdown tables — done
+
+Matt asked on 15 December 2026: in Markdown mode, Alt+Q inside a table formats
+it so the columns line up (design §"Alt+Q mode-based wrap — T83").
+
+- Neighbouring `|` rows outside code form the table; every row is rewritten
+  with padded cells, keeping `:---`, `:---:` and `---:` alignment.
+- Plain text and other modes leave tables alone.
+- Native: `Alt+Q aligns a Markdown table's columns and keeps its alignment
+  colons`.
+
 ## T82 — `@/` project-folder paths — done
 
 Matt agreed on 15 December 2026 that a `:` command-line path starting with `@/`

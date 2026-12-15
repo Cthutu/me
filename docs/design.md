@@ -2572,6 +2572,12 @@ undoable edit. The caret keeps its place within its word.
   paragraph and continue under their text; quotes keep `>` on every line.
   Headings (and commit `#` lines), tables, HTML lines, rules, fenced code and
   indented code after a blank line are not changed.
+- In Markdown mode only, Alt+Q on a pipe table row (a line starting with `|`,
+  outside code) aligns the whole table instead (T83a, Matt, 15 December 2026):
+  cells are padded to their column's widest text, at least three columns; the
+  delimiter row keeps its alignment colons and right/centre alignment applies
+  to the other rows; short rows gain empty cells. Bars in code spans or escaped
+  as `\|` do not split cells. The caret keeps its place in its cell.
 - JSON and read-only special buffers have nothing to wrap. Alt+Q is a recorded
   command for repeat playback.
 
