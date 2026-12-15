@@ -729,8 +729,8 @@ The gutter is absolute in Insert and while the `:` command prompt is open in all
 panes. Normal otherwise uses relative numbers with an absolute current line;
 closing the command prompt restores that numbering. Search prompts retain relative
 numbers in Normal. The current line number is gold on a highlighted gutter background;
-other numbers remain muted. Normal uses a **green cursor and status bar**;
-Insert uses **red**. The status has contrasting `◆ NORMAL` / `✎ INSERT` badges,
+other numbers remain muted. Normal uses a **red cursor and status bar**
+("stop typing"); Insert uses **green** ("go and type"). The status has contrasting `◆ NORMAL` / `✎ INSERT` badges,
 `│`-separated details and a `●` modified marker, using ordinary Unicode rather
 than special-font glyphs. Narrow terminals use compact `N` / `I` badges to leave
 room for warnings. Cursor text stays dark and legible on either accent colour.
