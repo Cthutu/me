@@ -5,6 +5,19 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T81 — Justfile Run and Build — done
+
+Matt asked on 15 December 2026: if the project folder contains a Justfile, F5
+runs `just run` and F7 `just build`, taking precedence over mode hooks
+(design §"Justfile precedence").
+
+- `Justfile`, `justfile` or `.justfile` in the project folder (not its parents)
+  is used via `just --justfile <path>`, so recipes run from the project folder.
+- Applies to every mode, including those without a hook; a modified current
+  file must be saved first. `:run`/`:build` follow F5/F7.
+- Native: `project folder is the nearest ancestor with .git, else the startup
+  folder` also checks `find_justfile`. PTY: `justfile_commands`.
+
 ## T80 — Project folder detection — done
 
 Matt asked on 15 December 2026 for ME to detect the project folder.

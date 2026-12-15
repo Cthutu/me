@@ -133,7 +133,7 @@ these letters remain literal text in Insert and prompts.
 | `f` then a character | Label visible matches in the focused pane, then type a label to jump |
 | F2 | Prompt for a Nerd symbol rename and apply on Enter |
 | Normal Space a | Code actions at the caret or selection: pick one to apply its fix or refactoring |
-| F5 / F7 | Run / build or lint the saved current file using its mode |
+| F5 / F7 | `just run` / `just build` when the project folder has a Justfile; otherwise run / build or lint the saved current file using its mode |
 | `v` | Select the current line; repeat to extend; switch an existing selection to line units |
 | `y` / `x` / `p` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
 | `c` / `cc` | Change a selection / current line and enter Insert; line changes retain indentation and the line ending |
@@ -640,7 +640,7 @@ capability reporting, not detection of every terminal-specific protocol.
 | --- | --- |
 | `:diagnostics` | Show live diagnostics for the current mode |
 | `:lsp-restart` | Restart the current mode's language server after failure |
-| `:run` / `:build` | Run / build or lint the saved current file (F5 / F7) |
+| `:run` / `:build` | Same as F5 / F7 |
 | `:output` | Reopen the latest command output |
 | `:keys` | Inspect keyboard protocol/capabilities and decoded key events; Escape closes |
 | `:files` | Discover/filter files below the startup folder and open a selection |
@@ -902,7 +902,9 @@ and undo behaviour as Nerd formatting. Install `ruff` on PATH to use this mode's
 formatting and diagnostics. A missing or failed formatter refuses the save and
 retains edits.
 
-F5 runs the current saved file: `nerd run <file>` or `uv run <file>`. F7 invokes
+If the project folder contains a `Justfile` (or `justfile`/`.justfile`), F5
+runs `just run` and F7 runs `just build` there, whatever the current file's mode.
+Otherwise F5 runs the current saved file: `nerd run <file>` or `uv run <file>`. F7 invokes
 `nerd build <file>` or `ruff check <file>`. Python execution requires `uv` on PATH.
 Save changes first; these commands do not save automatically. Other modes report
 that the hook is unavailable. Commands inherit ME's working directory and

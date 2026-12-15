@@ -274,7 +274,7 @@ impl DocumentEntry {
     }
 
     pub file_mode :: fn (self: ^Self) -> FileMode {
-        on self.terminal_mode => return FileMode.Terminal
+        on self.terminal_mode                 => return FileMode.Terminal
         on self.special == SpecialKind.Doctor => return FileMode.Doctor
         on self.special != SpecialKind.None   => return FileMode.Git
         on self.mode_override => [mode] return mode
@@ -282,7 +282,7 @@ impl DocumentEntry {
     }
 
     pub display_name :: fn (self: ^Self) -> string {
-        on self.terminal_mode => return "*terminal*"
+        on self.terminal_mode               => return "*terminal*"
         on self.special != SpecialKind.None => return special_name(self.special)
         return on self.path.count == 0 {
             yes   => "[unnamed]"
@@ -399,6 +399,22 @@ pub find_project_folder :: fn (scratch: ^arena, start: string) -> string {
         current = parent
     }
     return start
+}
+
+-- Returns the path of the Justfile in `folder`, or "" when there is none. The
+-- names are those `just` itself recognises; the first one present wins. Only
+-- `folder` is checked: unlike `just`, ME does not search its parents, because
+-- `folder` is already the project folder.
+pub find_justfile :: fn (scratch: ^arena, folder: string) -> string {
+    for name in ["Justfile", "justfile", ".justfile"] {
+        -- Avoid a doubled separator at a root such as "/" or "C:/".
+        path := on folder.count > 0 && folder[folder.count - 1] == '/' {
+            yes   => scratch.pr($"{folder}{name^}")
+            else  => scratch.pr($"{folder}/{name^}")
+        }
+        on metadata(scratch, path) != nil => return path
+    }
+    return ""
 }
 
 impl Workspace {
@@ -1613,6 +1629,23 @@ test {
             assert find_project_folder(^scratch, "/") == "/"
             -- ME's own checkout is a project.
             assert find_project_folder(^scratch, scratch.pr($"{startup}/src")) == startup
+
+            -- Only the given folder is searched for a Justfile, never its parents.
+            assert find_justfile(^scratch, scratch.pr($"{root}/repo")) == ""
+            atomic_write(^scratch, scratch.pr($"{root}/repo/Justfile"), """
+                run:
+                """, no)?
+            defer {
+                _ := syscall(SYS_UNLINK,
+                             scratch.pr($"{root}/repo/Justfile").c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
+            }
+            assert find_justfile(^scratch, scratch.pr($"{root}/repo")) == scratch.pr($"{root}/repo/Justfile")
+            assert find_justfile(^scratch, scratch.pr($"{root}/repo/src")) == ""
 
             -- An unset project falls back to the startup folder.
             workspace : Workspace

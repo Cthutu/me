@@ -2609,6 +2609,15 @@ report that explicitly. Initial policy: require a named, saved file; no implicit
 save, shell command expansion or interactive terminal input. Commands receive
 literal filename arguments, the editor environment and its working directory.
 
+Justfile precedence (T81, Matt, 15 December 2026): when the project folder
+(§"Project folder — T80") contains a Justfile, F5 runs `just run` and F7
+`just build` instead of the mode's hook, for any file mode, including modes
+without a hook. Implementation choices: the names `Justfile`, `justfile` and
+`.justfile` are recognised, in that order, in the project folder only; `just` is
+started with `--justfile <path>` so the recipe runs from the project folder; a
+modified current file must still be saved first, but an unnamed buffer is
+allowed. A missing `run` or `build` recipe is reported by `just` in Output.
+
 Capture stdout/stderr asynchronously in a sliding Output panel with the same
 scrolling and Escape dismissal as Diagnostics. Escape hides a running command;
 Ctrl+G in Output stops its process group. `:run`, `:build` and `:output` expose

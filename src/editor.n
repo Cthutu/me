@@ -381,6 +381,28 @@ impl Editor {
         on self.formatting.active => return "Wait for formatting to finish "
             +"before running a command"!
         entry := self.workspace.active_document()
+
+        -- A Justfile in the project folder takes precedence over the mode's own
+        -- hook: F5 runs `just run` and F7 `just build`, whatever the current
+        -- file is (Matt, 15 December 2026). `--justfile` makes `just` run the
+        -- recipe from the project folder, whatever ME's working directory.
+        justfile := find_justfile(scratch, self.workspace.project_folder())
+        on justfile.count > 0 => {
+            -- The current file may be part of the build, so it must be saved;
+            -- an unnamed, unmodified buffer does not block the recipe.
+            on entry.modified() => return "Save the current file before Run "
+                +"or Build"!
+            recipe := on build {
+                yes   => "build"
+                else  => "run"
+            }
+            launch := resolve_tool(scratch, "just")?
+            self.output_job.start(scratch, ["just", "--justfile", justfile, recipe], executable_override = launch.executable)?
+            own(^self.output_command, scratch.pr($"just {recipe}"))
+            self.open_output()
+            return
+        }
+
         action := on mode_action(entry.file_mode(), build) {
             value => value
 
