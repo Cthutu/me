@@ -339,6 +339,8 @@ pub Workspace :: plex {
     surface           Surface
     panes             PaneLayout
     folder            [..]u8
+    -- Project root found by walking up from `folder`; empty means `folder`.
+    project           [..]u8
     session_path      [..]u8
     lock_fd           isize
     persistent        bool
@@ -367,7 +369,47 @@ pub absolute_path :: fn (scratch : ^arena,
     }
 }
 
+-- Walks up from `start` to find the project folder: the nearest folder
+-- (including `start` itself) that contains a `.git` entry. Both the usual
+-- `.git` folder and the `.git` file used by worktrees and submodules count.
+-- Falls back to `start` when no ancestor is a project.
+pub find_project_folder :: fn (scratch: ^arena, start: string) -> string {
+    current := start
+
+    for current.count > 0 {
+        -- Avoid a doubled separator at a root such as "/" or "C:/".
+        marker := on current[current.count - 1] == '/' {
+            yes   => scratch.pr($"{current}.git")
+            else  => scratch.pr($"{current}/.git")
+        }
+        on metadata(scratch, marker) != nil => return current
+
+        -- Step to the parent by dropping the final component.
+        cut := current.count
+        for cut > 0 && current[cut - 1] != '/' {
+            cut -= 1
+        }
+        on cut == 0 || cut == current.count => return start
+        -- Keep the root's own separator ("/foo" → "/", "C:/foo" → "C:/").
+        parent := on cut == 1 || current[cut - 2] == ':' {
+            yes   => current[..cut]
+            else  => current[..cut - 1]
+        }
+        on parent.count >= current.count => return start
+        current = parent
+    }
+    return start
+}
+
 impl Workspace {
+
+    -- The folder that file discovery and status paths are relative to.
+    pub project_folder :: fn (self: ^Self) -> string {
+        return on self.project.count > 0 {
+            yes   => bytes_text(self.project)
+            else  => bytes_text(self.folder)
+        }
+    }
 
     pub release_documents :: fn (self: ^Self) {
         for document in self.documents {
@@ -384,6 +426,7 @@ impl Workspace {
     pub release :: fn (self: ^Self) {
         self.release_documents()
         self.folder.free()
+        self.project.free()
         self.session_path.free()
         on self.lock_fd >= 0 => {
             on "linux" {
@@ -604,6 +647,8 @@ impl Workspace {
                           reset   : bool) -> void\string {
         self.lock_fd = -1
         own(^self.folder, cwd(scratch)?)
+        own(^self.project,
+            find_project_folder(scratch, bytes_text(self.folder)))
         home := environment(scratch, "HOME")
         on home.count == 0 => {
             self.checkpoint_failed = yes
@@ -1517,6 +1562,68 @@ test {
     }
 
     on "linux" {
+        exercise_project_folder :: fn () -> void\string {
+            scratch : arena
+            defer scratch.done()
+            startup := cwd(^scratch)?
+            -- Outside any repository so the walk must fall back to the start.
+            root   := scratch.pr($"/tmp/me-project-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
+            nested := scratch.pr($"{root}/repo/src/deep")
+            loose  := scratch.pr($"{root}/loose/inner")
+            linked := scratch.pr($"{root}/linked/sub")
+
+            folders := [
+                root,
+                scratch.pr($"{root}/repo"),
+                scratch.pr($"{root}/repo/.git"),
+                scratch.pr($"{root}/repo/src"),
+                nested,
+                scratch.pr($"{root}/loose"),
+                loose,
+                scratch.pr($"{root}/linked"),
+                linked,
+            ]
+            defer {
+                _     := syscall(SYS_UNLINK, scratch.pr($"{root}/linked/.git").c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+                index := folders.count
+
+                for index > 0 {
+                    index -= 1
+                    _ := syscall(SYS_RMDIR,
+                                 folders[index].c_string().as(usize).as(u64),
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0)
+                }
+            }
+            for folder in folders {
+                assert make_directory(^scratch, folder^)
+            }
+            -- A worktree or submodule marks its root with a `.git` file.
+            atomic_write(^scratch, scratch.pr($"{root}/linked/.git"), """
+                gitdir: elsewhere
+                """, no)?
+
+            assert find_project_folder(^scratch, nested) == scratch.pr($"{root}/repo")
+            assert find_project_folder(^scratch, scratch.pr($"{root}/repo")) == scratch.pr($"{root}/repo")
+            assert find_project_folder(^scratch, linked) == scratch.pr($"{root}/linked")
+            assert find_project_folder(^scratch, loose) == loose
+            assert find_project_folder(^scratch, "/") == "/"
+            -- ME's own checkout is a project.
+            assert find_project_folder(^scratch, scratch.pr($"{startup}/src")) == startup
+
+            -- An unset project falls back to the startup folder.
+            workspace : Workspace
+            workspace.lock_fd = -1
+            defer workspace.release()
+            own(^workspace.folder, loose)
+            assert workspace.project_folder() == loose
+            own(^workspace.project, scratch.pr($"{root}/repo"))
+            assert workspace.project_folder() == scratch.pr($"{root}/repo")
+        }
+
         exercise_workspace :: fn () -> void\string {
             scratch : arena
             defer scratch.done()
@@ -1610,6 +1717,17 @@ test "kill refuses unsaved work, removes all shared views and preserves survivin
 }
 
 on "linux" {
+
+    test "project folder is the nearest ancestor with .git, else the startup folder" {
+        on exercise_project_folder() {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+    }
 
     test "continuation retains history but q! removes recovered and new unsaved buffers" {
         on exercise_workspace() {

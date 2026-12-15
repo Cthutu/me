@@ -1443,10 +1443,26 @@ recording, system clipboard, configuration, or language-service APIs.
   agreed-task panel. Do not restore the removed progress/design/feature panels.
 
 
+## Project folder — T80
+
+Agreed with Matt on 15 December 2026:
+
+- The folder ME is started in is the startup folder.
+- Look for a project marker in the startup folder; for now the only marker is
+  `.git`. If it is absent, repeat in each parent folder. The first folder with a
+  marker is the project folder; if none has one, the startup folder is.
+- Space Space (and `:files`) discover files from the project folder.
+- The status line shows a file's path relative to the project folder.
+
+Implementation choices: a `.git` file (Git worktrees and submodules) counts as
+well as a `.git` folder. Detection runs once at startup. Continuation snapshots
+(keyed by startup folder), `:e` completion, relative command paths, new terminals and
+the buffer picker's labels keep using the startup folder.
+
 ## 26. File picker (T4)
 
 T4 implements the agreed non-blocking discovery/filter/open/cancel direction,
-using the startup folder and the buffer picker's case-insensitive subsequence
+using the project folder (§"Project folder — T80") and the buffer picker's case-insensitive subsequence
 matching. The input and discovery policies below are agreed; pane destinations
 are implemented separately in §28. An overlay stack remains future work.
 
@@ -1462,7 +1478,7 @@ are implemented separately in §28. An overlay stack remains future work.
   excluded by the root and nested `.gitignore` files and `.git/info/exclude`,
   parsed by ME itself (not the global excludes file). Ctrl+G in the picker
   toggles ignored files for the rest of the session; `.git` is never listed. Follow both file
-  and directory symlinks, including targets outside the startup folder. Compare
+  and directory symlinks, including targets outside the project folder. Compare
   device/inode identities of opened directories against the current ancestry
   to stop cycles; distinct non-cyclic aliases are retained. Broken links and
   non-regular objects are omitted.
@@ -1566,7 +1582,7 @@ Implementation choices (initial policy, not a general configuration interface):
   glyphs, draws only the active caret, and dims inactive status backgrounds.
   The focused pane uses a slightly brighter background for text, blank cells and
   composite glyphs; inactive panes retain the darker workspace colour.
-  Status paths inside the startup folder are relative to that folder.
+  Status paths inside the project folder (§"Project folder — T80") are relative to it.
   Bottom messages, completion, file/buffer popups and leader menus remain global.
 - Buffer replacement mounts only in the focused pane; an already-visible view is
   copied rather than mounted twice. Killing a buffer rebinds affected panes to

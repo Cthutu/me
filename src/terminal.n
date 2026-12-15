@@ -1561,7 +1561,8 @@ impl Terminal {
             }
             badge_width := display_column(badge, 0, badge.count)
             path        := entry.display_name()
-            folder      := bytes_text(editor.workspace.folder)
+            -- Status paths inside the project are shown relative to it.
+            folder := editor.workspace.project_folder()
 
             on folder.count > 0 &&
                 path.count > folder.count &&

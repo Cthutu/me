@@ -5,6 +5,18 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T80 — Project folder detection — done
+
+Matt asked on 15 December 2026 for ME to detect the project folder.
+
+- At startup, ME walks up from the startup folder to the nearest folder
+  containing `.git` (folder or worktree file); without one, the startup folder is
+  the project folder (design §"Project folder — T80").
+- Space Space searches from the project folder, and the status line shows the
+  filename relative to it.
+- Native: `project folder is the nearest ancestor with .git, else the startup
+  folder`. PTY: `project_folder`.
+
 ## T79 — Ctrl+G hint and compact code-action popup — done
 
 Matt asked on 15 December 2026:

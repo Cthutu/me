@@ -12,7 +12,7 @@ ME is a modal Linux and Windows terminal editor written in **Nerd**, using `std.
 MS1 is implemented and debug/release regression-tested, providing precise,
 Notepad-level text editing with persistent continuation,
 shared buffer history, and independent view state. MS2 adds split panes and a
-file picker with cancellable discovery under the startup folder. Nerd, JSON,
+file picker with cancellable discovery under the project folder. Nerd, JSON,
 YAML and C# have language-server diagnostics, definitions, completion, hover
 and signatures, with rename and formatting where their tools support them;
 Space a offers the server's code actions (quick fixes and refactorings);
@@ -427,10 +427,20 @@ The owning fuzzy-list model, popup layout and renderer are reusable. This first
 consumer does not implement asynchronous file discovery, an overlay stack or
 split-pane focus routing.
 
+## Project folder
+
+The folder ME starts in is the startup folder. The project folder is the
+nearest folder, starting there and walking up through its parents, that
+contains a `.git` entry (a folder, or the file Git uses for worktrees and
+submodules). If none is found, the startup folder is the project folder.
+Space Space discovers files from the project folder, and the status line shows
+a file's path relative to it. Continuation snapshots, `:e` completion,
+relative command paths and new terminals still use the startup folder.
+
 ## File picker
 
 **Space Space** in Normal, or **`:files`**, opens a workspace-wide file list
-rooted at the editor's startup folder. It opens immediately while discovery runs
+rooted at the project folder. It opens immediately while discovery runs
 separately. Type to filter using the buffer picker's Unicode case-insensitive
 ordered subsequence matching, including directory components. With a query,
 exact filenames rank first, followed by filename prefixes, contiguous substrings,
@@ -470,11 +480,11 @@ headings and Backspace to return to the parent. Space w opens the Windows
 submenu and Space g the Git submenu (g g: status); directional focus also works
 directly after Space.
 
-Discovery includes hidden names and files excluded by `.gitignore`; no ignore
-rules are applied. Symlinks to files and directories are followed. Each opened
+Discovery includes hidden names but skips `.git` and, until Ctrl+G shows them,
+files excluded by `.gitignore`. Symlinks to files and directories are followed. Each opened
 directory's device/inode identity is checked against its current ancestry, so
 cycles are skipped while distinct aliases remain discoverable. Links can lead
-outside the startup folder. Broken links and special objects are omitted.
+outside the project folder. Broken links and special objects are omitted.
 Raw Linux filename bytes are retained; only display labels are sanitised.
 Opening the picker again starts a fresh scan.
 
