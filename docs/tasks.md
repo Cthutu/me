@@ -5,7 +5,7 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
-## T84 — Whole-pane horizontal scrolling and horizontal wheel — in progress
+## T84 — Whole-pane horizontal scrolling and horizontal wheel — done
 
 Matt reported on 15 December 2026 that long lines do not scroll left or right,
 and asked for horizontal mouse-wheel support (design §16).

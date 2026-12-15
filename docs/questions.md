@@ -174,7 +174,7 @@ Remaining:
 ## Next: display and search details
 
 - Settled: horizontal scrolling, initially experimenting with current-line-only
-  scrolling; gutter line numbers, relative in Normal and `:` command states.
+  scrolling (replaced by whole-pane scrolling in T84, 15 December 2026); gutter line numbers, relative in Normal and `:` command states.
 - No mouse in MS1; further keyboard navigation is to be discussed.
 - `/` forward search, `?` backward search; `n`/`p` next/previous matches.
 - Keep `//` from document start and `??` from document end. The user clarified

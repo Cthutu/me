@@ -1325,8 +1325,8 @@ impl Terminal {
         caret_column := display_column(doc.text(),
                                        doc.line_start(caret_line),
                                        view.selection.active)
-        caret_shown  := caret_column >= view.horizontal && caret_column < view.horizontal + view.columns
-        old_columns  := view.columns
+        caret_shown := caret_column >= view.horizontal && caret_column < view.horizontal + view.columns
+        old_columns := view.columns
 
         view.columns = width - gutter
         -- The shell's size follows the focused pane showing it.
@@ -1354,7 +1354,10 @@ impl Terminal {
         on active &&
             (editor.prompt_kind == 'R'.as(u32) || editor.diagnostic_popup.count > 0 || editor.assist_ui.kind != 0 || (editor.picker.active && editor.picking_actions)) => {
             self.rename_bounds = PaneRect { x: rect.x y: rect.y width height: on height > 1 { yes => height - 1 else => height } }
-            visible_column := on caret_column >= view.horizontal { yes => caret_column - view.horizontal else => 0 }
+            visible_column := on caret_column >= view.horizontal {
+                yes   => caret_column - view.horizontal
+                else  => 0
+            }
 
             on visible_column >= view.columns => visible_column = on view.columns > 0 {
                 yes   => view.columns - 1
@@ -1430,11 +1433,11 @@ impl Terminal {
             }
             -- Every line shares the pane's horizontal scroll (T84), so text,
             -- selections, search matches and find labels stay aligned.
-            horizontal := view.horizontal
-            position          := doc.line_start(line)
-            end               := doc.line_end(line)
-            column    : usize = 0
-            match_end : usize = 0
+            horizontal         := view.horizontal
+            position           := doc.line_start(line)
+            end                := doc.line_end(line)
+            column     : usize = 0
+            match_end  : usize = 0
             -- Find visible-line occurrences independently; include a match
             -- beginning on an earlier line and continuing into this one.
             match_position : usize = 0
@@ -2071,7 +2074,10 @@ pub input_hook :: fn (input: TermInput) {
                         direction := on dy > 0 { yes => Direction.ScrollUp else => Direction.ScrollDown }
                         amount    := on dy > 0 { yes => dy.as(i64) else => -dy.as(i64) }
 
-                        view.interaction.move(doc, direction, amount.as(usize) * 3, no)
+                        view.interaction.move(doc,
+                                              direction,
+                                              amount.as(usize) * 3,
+                                              no)
                     }
                     -- Sideways scrolling leaves the caret where it is (T84).
                     on dx != 0 => view.interaction.scroll_sideways(doc, dx.as(i64) * WHEEL_COLUMNS)
@@ -3231,7 +3237,9 @@ test "the whole pane scrolls sideways to follow the caret" {
     terminal.editor.workspace.add_empty()
     text : [..]u8
     defer text.free()
-    for byte in "short\n" {
+    for byte in """
+    short
+    """ {
         text.push(byte^)
     }
     -- "000,001,...,039,": 160 columns, each number at a multiple of four.

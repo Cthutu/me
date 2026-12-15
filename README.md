@@ -827,7 +827,11 @@ than special-font glyphs. Narrow terminals use compact `N` / `I` badges to leave
 room for warnings. Cursor text stays dark and legible on either accent colour.
 Complex graphemes use the same RGB palette as ordinary cells.
 
-Horizontal scrolling is initially current-line-only. Messages
+Long lines are not wrapped: the whole pane scrolls sideways together, so every
+visible line, selection and search highlight stays aligned (T84). The pane
+follows the caret after any movement or edit, keeping up to 4 columns of
+context beyond it where the line has more text, and never scrolls a line that
+fits. Messages
 wrap/grow to half the terminal; Alt+Page Up/Down scroll overflow. Escape dismisses
 messages without changing caret/selection. `!C` marks checkpoint failure, `~` a
 non-persisting session, `!conflict` and `?missing` backing-file conditions.
@@ -953,7 +957,10 @@ error. Empty/no-newline buffers display LF as their default.
 ### Viewport and Nerd assistance
 
 - Mousewheel scrolls the pane under the pointer without moving the cursor or
-  focus; Normal `zz` centres it, `zt` places it near the top, and `zb` near the
+  focus. A horizontal wheel or trackpad swipe, or Shift+wheel, scrolls it
+  sideways 8 columns per notch, stopping at the first column and once the
+  longest visible line's end is in view; the next caret movement or edit
+  brings the caret back into view; Normal `zz` centres it, `zt` places it near the top, and `zb` near the
   bottom. Definition jumps use quarter-height placement.
 - In Nerd Insert mode, `.`/server triggers or Ctrl+Space open completion.
   Up/Down selects, Tab/Enter accepts, Escape closes.

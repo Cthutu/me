@@ -1403,8 +1403,8 @@ and command reference, and [MS1 progress](ms1-progress.md) for verified gates.
   documents and all referencing views are removed; surviving layout is retained with an empty fallback
   when necessary. A second instance, including `-r`, never touches snapshots.
 - **Display:** absolute Insert/colon-command gutter, relative Normal gutter with an
-  absolute current line, gold on a highlighted background; other numbers muted; current-line-only horizontal scrolling resets on a
-  line change. Wrapped messages grow to half the terminal, with Alt+Page Up/Down
+  absolute current line, gold on a highlighted background; other numbers muted; horizontal scrolling moves the
+  whole pane and follows the caret (T84; it was current-line-only before). Wrapped messages grow to half the terminal, with Alt+Page Up/Down
   scrolling. `!C`, `~`, `!conflict`, `?missing` are compact persistent markers.
   Tiny terminals prioritise the message/prompt area. Resize preserves deliberate
   scroll-away and recentres only a previously visible caret forced out.

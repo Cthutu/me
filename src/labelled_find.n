@@ -59,13 +59,13 @@ impl LabelledFind {
     pub collect :: fn (self: ^Self, doc: ^Document, target: u32) -> void\string {
         self.targets.clear()
         self.group = nil
-        view       := self.snapshot
-        last       := view.top + view.rows
+        view := self.snapshot
+        last := view.top + view.rows
 
         on last > doc.lines.count => last = doc.lines.count
         for line in [view.top .. last] {
-            position           := doc.line_start(line)
-            end                := doc.line_end(line)
+            position := doc.line_start(line)
+            end      := doc.line_end(line)
             -- The whole pane shares one horizontal scroll (T84).
             horizontal         := view.horizontal
             column     : usize = 0

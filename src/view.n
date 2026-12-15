@@ -300,7 +300,7 @@ impl View {
         -- `margin` further columns, but no further than the line's end cell.
         on column + margin >= self.horizontal + self.columns => {
             wanted := column + margin + 1 - self.columns
-            limit  := on width + 1 > self.columns {
+            limit := on width + 1 > self.columns {
                 yes   => width + 1 - self.columns
                 else  => 0
             }

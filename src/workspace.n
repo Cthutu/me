@@ -322,9 +322,9 @@ impl DocumentEntry {
 -- Numeric IDs keep buffer and view ownership independent. Each pane mounts a
 -- distinct view; surface tracks the focused view for command dispatch.
 pub TextView :: plex {
-    document_id         usize
-    interaction         View
-    keyboard            Keyboard
+    document_id           usize
+    interaction           View
+    keyboard              Keyboard
     -- Where the caret was at the last paint, so the pane can follow the
     -- caret sideways whenever it moves (T84).
     previous_caret_line   usize

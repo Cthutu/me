@@ -1,5 +1,16 @@
 # Test cadence
 
+## T84 — Whole-pane horizontal scrolling — 15 December 2026 (Linux, broad run)
+
+`just check` passes and all 369 native tests pass, including the new
+`src.view` follow-the-caret and wheel-limit tests, `the whole pane scrolls
+sideways to follow the caret` and `a horizontal wheel scrolls the pane under the
+pointer sideways without moving the caret`. Full PTY run on the debug binary,
+check by check: every check passed except `language_tools_and_doctor`, which was
+skipped (JSON/YAML/C# tools absent). The known pre-existing failures
+`selection_units`, `undo_caret` and `nerd_format_history` were left out of this
+run. They fail on `main` too, as recorded under T74. The release build succeeds.
+
 ## T83a — Markdown table alignment — 15 December 2026 (Linux, native)
 
 `just check` passes and all 365 native tests pass, including the new
