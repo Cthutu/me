@@ -5,6 +5,16 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T75 — Red Normal, green Insert — done
+
+Matt asked on 15 December 2026 to swap the mode colours: the cursor and status
+bar are red in Normal ("stop typing") and green in Insert ("go and type").
+Green accents (borders, highlights) and red error markers are unchanged; they
+now use their own `ACCENT`/`ALERT` colours in `src/terminal.n`.
+
+- Native: `mode presentation uses contrasting red Normal/green Insert cursors…`.
+- Linux PTY `mode_presentation` expectations swapped; not run on Windows.
+
 ## T74 — Git mode: a Magit-style status buffer — in progress (branch `git-mode`)
 
 Matt asked on 15 December 2026 for a Git mode in ME and chose a Magit-style

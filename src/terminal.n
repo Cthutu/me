@@ -81,10 +81,14 @@ PAPER        :: 0x171d27.as(Colour)
 ACTIVE_PAPER :: 0x1d2532.as(Colour)
 MUTED        :: 0x738299.as(Colour)
 GUTTER_PAPER :: 0x29394f.as(Colour)
-NORMAL_PAPER :: 0x214c38.as(Colour)
-INSERT_PAPER :: 0x602d35.as(Colour)
-NORMAL_CARET :: 0x7bd88f.as(Colour)
-INSERT_CARET :: 0xf07178.as(Colour)
+ACCENT       :: 0x7bd88f.as(Colour)  -- Green highlights and borders.
+ALERT        :: 0xf07178.as(Colour)  -- Red error markers.
+
+-- Red means stop typing (Normal); green means go and type (Insert).
+NORMAL_PAPER :: 0x602d35.as(Colour)
+INSERT_PAPER :: 0x214c38.as(Colour)
+NORMAL_CARET :: ALERT
+INSERT_CARET :: ACCENT
 SELECT       :: 0x386a91.as(Colour)
 MATCH        :: 0x5b5030.as(Colour)
 MENU_PAPER   :: 0x202e42.as(Colour)
@@ -436,42 +440,42 @@ impl Terminal {
         picker.reveal(rows)
         on border != 0 => {
             for x in [box.x + 1 .. box.x + box.width - 1] {
-                self.set(x, box.y, '─'.as(u32), NORMAL_CARET, GUTTER_PAPER)
+                self.set(x, box.y, '─'.as(u32), ACCENT, GUTTER_PAPER)
                 self.set(x,
                          box.y + box.height - 1,
                          '─'.as(u32),
-                         NORMAL_CARET,
+                         ACCENT,
                          GUTTER_PAPER)
             }
             for y in [box.y + 1 .. box.y + box.height - 1] {
-                self.set(box.x, y, '│'.as(u32), NORMAL_CARET, GUTTER_PAPER)
+                self.set(box.x, y, '│'.as(u32), ACCENT, GUTTER_PAPER)
                 self.set(box.x + box.width - 1,
                          y,
                          '│'.as(u32),
-                         NORMAL_CARET,
+                         ACCENT,
                          GUTTER_PAPER)
             }
-            self.set(box.x, box.y, '┌'.as(u32), NORMAL_CARET, GUTTER_PAPER)
+            self.set(box.x, box.y, '┌'.as(u32), ACCENT, GUTTER_PAPER)
             self.set(box.x + box.width - 1,
                      box.y,
                      '┐'.as(u32),
-                     NORMAL_CARET,
+                     ACCENT,
                      GUTTER_PAPER)
             self.set(box.x,
                      box.y + box.height - 1,
                      '└'.as(u32),
-                     NORMAL_CARET,
+                     ACCENT,
                      GUTTER_PAPER)
             self.set(box.x + box.width - 1,
                      box.y + box.height - 1,
                      '┘'.as(u32),
-                     NORMAL_CARET,
+                     ACCENT,
                      GUTTER_PAPER)
             title := self.scratch.pr($" {picker.title} · {picker.matches.count}/{picker.entries.count} ")
             self.text(box.x + 2,
                       box.y,
                       title,
-                      NORMAL_CARET,
+                      ACCENT,
                       GUTTER_PAPER,
                       box.width - 4)
         }
@@ -479,7 +483,7 @@ impl Terminal {
             yes   => 2.as(usize)
             else  => 0
         }
-        on prefix > 0 => self.text(left, search_y, "> ", NORMAL_CARET, GUTTER_PAPER, prefix)
+        on prefix > 0 => self.text(left, search_y, "> ", ACCENT, GUTTER_PAPER, prefix)
         shown             := display_text(^self.scratch, bytes_text(picker.query), single_line = yes)
         before            := display_text(^self.scratch, bytes_text(picker.query)[..picker.caret], single_line = yes)
         column            := display_column(before, 0, before.count)
@@ -506,12 +510,12 @@ impl Terminal {
             cell := ^self.cells[search_y * self.width + x]
 
             cell.ink = PAPER
-            cell.paper = NORMAL_CARET
+            cell.paper = ACCENT
             for glyph in self.glyphs {
                 on glyph.x == x &&
                     glyph.y == search_y => {
                     glyph.ink = PAPER
-                    glyph.paper = NORMAL_CARET
+                    glyph.paper = ACCENT
                 }
             }
         }
@@ -538,7 +542,7 @@ impl Terminal {
                 self.set(divider,
                          list_y + row,
                          '│'.as(u32),
-                         NORMAL_CARET,
+                         ACCENT,
                          GUTTER_PAPER)
             }
             self.paint_preview(preview,
@@ -641,12 +645,12 @@ impl Terminal {
             column - skipped < field_width => {
             x := field_x + column - skipped
             self.cells[entry_y * self.width + x].ink = PAPER
-            self.cells[entry_y * self.width + x].paper = NORMAL_CARET
+            self.cells[entry_y * self.width + x].paper = ACCENT
             for glyph in self.glyphs {
                 on glyph.x == x &&
                     glyph.y == entry_y => {
                     glyph.ink = PAPER
-                    glyph.paper = NORMAL_CARET
+                    glyph.paper = ACCENT
                 }
             }
         }
@@ -700,7 +704,7 @@ impl Terminal {
             index := self.editor.message_scroll + row + 1
             on index >= rows.count => break
             ink := on rows[index].starts_with("    +") {
-                yes   => NORMAL_CARET
+                yes   => ACCENT
                 else  => INK
             }
             self.text(padding,
@@ -1302,7 +1306,7 @@ impl Terminal {
                     language_current => {
                     severity := client.line_severity(bytes_text(entry.path),
                                                      line)
-                    on severity > 0 => self.set(gutter - 1, row, 0x25b2.as(u32), on severity == 1 { yes => INSERT_CARET else => GUTTER_INK }, paper)
+                    on severity > 0 => self.set(gutter - 1, row, 0x25b2.as(u32), on severity == 1 { yes => ALERT else => GUTTER_INK }, paper)
                 }
             }
             horizontal := on line == caret_line {
@@ -1417,7 +1421,7 @@ impl Terminal {
                     cells  += amount
                     offset = next
                 }
-                on offset > 0 => self.text(width - cells, row, message[..offset], on severity == 1 { yes => INSERT_CARET else => GUTTER_INK }, base_paper, cells)
+                on offset > 0 => self.text(width - cells, row, message[..offset], on severity == 1 { yes => ALERT else => GUTTER_INK }, base_paper, cells)
             }
             on !finding &&
                 active &&
@@ -2110,7 +2114,7 @@ test "command prompt shows absolute line numbers in every pane and restores rela
     assert terminal.cells[42].rune == '1'.as(u32)
 }
 
-test "mode presentation uses contrasting green/red cursors and UTF-8 status badges, including narrow layouts" {
+test "mode presentation uses contrasting red Normal/green Insert cursors and UTF-8 status badges, including narrow layouts" {
     terminal : Terminal
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
@@ -2128,11 +2132,11 @@ test "mode presentation uses contrasting green/red cursors and UTF-8 status badg
     view := ^terminal.editor.workspace.active_view().interaction
     view.state = Interaction.Normal
     terminal.paint(40, 8)
-    assert terminal.cells[3].paper == 0x7bd88f.as(Colour)
+    assert terminal.cells[3].paper == 0xf07178.as(Colour)
     assert terminal.cells[3].ink == 0x171d27.as(Colour)
     assert terminal.cells[3].rune == 'a'.as(u32)
-    assert terminal.cells[6 * 40].paper == 0x7bd88f.as(Colour)
-    assert terminal.cells[6 * 40 + 39].paper == 0x214c38.as(Colour)
+    assert terminal.cells[6 * 40].paper == 0xf07178.as(Colour)
+    assert terminal.cells[6 * 40 + 39].paper == 0x602d35.as(Colour)
     assert terminal.cells[6 * 40 + 1].rune == 0x25c6
     assert terminal.cells[6 * 40 + 3].rune == 'N'.as(u32)
     marker := no
@@ -2142,10 +2146,10 @@ test "mode presentation uses contrasting green/red cursors and UTF-8 status badg
     assert marker
     view.state = Interaction.Insert
     terminal.paint(40, 8)
-    assert terminal.cells[3].paper == 0xf07178.as(Colour)
+    assert terminal.cells[3].paper == 0x7bd88f.as(Colour)
     assert terminal.cells[3].ink == 0x171d27.as(Colour)
-    assert terminal.cells[6 * 40].paper == 0xf07178.as(Colour)
-    assert terminal.cells[6 * 40 + 39].paper == 0x602d35.as(Colour)
+    assert terminal.cells[6 * 40].paper == 0x7bd88f.as(Colour)
+    assert terminal.cells[6 * 40 + 39].paper == 0x214c38.as(Colour)
     assert terminal.cells[6 * 40 + 1].rune == 0x270e
     assert terminal.cells[6 * 40 + 3].rune == 'I'.as(u32)
     for width in [1.as(usize), 2, 7, 10, 20] {
@@ -2268,7 +2272,7 @@ test "pane rendering offsets Unicode glyphs, shows only the active caret and sur
     terminal.paint(80, 24)
     assert terminal.cells[39].rune == '│'.as(u32)
     assert terminal.cells[3].rune == 'a'.as(u32) && terminal.cells[43].rune == 'a'.as(u32)
-    assert terminal.cells[3].paper == PAPER && terminal.cells[43].paper == NORMAL_CARET
+    assert terminal.cells[3].paper == PAPER && terminal.cells[43].paper == ACCENT
     assert terminal.cells[5 * 80 + 3].paper == PAPER && terminal.cells[5 * 80 + 43].paper == ACTIVE_PAPER
     terminal.editor.workspace.focus_pane(Direction.Left)
     terminal.paint(80, 24)
@@ -2360,7 +2364,7 @@ test "Markdown panes share revision analysis while retaining caret and narrow st
     interaction.selection.active = 2
     terminal.paint(80, 12)
     assert terminal.cells[3].paper == SELECT && terminal.cells[3].ink == syntax_ink(SyntaxStyle.Heading)
-    assert terminal.cells[5].paper == NORMAL_CARET && terminal.cells[5].ink == PAPER
+    assert terminal.cells[5].paper == ACCENT && terminal.cells[5].ink == PAPER
     interaction.place(^entry.text, entry.text.text().count, no)
     terminal.editor.highlights = no
     revision := entry_syntax_revision(entry)
@@ -2755,11 +2759,11 @@ test "diagnostic panel renders ANSI colours and inline summaries without changin
     group.items.push(item)
     terminal.editor.language.groups.push(group)
     terminal.paint(40, 16)
-    assert terminal.cells[2].rune == 0x25b2 && terminal.cells[2].ink == INSERT_CARET
+    assert terminal.cells[2].rune == 0x25b2 && terminal.cells[2].ink == ALERT
     assert terminal.cells[29].rune != 'S'.as(u32)
     input_hook({ user_data: (^terminal).as(^void) keyboard: { modifiers: TERM_MOD_ALT capabilities: { key_releases: yes ... } ... } ... })
     terminal.paint(40, 16)
-    assert terminal.cells[29].rune == 'S'.as(u32) && terminal.cells[29].ink == INSERT_CARET
+    assert terminal.cells[29].rune == 'S'.as(u32) && terminal.cells[29].ink == ALERT
     assert terminal.cells[39].rune == 'r'.as(u32)
     terminal.paint(12, 16)
     assert terminal.cells[8].rune == 'S'.as(u32) && terminal.cells[11].rune == 'r'.as(u32)
