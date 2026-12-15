@@ -2235,7 +2235,7 @@ test "pane rendering offsets Unicode glyphs, shows only the active caret and sur
     terminal.paint(80, 24)
     assert terminal.cells[39].rune == '│'.as(u32)
     assert terminal.cells[3].rune == 'a'.as(u32) && terminal.cells[43].rune == 'a'.as(u32)
-    assert terminal.cells[3].paper == PAPER && terminal.cells[43].paper == ACCENT
+    assert terminal.cells[3].paper == PAPER && terminal.cells[43].paper == NORMAL_CARET
     assert terminal.cells[5 * 80 + 3].paper == PAPER && terminal.cells[5 * 80 + 43].paper == ACTIVE_PAPER
     terminal.editor.workspace.focus_pane(Direction.Left)
     terminal.paint(80, 24)
@@ -2327,7 +2327,7 @@ test "Markdown panes share revision analysis while retaining caret and narrow st
     interaction.selection.active = 2
     terminal.paint(80, 12)
     assert terminal.cells[3].paper == SELECT && terminal.cells[3].ink == syntax_ink(SyntaxStyle.Heading)
-    assert terminal.cells[5].paper == ACCENT && terminal.cells[5].ink == PAPER
+    assert terminal.cells[5].paper == NORMAL_CARET && terminal.cells[5].ink == PAPER
     interaction.place(^entry.text, entry.text.text().count, no)
     terminal.editor.highlights = no
     revision := entry_syntax_revision(entry)
