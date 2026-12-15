@@ -9,6 +9,65 @@ pub FileMode :: enum {
     Yaml
     CSharp
     Doctor
+    -- Git mode buffers (`*git*`, `*git-log*`, `*git-show*`, `*commit*`).
+    Git
+}
+
+-- Special buffers that ME produces rather than loads from files. The code is
+-- persisted in the continuation snapshot's report flag (0 is an ordinary buffer
+-- and 1 the Doctor report, as before Git mode).
+pub SpecialKind :: enum {
+    None
+    Doctor
+    GitStatus
+    GitLog
+    GitShow
+    Commit
+}
+
+pub special_code :: fn (kind: SpecialKind) -> u64 {
+    return on kind {
+        None       => 0
+        Doctor     => 1
+        GitStatus  => 2
+        GitLog     => 3
+        GitShow    => 4
+        Commit     => 5
+    }
+}
+
+pub special_from_code :: fn (code: u64) -> ?SpecialKind {
+    return on code {
+        0     => SpecialKind.None
+        1     => SpecialKind.Doctor
+        2     => SpecialKind.GitStatus
+        3     => SpecialKind.GitLog
+        4     => SpecialKind.GitShow
+        5     => SpecialKind.Commit
+        else  => nil
+    }
+}
+
+-- Read-only Git reports; `*commit*` is editable.
+pub git_report :: fn (kind: SpecialKind) => kind == SpecialKind.GitStatus || kind == SpecialKind.GitLog || kind == SpecialKind.GitShow
+
+pub special_name :: fn (kind: SpecialKind) -> string {
+    return on kind {
+        None       => ""
+        Doctor     => "*doctor*"
+        GitStatus  => "*git*"
+        GitLog     => "*git-log*"
+        GitShow    => "*git-show*"
+        Commit     => "*commit*"
+    }
+}
+
+test "special buffer kinds round-trip through their continuation codes" {
+    for kind in [SpecialKind.None, SpecialKind.Doctor, SpecialKind.GitStatus, SpecialKind.GitLog, SpecialKind.GitShow, SpecialKind.Commit] {
+        assert special_from_code(special_code(kind^)) == kind^
+    }
+    assert special_from_code(6) == nil
+    assert git_report(SpecialKind.GitShow) && !git_report(SpecialKind.Commit) && !git_report(SpecialKind.Doctor)
 }
 
 pub recognise_mode :: fn (path: string) -> FileMode {
@@ -55,12 +114,13 @@ pub mode_label :: fn (mode: FileMode) -> string {
         Yaml       => "YAML"
         CSharp     => "C#"
         Doctor     => "Doctor"
+        Git        => "Git"
     }
 }
 
 -- Modes a text buffer may select explicitly with :m. Special presentation modes
--- such as Doctor are excluded.
--- :m completion candidates, sorted; "auto" returns to filename detection.
+-- such as Doctor are excluded. :m completion candidates, sorted; "auto" returns
+-- to filename detection.
 pub MODE_NAMES :: [
     "auto",
     "c",
@@ -116,6 +176,7 @@ pub mode_code :: fn (mode: ?FileMode) -> u64 {
             Yaml       => 7
             CSharp     => 8
             Doctor     => 0
+            Git        => 0
         }
 
         else => 0
@@ -199,6 +260,7 @@ pub default_indent :: fn (mode: FileMode) -> usize {
         Json, Yaml  => 2
         CSharp      => 4
         Doctor      => 4
+        Git         => 4
     }
 }
 

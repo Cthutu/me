@@ -156,6 +156,7 @@ these letters remain literal text in Insert and prompts.
 | Space w c | Close the pane, keeping its buffer; the last pane shows an empty unnamed buffer |
 | Space w w | Pick a file, then open it in a new automatic split |
 | Space h/j/k/l or Space + cursor key | Focus the neighbouring pane without wrapping |
+| Normal Space g g / `:git` | Open or refresh the `*git*` status buffer (see [Git mode](#git-mode)) |
 | Ctrl+W | Close the pane, keeping its buffer (as Space w c); in the buffer picker, remove the highlighted saved buffer |
 
 In Normal mode, `gd` or F12 goes to the definition under the cursor in a named Nerd
@@ -457,7 +458,8 @@ cancel the sequence without executing an editing command. Spaces remain ordinary
 text in Insert and prompts. Enhanced key releases and held-key repeats do not
 invoke menu commands. Menu definitions support future nested groups, with path
 headings and Backspace to return to the parent. Space w opens the Windows
-submenu; directional focus also works directly after Space.
+submenu and Space g the Git submenu (g g: status); directional focus also works
+directly after Space.
 
 Discovery includes hidden names and files excluded by `.gitignore`; no ignore
 rules are applied. Symlinks to files and directories are followed. Each opened
@@ -472,6 +474,35 @@ unreadable directories or other discovery limits explicitly mark the list
 **incomplete** and show an error. Available results remain usable.
 Cancellation also works while the discovery helper is blocked; it never waits for
 filesystem traversal to finish before returning input to the editor.
+
+## Git mode
+
+**Space g g** or **`:git`** opens (or refreshes) `*git*`, a Magit-style status
+buffer for the repository that contains the active file, or the startup folder.
+Like `*doctor*` it is a reused, read-only special buffer that refuses `:m` and
+saves. It shows the branch, its upstream with ahead/behind counts, and the
+Unmerged (when present), Staged, Unstaged and Untracked files. Git runs in the
+background without a shell; failures show git's own message.
+
+| Key in `*git*` (Normal) | Action |
+| --- | --- |
+| `s` | Stage the file under the caret, a whole section from its heading, or every file a selection touches |
+| `u` | Unstage staged files |
+| `x` | Discard changes (or delete untracked files) after a Y/N question; unmerged files are refused |
+| Tab | Show or hide the file's diff inline; Tab on a diff line hides it |
+| Enter | Visit the file; on a diff line, visit that line |
+| `r` | Refresh |
+| `c` / `a` | Write a commit / amend the last one in `*commit*` |
+| `l` | Show the last 200 commits in `*git-log*`; Enter there shows one in `*git-show*` |
+| `q` | Close the Git buffer (also `*git-log*` and `*git-show*`) |
+| `?` | Show a popup listing these keys (also in `*git-log*` and `*git-show*`); any key closes it |
+
+Other movement keys work as usual (`l` opens the log instead of moving right).
+`*commit*` is ordinary text and starts in Insert, with `#` comment lines listing
+the staged files. **Ctrl+S** (or `:w`) commits with `git commit -F`, ignoring
+`#` lines; an empty message is refused. Escape then `q`, Space b k or `:kill`
+abort. Diffs colour added lines green, removed lines red and hunk headers cyan.
+Push, pull, branches, stash, hunk staging and gutter markers are not supported yet.
 
 ## Panes
 

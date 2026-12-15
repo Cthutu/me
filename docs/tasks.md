@@ -5,6 +5,25 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T74 — Git mode: a Magit-style status buffer — in progress (branch `git-mode`)
+
+Matt asked on 15 December 2026 for a Git mode in ME and chose a Magit-style
+status buffer (design §"Git mode — agreed 15 December 2026").
+
+- Space g g and `:git` open or refresh the special `*git*` buffer, rooted at
+  the repository top level of the active file's folder (or the startup folder).
+- `*git*` lists the branch, upstream ahead/behind, and Unmerged, Staged,
+  Unstaged and Untracked files. Normal keys: `s` stage, `u` unstage, `x`
+  discard (Y/N), Tab inline diff, Enter visit, `r` refresh, `c` commit, `a`
+  amend, `l` log, `q` close, `?` help popup listing these keys (any key or
+  Escape dismisses it; added at Matt's request the same day).
+- `*commit*` commits on save (`git commit -F`); `*git-log*` and `*git-show*`
+  are read-only, with diff colouring.
+- Git runs asynchronously as an argument vector (no shell) through
+  `ToolProcess`; failures show git's output in the message area.
+- Out of scope this round: push/pull, branches, stash, hunk staging, gutter
+  markers. Not merged or installed until Matt approves the branch.
+
 ## T73 — `G` opens go-to results in a new split — done
 
 Matt asked on 15 December 2026 for `G` to do the same as `g`, but open the

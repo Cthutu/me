@@ -4,6 +4,7 @@ use codec
 use doctor
 use document
 use formatter
+use git
 use keyboard
 use language_syntax
 use line_metadata
@@ -42,7 +43,10 @@ pub SaveTarget :: plex {
 
 pub DocumentEntry :: plex {
     navigation_identity u64   -- Runtime-only identity for unnamed jump targets.
-    report_mode         bool  -- Persisted Doctor presentation and save policy.
+    report_mode         bool  -- Persisted read-only report presentation and
+                              --     save policy.
+    -- Which special buffer this is (Doctor, Git mode); persisted with report_mode.
+    special             SpecialKind
     -- Persisted :m choice; nil follows the filename.
     mode_override       ?FileMode
     text                Document
@@ -244,7 +248,12 @@ impl DocumentEntry {
     pub syntax_style :: fn (self   : ^Self,
                             line   : usize,
                             offset : usize) -> SyntaxStyle {
-        on self.report_mode => return doctor_style(self.text.text()[self.text.line_start(line)..self.text.line_end(line)])
+        on self.special != SpecialKind.None => {
+            text := self.text.text()[self.text.line_start(line)..self.text.line_end(line)]
+            on self.special == SpecialKind.Doctor => return doctor_style(text)
+            on self.special == SpecialKind.Commit => return commit_style(text)
+            return git_style(text, offset, self.special == SpecialKind.GitLog)
+        }
         on self.language_syntax => [cache] return cache.line_style(line, offset)
         on self.python_syntax => [cache] return cache.line_style(line, offset)
         on self.c_syntax => [cache] return cache.line_style(line, offset)
@@ -261,16 +270,25 @@ impl DocumentEntry {
     }
 
     pub file_mode :: fn (self: ^Self) -> FileMode {
-        on self.report_mode => return FileMode.Doctor
+        on self.special == SpecialKind.Doctor => return FileMode.Doctor
+        on self.special != SpecialKind.None   => return FileMode.Git
         on self.mode_override => [mode] return mode
         return recognise_mode(bytes_text(self.path))
     }
 
     pub display_name :: fn (self: ^Self) -> string {
-        on self.report_mode => return "*doctor*"
+        on self.special != SpecialKind.None => return special_name(self.special)
         return on self.path.count == 0 {
             yes   => "[unnamed]"
             else  => bytes_text(self.path)
+        }
+    }
+
+    -- How messages name read-only special buffers.
+    pub report_name :: fn (self: ^Self) -> string {
+        return on git_report(self.special) {
+            yes   => "Git buffers"
+            else  => "Doctor reports"
         }
     }
 
@@ -677,10 +695,8 @@ impl Workspace {
                 yes   => 1
                 else  => 0
             })
-            encoded.number(on entry.report_mode {
-                yes   => 1
-                else  => 0
-            })
+            -- 0 ordinary, 1 Doctor, 2-5 Git mode buffers (see special_code).
+            encoded.number(special_code(entry.special))
             encoded.number(mode_code(entry.mode_override))
             encoded.document(^entry.text)
         }
@@ -815,8 +831,11 @@ impl Workspace {
             on version == "ME/MS1/6" ||
                 version == "ME/MS1/7" => {
                 flag := reader.number()?
-                on flag > 1 => return "Invalid continuation report flag"!
-                entry.report_mode = flag == 1
+                entry.special = on special_from_code(flag) {
+                    kind  => kind
+                    else  => return "Invalid continuation report flag"!
+                }
+                entry.report_mode = entry.special != SpecialKind.None && entry.special != SpecialKind.Commit
             }
             on version == "ME/MS1/7" => {
                 entry.mode_override = mode_from_code(reader.number()?)?
@@ -932,7 +951,7 @@ impl Workspace {
                            document_id : usize,
                            filename    : string) -> SaveTarget\string {
         entry := ^self.documents[document_id]
-        on entry.report_mode => return "Doctor reports cannot be saved"!
+        on entry.report_mode => return scratch.pr($"{entry.report_name()} cannot be saved")!
         path := on filename.count > 0 {
             yes   => absolute_path(scratch, bytes_text(self.folder), expand_home_path(scratch, filename)?)
             else  => bytes_text(entry.path)

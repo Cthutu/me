@@ -16,6 +16,10 @@ pub SyntaxStyle :: enum {
     Comment
     Operator
     DoctorFailure
+    -- Git mode diffs: added and removed lines, and hunk headers.
+    DiffAdded
+    DiffRemoved
+    DiffHunk
 }
 
 -- Byte offsets relative to the owning source line; end is exclusive.

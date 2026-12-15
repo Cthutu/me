@@ -38,6 +38,7 @@ COMMAND_NAMES :: [
     "doctor",
     "e",
     "files",
+    "git",
     "keys",
     "kill",
     "kill!",
@@ -176,9 +177,7 @@ impl PromptCompletion {
 
     -- Fixed words such as mode names, matched case-insensitively. Tab cycles
     -- through them like command names.
-    pub words :: fn (self   : ^Self,
-                     names  : []string,
-                     prefix : string) {
+    pub words :: fn (self: ^Self, names: []string, prefix: string) {
         self.reset()
         self.command_mode = yes
         self.subject = CompletionSubject.Modes

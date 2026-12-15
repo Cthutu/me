@@ -14,6 +14,7 @@ use doctor
 use document
 use file_picker
 use formatter
+use git
 use indentation
 use json
 use key_diagnostics
@@ -222,6 +223,13 @@ pub Editor :: plex {
     assist_mode               FileMode
     output_job                ToolProcess
     doctor_job                Doctor
+    -- Git mode (T74): queued git processes and the `*git*` line map.
+    git                       GitSession
+    -- The x discard question is pending; it shares close_pending's Y/N flow.
+    git_confirm               bool
+    git_question              [..]u8
+    -- `?` in a Git buffer shows the key help popup; any key closes it.
+    git_help                  bool
     output_command            [..]u8
     output_visible            bool
     buffer_information        bool
@@ -300,6 +308,8 @@ impl Editor {
         self.csharp_language.release()
         self.output_job.release()
         self.doctor_job.release()
+        self.git.release()
+        self.git_question.free()
         self.output_command.free()
         self.workspace.release()
         self.completion.release()
@@ -376,7 +386,7 @@ impl Editor {
     pub show_doctor_report :: fn (self: ^Self) {
         target := self.workspace.documents.count
         for id, entry in self.workspace.documents {
-            on entry.report_mode => {
+            on entry.special == SpecialKind.Doctor => {
                 target = id
                 break
             }
@@ -393,6 +403,7 @@ impl Editor {
         }
         entry := self.workspace.active_document()
         entry.report_mode = yes
+        entry.special = SpecialKind.Doctor
         entry.mode_override = nil
         entry.text.read_only = yes
         on entry.text.load(bytes_text(self.doctor_job.report)) {
@@ -452,7 +463,7 @@ impl Editor {
                                   scratch : ^arena,
                                   name    : string) -> void\string {
         entry := self.workspace.active_document()
-        on entry.report_mode => return "Doctor reports cannot change mode"!
+        on entry.report_mode => return scratch.pr($"{entry.report_name()} cannot change mode")!
         on name.count == 0 => {
             source := on entry.mode_override {
                 _mode  => "selected with :m"
@@ -2205,6 +2216,10 @@ impl Editor {
     }
 
     show_close_confirmation :: fn (self: ^Self, scratch: ^arena) {
+        on self.git_confirm => {
+            self.tell(bytes_text(self.git_question))
+            return
+        }
         for entry in self.workspace.documents {
             on entry.navigation_identity == self.close_identity => {
                 self.tell(scratch.pr($"Discard unsaved changes and close {display_text(scratch, entry.display_name(), single_line = yes)}? Y/N"))
@@ -2214,6 +2229,10 @@ impl Editor {
     }
 
     confirm_close :: fn (self: ^Self, scratch: ^arena, rune: u32) -> void\string {
+        on self.git_confirm => {
+            self.confirm_git(scratch, rune)
+            return
+        }
         on rune == 27 ||
             rune == 'n'.as(u32) ||
             rune == 'N'.as(u32) => {
@@ -2577,6 +2596,10 @@ impl Editor {
             }
             return
         }
+        on command == "git" => {
+            self.open_git(scratch)
+            return
+        }
         on command == "diagnostics" => {
             self.open_lsp_issues()
             return
@@ -2736,8 +2759,11 @@ impl Editor {
             verb != "w!" => return "Unknown "
             +"command"!
         id := self.workspace.active_view().document_id
-        on self.workspace.documents[id].report_mode => return "Doctor reports "
-            +"cannot be saved"!
+        on self.workspace.documents[id].special == SpecialKind.Commit => {
+            self.commit_now(scratch)?
+            return
+        }
+        on self.workspace.documents[id].report_mode => return scratch.pr($"{self.workspace.documents[id].report_name()} cannot be saved")!
         on filename.count == 0 &&
             self.workspace.documents[id].path.count == 0 => {
             self.prompt_open(':'.as(u32), initial = "w ")
@@ -3958,6 +3984,37 @@ impl Editor {
                 else                         => return
             }
         }
+        -- Git mode: Tab and Enter act on the `*git*`/`*git-log*` line; saving
+        -- `*commit*` commits.
+        on git_report(entry.special) => {
+            on command {
+                Tab => {
+                    self.git_tab(scratch)?
+                    return
+                }
+
+                InsertText(text) => {
+                    on text == "\n" => {
+                        self.git_enter(scratch)?
+                        return
+                    }
+                }
+
+                else => {
+                }
+            }
+        }
+        on entry.special == SpecialKind.Commit => {
+            on command {
+                Save => {
+                    self.commit_now(scratch)?
+                    return
+                }
+
+                else => {
+                }
+            }
+        }
         on entry.report_mode => {
             on command {
                 EnterInsert(_),
@@ -3976,10 +4033,9 @@ impl Editor {
                 Change,
                 ChangeLine,
                 ReplaceCharacters { count: _, rune: _ },
-                MoveSelection { backwards: _, count: _ } => return "Doctor "
-                    +"reports are read-only"!
+                MoveSelection { backwards: _, count: _ } => return scratch.pr($"{entry.report_name()} are read-only")!
 
-                Save => return "Doctor reports cannot be saved"!
+                Save => return scratch.pr($"{entry.report_name()} cannot be saved")!
 
                 else => {
                 }
@@ -4682,6 +4738,13 @@ impl Editor {
 
                 LspIssues => self.open_lsp_issues()
 
+                OpenGit => {
+                    self.cancel_leader()
+                    scratch : arena
+                    defer scratch.done()
+                    self.open_git(^scratch)
+                }
+
                 BufferInfo, BufferDiagnostics => {
                     self.open_lsp_issues()
                     self.buffer_information = entry.operation == LeaderOperation.BufferInfo
@@ -4755,12 +4818,26 @@ impl Editor {
     }
 
     pub key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
+        on self.git_help => {
+            on key.action != TermKeyAction.Release => {
+                self.git_help = no
+                self.dirty = yes
+                self.suppress_character = key.character != nil
+            }
+            return
+        }
         on self.close_pending => {
             on key.action != TermKeyAction.Release &&
                 key.scan_code == TermScanCode.Escape => {
-                self.close_pending = no
                 self.suppress_character = key.character != nil
-                self.tell("Close cancelled")
+                on self.git_confirm {
+                    yes => self.confirm_git(scratch, 27)
+
+                    else => {
+                        self.close_pending = no
+                        self.tell("Close cancelled")
+                    }
+                }
             }
             return
         }
@@ -5218,6 +5295,12 @@ impl Editor {
             self.suppress_character = no
             return
         }
+        -- Traditional terminals deliver keys only as characters.
+        on self.git_help => {
+            self.git_help = no
+            self.dirty = yes
+            return
+        }
         on self.close_pending => {
             on self.confirm_close(scratch, rune) {
                 _ok => {
@@ -5347,6 +5430,27 @@ impl Editor {
             self.leader_prefix = ""
             return
         }
+        -- Git mode letters (s, u, x, c, a, l, r, q) in Normal, before the
+        -- ordinary Normal bindings; any pending prefix or count keeps priority.
+        special := self.workspace.active_document().special
+        on self.prompt_kind == 0 &&
+            text_view.interaction.state == Interaction.Normal &&
+            !text_view.keyboard.suppress_text &&
+            text_view.keyboard.count == 0 &&
+            !text_view.keyboard.replace_pending &&
+            !text_view.keyboard.goto_pending &&
+            !text_view.keyboard.viewport_pending &&
+            special != SpecialKind.None &&
+            special != SpecialKind.Doctor => {
+            on self.git_key(scratch, rune) {
+                handled => on handled => return
+
+                error! => {
+                    self.tell(error)
+                    return
+                }
+            }
+        }
         suppressed := text_view.keyboard.suppress_text
         state      := text_view.interaction.state
 
@@ -5400,6 +5504,803 @@ impl Editor {
                 }
             }
         }
+    }
+
+    -- ---------------------------------------------------------------------
+    -- Git mode (T74). Git runs as queued asynchronous steps (see GitSession
+    -- in git.n); these functions queue them, react when they finish and keep
+    -- the special buffers up to date.
+    -- ---------------------------------------------------------------------
+
+    -- The folder whose repository Space g g and :git open. This is the one
+    -- place that chooses it, so project-folder detection can replace it.
+    pub git_lookup_folder :: fn (self: ^Self, scratch: ^arena) -> string {
+        entry := self.workspace.active_document()
+        on entry.special == SpecialKind.None &&
+            entry.path.count > 0 => {
+            path := bytes_text(entry.path)
+            end  := path.count
+
+            for end > 0 &&
+                path[end - 1] != '/' &&
+                path[end - 1] != '\\' {
+                end -= 1
+            }
+            on end > 1 => return scratch.pr(path[..end - 1])
+        }
+        return scratch.pr(bytes_text(self.workspace.folder))
+    }
+
+    -- Queues a root lookup when the repository root is not yet known (for
+    -- example, for Git buffers restored after a restart).
+    ensure_git_root :: fn (self: ^Self, scratch: ^arena) {
+        on self.git.root.count > 0 => return
+        own(^self.git.lookup, self.git_lookup_folder(scratch))
+        _ := self.git.queue(GitPurpose.Root,
+                            ["rev-parse", "--show-toplevel"],
+                            "rev-parse",
+                            no)
+    }
+
+    -- Space g g and :git: open or refresh `*git*`.
+    pub open_git :: fn (self: ^Self, scratch: ^arena) {
+        on !git_report(self.workspace.active_document().special) => self.git.root.clear()
+        self.ensure_git_root(scratch)
+        self.git.queue_refresh(focus = yes)
+        self.advance_git(scratch)
+    }
+
+    -- Starts queued steps until one needs a process or none remain.
+    advance_git :: fn (self: ^Self, scratch: ^arena) {
+        for !self.git.active {
+            step := on self.git.take() {
+                value  => value
+                else   => return
+            }
+            on step.purpose == GitPurpose.Render ||
+                step.purpose == GitPurpose.OpenCommit => {
+                on step.purpose == GitPurpose.Render {
+                    yes   => self.render_git(scratch, step.focus)
+                    else  => self.open_commit(scratch, "", no)
+                }
+                step.release()
+                again
+            }
+            folder := on step.purpose == GitPurpose.Root {
+                yes   => bytes_text(self.git.lookup)
+                else  => bytes_text(self.git.root)
+            }
+            on folder.count == 0 => {
+                step.release()
+                self.git.clear_steps()
+                self.tell("Git repository root is unknown; use :git")
+                return
+            }
+            arguments : [..]string
+            defer arguments.free()
+            unpack_arguments(bytes_text(step.arguments), ^arguments)
+            -- Fixed options keep output plain and paths unquoted.
+            command : [..]string
+            defer command.free()
+            for argument in ["git", "-C", folder, "-c", "color.ui=never", "-c", "core.quotepath=false"] {
+                command.push(argument^)
+            }
+            for argument in arguments {
+                command.push(argument^)
+            }
+            on self.git.process.start(scratch, command[..]) {
+                _started => {
+                    self.git.current = step
+                    self.git.active = yes
+                }
+
+                error! => {
+                    step.release()
+                    self.git.clear_steps()
+                    self.tell(scratch.pr($"Cannot run git: {error}"))
+                    return
+                }
+            }
+        }
+    }
+
+    -- Called every frame: finishes the running step and starts the next.
+    pub poll_git :: fn (self: ^Self, scratch: ^arena) {
+        on self.git.active => {
+            self.git.process.poll()
+            on self.git.process.running => return
+            self.git.active = no
+            step := self.git.current
+            self.git.current = GitStep { ... }
+            defer step.release()
+            self.finish_git(scratch, ^step)
+        }
+        self.advance_git(scratch)
+    }
+
+    finish_git :: fn (self: ^Self, scratch: ^arena, step: ^GitStep) {
+        code   := self.git.process.code
+        output := bytes_text(self.git.process.output)
+
+        on step.purpose == GitPurpose.Commit => remove_file(scratch, bytes_text(self.git.message_path))
+        on code != 0 &&
+            !(step.tolerate && code == 1) => {
+            -- A failure drops the rest of the request.
+            self.git.clear_steps()
+            self.git.restore = no
+            on step.purpose == GitPurpose.Root {
+                yes   => self.tell(scratch.pr($"Not in a Git repository: {display_text(scratch, bytes_text(self.git.lookup), single_line = yes)} ({first_line(scratch, output)})"))
+                else  => self.tell(failure_text(scratch, step.action, output, code))
+            }
+            return
+        }
+        on step.purpose {
+            Root => own(^self.git.root, output.trim())
+
+            Status => {
+                -- Entries borrow status_bytes, so forget them before replacing it.
+                self.git.status.reset()
+                own(^self.git.status_bytes, output)
+                parse_status(bytes_text(self.git.status_bytes),
+                             ^self.git.status)
+                -- Drop open diffs whose file left that section.
+                kept : usize = 0
+                for index in [0 .. self.git.diffs.count] {
+                    diff    := self.git.diffs[index]
+                    present := no
+
+                    for entry in self.git.status.entries {
+                        on entry.section == diff.section &&
+                            entry.path == bytes_text(diff.path) => present = yes
+                    }
+                    on present {
+                        yes => {
+                            self.git.diffs[kept] = diff
+                            kept += 1
+                        }
+
+                        else => diff.release()
+                    }
+                }
+                self.git.diffs.resize_undefined_to(kept)
+                -- Refetch the remaining diffs before the queued redraw.
+                index := self.git.diffs.count
+                for index > 0 {
+                    index -= 1
+                    for entry in self.git.status.entries {
+                        on entry.section == self.git.diffs[index].section &&
+                            entry.path == bytes_text(self.git.diffs[index].path) => {
+                            self.git.queue_diff(entry^, yes)
+                            break
+                        }
+                    }
+                }
+            }
+
+            Diff => on find_diff(self.git.diffs[..], step.section, bytes_text(step.key)) => [found] own(^self.git.diffs[found].text, output)
+
+            Log => {
+                _ := self.show_special(scratch,
+                                       SpecialKind.GitLog,
+                                       clean_text(scratch, output),
+                                       yes,
+                                       yes)
+            }
+
+            Show => {
+                _ := self.show_special(scratch,
+                                       SpecialKind.GitShow,
+                                       clean_text(scratch, output),
+                                       yes,
+                                       yes)
+            }
+
+            LastMessage => self.open_commit(scratch, output, yes)
+
+            Commit => {
+                for id, entry in self.workspace.documents {
+                    on entry.special == SpecialKind.Commit => {
+                        on self.workspace.kill_document(id, yes) {
+                            _killed => {
+                            }
+
+                            _error! => {
+                            }
+                        }
+                        break
+                    }
+                }
+                self.workspace.active_view().interaction.state = Interaction.Normal
+                self.changed()
+                self.tell(scratch.pr($"Committed: {first_line(scratch, output)}"))
+                for entry in self.workspace.documents {
+                    on entry.special == SpecialKind.GitStatus => {
+                        self.git.queue_refresh()
+                        break
+                    }
+                }
+            }
+
+            else => {
+            }
+        }
+    }
+
+    -- Loads text into the special buffer of `kind`. With `focus` the buffer is
+    -- created when missing and shown in the focused pane; without it, only an
+    -- existing buffer is updated. `top` moves its carets to the first line;
+    -- otherwise each view keeps its caret line. Returns no when nothing was
+    -- loaded.
+    show_special :: fn (self    : ^Self,
+                        scratch : ^arena,
+                        kind    : SpecialKind,
+                        text    : string,
+                        focus   : bool,
+                        top     : bool) -> bool {
+        target := self.workspace.documents.count
+        for id, entry in self.workspace.documents {
+            on entry.special == kind => {
+                target = id
+                break
+            }
+        }
+        on target == self.workspace.documents.count {
+            yes => {
+                on !focus => return no
+                self.workspace.add_empty()
+                target = self.workspace.active_view().document_id
+            }
+
+            else => on focus &&
+                self.workspace.active_view().document_id != target => {
+                on !self.workspace.focus_document(target) => {
+                    self.tell(scratch.pr($"Cannot focus {special_name(kind)}"))
+                    return no
+                }
+            }
+        }
+        entry := ^self.workspace.documents[target]
+        -- Remember each view's caret line so that a refresh keeps its place.
+        carets : [..]usize
+        defer carets.free()
+        for view in self.workspace.views {
+            line : usize = 0
+            on view.document_id == target => {
+                (caret_line, _column) := cursor_coordinates(^entry.text,
+                                   view.interaction.selection.active)
+                line = caret_line
+            }
+            carets.push(line)
+        }
+        entry.special = kind
+        entry.report_mode = kind != SpecialKind.Commit
+        entry.mode_override = nil
+        entry.text.read_only = no
+        on entry.text.load(text) {
+            _loaded => {
+            }
+
+            _error! => {
+                self.tell(scratch.pr($"Cannot load {special_name(kind)}"))
+                return no
+            }
+        }
+        entry.text.read_only = entry.report_mode
+        last := entry.text.lines.count - 1
+        for id, view in self.workspace.views {
+            on view.document_id != target => again
+            line := on top || carets[id] > last {
+                yes => on top { yes => 0 else => last }
+
+                else => carets[id]
+            }
+            view.interaction.place(^entry.text, entry.text.line_start(line), no)
+            view.interaction.state = Interaction.Normal
+            on top => {
+                view.interaction.top = 0
+                view.interaction.horizontal = 0
+            }
+        }
+        self.dirty = yes
+        self.changed_at = now()
+        return yes
+    }
+
+    -- Redraws `*git*` from the latest status and open diffs.
+    render_git :: fn (self: ^Self, scratch: ^arena, focus: bool) {
+        text : [..]u8
+        defer text.free()
+        render_status(scratch,
+                      ^self.git.status,
+                      bytes_text(self.git.root),
+                      self.git.diffs[..],
+                      ^text,
+                      ^self.git.lines)
+        restore := self.git.restore
+        self.git.restore = no
+        on !self.show_special(scratch, SpecialKind.GitStatus, bytes_text(text), focus, no) => return
+        for id, entry in self.workspace.documents {
+            on entry.special != SpecialKind.GitStatus => again
+            self.git.rendered = entry.text.storage.revision()
+            -- After s/u/x, return to the same place in the section acted on.
+            on restore &&
+                self.workspace.active_view().document_id == id => {
+                found : ?usize = nil
+                seen  : usize  = 0
+
+                for line, info in self.git.lines {
+                    on info.section != self.git.restore_in => again
+                    on info.kind == GitLineKind.Section &&
+                        found == nil => found = line
+                    on info.kind == GitLineKind.File => {
+                        on seen <= self.git.restore_at => found = line
+                        seen += 1
+                    }
+                }
+                on found => [line] self.workspace.active_view().interaction.place(^entry.text, entry.text.line_start(line), no)
+            }
+            break
+        }
+    }
+
+    -- The `*git*` line map is only meaningful for the text it was built for.
+    git_lines_current :: fn (self: ^Self, scratch: ^arena) -> bool {
+        entry := self.workspace.active_document()
+        on entry.special == SpecialKind.GitStatus &&
+            self.git.lines.count > 0 &&
+            entry.text.storage.revision() == self.git.rendered => return yes
+        self.ensure_git_root(scratch)
+        self.git.queue_refresh()
+        self.advance_git(scratch)
+        self.tell("Refreshing *git*; try again when it updates")
+        return no
+    }
+
+    -- The caret's `*git*` line, and the first and last lines that the
+    -- selection (or just the caret) covers.
+    git_line_range :: fn (self: ^Self) -> (usize, usize, usize) {
+        doc       := ^self.workspace.active_document().text
+        selection := self.workspace.active_view().interaction.selection
+
+        (caret, _caret_column) := cursor_coordinates(doc, selection.active)
+        on selection.empty() => return (caret, caret, caret)
+        low := on selection.anchor < selection.active {
+            yes   => selection.anchor
+            else  => selection.active
+        }
+        high := on selection.anchor < selection.active {
+            yes   => selection.active
+            else  => selection.anchor
+        }
+        (first, _first_column) := cursor_coordinates(doc, low)
+        (last, last_column) := cursor_coordinates(doc, high)
+        -- A selection that ends at a line start does not include that line.
+        on last_column == 0 && last > first => last -= 1
+        return (caret, first, last)
+    }
+
+    -- Marks the status entries that s/u/x act on: files, diff lines' files
+    -- and whole sections under headings, for the caret or selection lines.
+    git_targets :: fn (self: ^Self, chosen: ^[..]bool) {
+        chosen.clear()
+        for _ in self.git.status.entries {
+            chosen.push(no)
+        }
+        (caret, first, last) := self.git_line_range()
+        on caret < self.git.lines.count => {
+            info := self.git.lines[caret]
+            on info.kind != GitLineKind.Other => {
+                -- Remember the caret's place for after the refresh.
+                self.git.restore = yes
+                self.git.restore_in = info.section
+                self.git.restore_at = 0
+                on info.kind != GitLineKind.Section => {
+                    for index, entry in self.git.status.entries {
+                        on index < info.entry &&
+                            entry.section == info.section => self.git.restore_at += 1
+                    }
+                }
+            }
+        }
+        for line in [first .. last + 1] {
+            on line >= self.git.lines.count => break
+            info := self.git.lines[line]
+            on info.kind {
+                File, Diff => chosen^[info.entry] = yes
+
+                Section => {
+                    for index, entry in self.git.status.entries {
+                        on entry.section == info.section => chosen^[index] = yes
+                    }
+                }
+
+                else => {
+                }
+            }
+        }
+    }
+
+    -- s, u and x in `*git*`.
+    git_change :: fn (self: ^Self, scratch: ^arena, key: u32) -> void\string {
+        on !self.git_lines_current(scratch) => return
+        chosen : [..]bool
+        defer chosen.free()
+        self.git_targets(^chosen)
+        entries              := self.git.status.entries[..]
+        paths   : [..]string
+
+        defer paths.free()
+        on key == 's'.as(u32) => {
+            for index, entry in entries {
+                on chosen[index] &&
+                    entry.section != GitSection.Staged => paths.push(entry.path)
+            }
+            on paths.count == 0 => {
+                self.git.restore = no
+                return "Nothing to stage here"!
+            }
+            self.queue_paths(GitPurpose.Change,
+                             ["add", "-A", "--"],
+                             paths[..],
+                             "add")
+            self.git.queue_refresh()
+            self.advance_git(scratch)
+            return
+        }
+        on key == 'u'.as(u32) => {
+            for index, entry in entries {
+                on chosen[index] &&
+                    entry.section == GitSection.Staged => {
+                    paths.push(entry.path)
+                    on entry.original.count > 0 => paths.push(entry.original)
+                }
+            }
+            on paths.count == 0 => {
+                self.git.restore = no
+                return "Nothing staged here to unstage"!
+            }
+            -- Before the first commit there is no HEAD to restore from.
+            on self.git.status.initial {
+                yes => self.queue_paths(GitPurpose.Change, ["rm", "--cached", "-r", "-q", "--"], paths[..], "rm")
+
+                else => self.queue_paths(GitPurpose.Change, [
+                    "restore",
+                    "--stag"
+                        +"ed",
+                    "--",
+                ], paths[..], "restore")
+            }
+            self.git.queue_refresh()
+            self.advance_git(scratch)
+            return
+        }
+        -- x: discard after confirmation. Unmerged files need resolving first.
+        unstaged  : [..]string
+        untracked : [..]string
+        added     : [..]string
+        restored  : [..]string
+
+        defer unstaged.free()
+        defer untracked.free()
+        defer added.free()
+        defer restored.free()
+        name          := ""
+        total : usize = 0
+
+        for index, entry in entries {
+            on !chosen[index] => again
+            on entry.section {
+                Unmerged => {
+                    self.git.restore = no
+                    return "Resolve or stage unmerged files before discarding"!
+                }
+
+                Unstaged   => unstaged.push(entry.path)
+                Untracked  => untracked.push(entry.path)
+
+                Staged => {
+                    -- New paths (added, renamed or copied) have nothing in
+                    -- HEAD to return to, so they are removed instead.
+                    on entry.code == "A" || entry.code == "R" || entry.code == "C" {
+                        yes   => added.push(entry.path)
+                        else  => restored.push(entry.path)
+                    }
+                    on entry.code == "R" => restored.push(entry.original)
+                }
+            }
+            name  = entry.path
+            total += 1
+        }
+        on total == 0 => {
+            self.git.restore = no
+            return "Nothing to discard here"!
+        }
+        on self.git.status.initial &&
+            restored.count > 0 => {
+            self.git.restore = no
+            return "Nothing to restore before the first commit; unstage instead"!
+        }
+        self.git.clear_confirm()
+        start := self.git.steps.count
+        on restored.count > 0 => self.queue_paths(GitPurpose.Change, ["restore", "--staged", "--worktree", "--source=HEAD", "--"], restored[..], "restore")
+        on added.count > 0 => self.queue_paths(GitPurpose.Change, ["rm", "-f", "-q", "--"], added[..], "rm")
+        on unstaged.count > 0 => self.queue_paths(GitPurpose.Change, ["restore", "--"], unstaged[..], "restore")
+        on untracked.count > 0 => self.queue_paths(GitPurpose.Change, ["clean", "-f", "-d", "-q", "--"], untracked[..], "clean")
+        -- Hold the new steps back until the answer.
+        for index in [start .. self.git.steps.count] {
+            self.git.confirm.push(self.git.steps[index])
+        }
+        self.git.steps.resize_undefined_to(start)
+        shown := display_text(scratch, name, single_line = yes)
+        question := on {
+            total == 1 && untracked.count == 1  => scratch.pr($"Delete untracked {shown}? Y/N")
+            total == 1                          => scratch.pr($"Discard changes to {shown}? Y/N")
+            untracked.count > 0                 => scratch.pr($"Discard changes to {total} files, deleting {untracked.count} untracked? Y/N")
+            else                                => scratch.pr($"Discard changes to {total} files? Y/N")
+        }
+        own(^self.git_question, question)
+        self.git_confirm = yes
+        self.close_pending = yes
+        self.tell(question)
+    }
+
+    -- Queues one step of `prefix` followed by `paths`.
+    queue_paths :: fn (self    : ^Self,
+                       purpose : GitPurpose,
+                       prefix  : []string,
+                       paths   : []string,
+                       action  : string) {
+        arguments : [..]string
+        defer arguments.free()
+        for argument in prefix {
+            arguments.push(argument^)
+        }
+        for path in paths {
+            arguments.push(path^)
+        }
+        _ := self.git.queue(purpose, arguments[..], action, no)
+    }
+
+    -- The answer to x's Y/N question (Escape also cancels).
+    confirm_git :: fn (self: ^Self, scratch: ^arena, rune: u32) {
+        on rune == 27 ||
+            rune == 'n'.as(u32) ||
+            rune == 'N'.as(u32) => {
+            self.close_pending = no
+            self.git_confirm = no
+            self.git.clear_confirm()
+            self.git.restore = no
+            self.tell("Discard cancelled")
+            return
+        }
+        on rune != 'y'.as(u32) && rune != 'Y'.as(u32) => return
+        self.close_pending = no
+        self.git_confirm = no
+        for step in self.git.confirm {
+            self.git.steps.push(step^)
+        }
+        self.git.confirm.clear()
+        self.git.queue_refresh()
+        self.message.clear()
+        self.advance_git(scratch)
+    }
+
+    -- Tab in `*git*`: show or hide the diff of the file on this line.
+    git_tab :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on self.workspace.active_document().special != SpecialKind.GitStatus => return "Tab toggles diffs in *git*"!
+        on !self.git_lines_current(scratch) => return
+        (caret, _first, _last) := self.git_line_range()
+        on caret >= self.git.lines.count => return "Tab toggles a file's diff"!
+        info := self.git.lines[caret]
+        on info.kind != GitLineKind.File &&
+            info.kind != GitLineKind.Diff => return "Tab toggles a file's diff"!
+        entry := self.git.status.entries[info.entry]
+        on find_diff(self.git.diffs[..], entry.section, entry.path) {
+            found => {
+                self.git.diffs[found].release()
+                for index in [found + 1 .. self.git.diffs.count] {
+                    self.git.diffs[index - 1] = self.git.diffs[index]
+                }
+                _ := self.git.diffs.pop()
+                -- Collapsing from a diff line returns to its file line.
+                on info.kind == GitLineKind.Diff => {
+                    for line, other in self.git.lines {
+                        on other.kind == GitLineKind.File &&
+                            other.entry == info.entry => {
+                            doc := ^self.workspace.active_document().text
+                            self.workspace.active_view().interaction
+                                          .place(doc, doc.line_start(line), no)
+                            break
+                        }
+                    }
+                }
+                self.render_git(scratch, no)
+            }
+
+            else => {
+                diff : GitDiff
+                diff.section = entry.section
+                own(^diff.path, entry.path)
+                self.git.diffs.push(diff)
+                self.ensure_git_root(scratch)
+                self.git.queue_diff(entry, no)
+                render := self.git.queue(GitPurpose.Render, [], "", no)
+                render.focus = no
+                self.advance_git(scratch)
+            }
+        }
+    }
+
+    -- Enter: visit a file from `*git*`, or show a commit from `*git-log*`.
+    git_enter :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        entry := self.workspace.active_document()
+        doc   := ^entry.text
+
+        (caret, _first, _last) := self.git_line_range()
+        on entry.special == SpecialKind.GitLog => {
+            text := doc.text()[doc.line_start(caret)..doc.line_end(caret)]
+            hash := log_hash(text)
+
+            on hash.count == 0 => return "No commit on this line"!
+            self.ensure_git_root(scratch)
+            _ := self.git.queue(GitPurpose.Show,
+                                ["show", "--no-color", "--stat", "--patch", hash],
+                                "show",
+                                no)
+            self.advance_git(scratch)
+            return
+        }
+        on entry.special != SpecialKind.GitStatus => return "q closes this "
+            +"buffer"!
+        on !self.git_lines_current(scratch) => return
+        on caret >= self.git.lines.count => return "No file on this line"!
+        info := self.git.lines[caret]
+        on info.kind != GitLineKind.File &&
+            info.kind != GitLineKind.Diff => return "No file on this line"!
+        path := scratch.pr($"{bytes_text(self.git.root)}/{self.git.status.entries[info.entry].path}")
+        on metadata(scratch, path) == nil => return "That file no longer "
+            +"exists in the working tree"!
+        self.workspace.open_file(scratch, path)?
+        opened := ^self.workspace.active_document().text
+        view   := ^self.workspace.active_view().interaction
+        line   := on info.target > 0 { yes => info.target - 1 else => 0 }
+
+        on line >= opened.lines.count => line = opened.lines.count - 1
+        view.state = Interaction.Normal
+        view.place(opened, opened.line_start(line), no)
+        self.changed()
+    }
+
+    -- Opens `*commit*` in Insert with the message and a comment summary.
+    open_commit :: fn (self    : ^Self,
+                       scratch : ^arena,
+                       message : string,
+                       amend   : bool) {
+        self.git.amend = amend
+        text := commit_template(scratch, message, amend, ^self.git.status)
+        on !self.show_special(scratch, SpecialKind.Commit, text, yes, yes) => return
+        self.workspace.active_view().interaction.state = Interaction.Insert
+        self.tell(on amend {
+            yes   => "Amending: Ctrl+S commits; Escape then q aborts"
+            else  => "Ctrl+S commits; Escape then q aborts"
+        })
+    }
+
+    -- Ctrl+S or :w in `*commit*`.
+    pub commit_now :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        message := commit_message(scratch,
+                                  self.workspace.active_document().text.text())
+        on message.count == 0 => return "Empty commit message; write it above "
+            +"the # lines"!
+        path := commit_message_path(scratch)
+        atomic_write(scratch, path, message, yes)?
+        own(^self.git.message_path, path)
+        self.ensure_git_root(scratch)
+        -- The comment note decides, so a restored *commit* still amends.
+        self.git.amend = commit_amends(self.workspace.active_document().text.text())
+        on self.git.amend {
+            yes => {
+                _ := self.git.queue(GitPurpose.Commit,
+                                    ["commit", "--amend", "-F", path],
+                                    "commit",
+                                    no)
+            }
+
+            else => {
+                _ := self.git.queue(GitPurpose.Commit,
+                                    ["commit", "-F", path],
+                                    "commit",
+                                    no)
+            }
+        }
+        self.tell("Committing…")
+        self.advance_git(scratch)
+    }
+
+    -- Git mode's Normal letters. Returns no to let a letter keep its usual
+    -- meaning (for example in `*commit*`, where only q differs).
+    git_key :: fn (self: ^Self, scratch: ^arena, rune: u32) -> bool\string {
+        kind := self.workspace.active_document().special
+        on kind == SpecialKind.Commit => {
+            on rune != 'q'.as(u32) => return no
+            self.close_buffer(scratch, force = yes, normalise = yes)?
+            self.tell("Commit aborted")
+            return yes
+        }
+        on rune == 'q'.as(u32) => {
+            self.close_buffer(scratch, force = yes, normalise = yes)?
+            return yes
+        }
+        on rune == '?'.as(u32) => {
+            self.git_help = yes
+            self.dirty = yes
+            return yes
+        }
+        on kind == SpecialKind.GitLog &&
+            rune == 'r'.as(u32) => {
+            self.ensure_git_root(scratch)
+            self.queue_log()
+            self.advance_git(scratch)
+            return yes
+        }
+        on kind != SpecialKind.GitStatus => return no
+        on rune {
+            's'.as(u32), 'u'.as(u32), 'x'.as(u32) => self.git_change(scratch, rune)?
+
+            'r'.as(u32) => {
+                self.ensure_git_root(scratch)
+                self.git.queue_refresh()
+                self.advance_git(scratch)
+            }
+
+            'l'.as(u32) => {
+                self.ensure_git_root(scratch)
+                self.queue_log()
+                self.advance_git(scratch)
+            }
+
+            'c'.as(u32), 'a'.as(u32) => {
+                for id, entry in self.workspace.documents {
+                    on entry.special == SpecialKind.Commit => {
+                        _ := self.workspace.focus_document(id)
+                        self.tell("*commit* is already open")
+                        return yes
+                    }
+                }
+                on rune == 'a'.as(u32) &&
+                    self.git.status.initial => return "Nothing to amend: no "
+                    +"commits yet"!
+                -- Refresh first so the comment lists what will be committed.
+                self.ensure_git_root(scratch)
+                _ := self.git.queue(GitPurpose.Status,
+                                    ["status", "--porcelain=v2", "--branch", "-z"],
+                                    "status",
+                                    no)
+                on rune == 'a'.as(u32) {
+                    yes => {
+                        _ := self.git.queue(GitPurpose.LastMessage,
+                                            ["log", "-1", "--format=%B"],
+                                            "log",
+                                            no)
+                    }
+
+                    else => {
+                        _ := self.git.queue(GitPurpose.OpenCommit, [], "", no)
+                    }
+                }
+                self.advance_git(scratch)
+            }
+
+            else => return no
+        }
+        return yes
+    }
+
+    queue_log :: fn (self: ^Self) {
+        _ := self.git.queue(GitPurpose.Log,
+                            ["log", "--oneline", "--decorate", "-n", "200"],
+                            "log",
+                            no)
     }
 
     pub tick :: fn (self: ^Self, scratch: ^arena) {
@@ -5645,7 +6546,7 @@ test {
         own(^editor.workspace.folder, "/no-such-completion-folder")
         editor.prompt_open(':'.as(u32))
         editor.execute(^scratch, Command.Tab)?
-        assert editor.completion.active && editor.completion.items.count == 21
+        assert editor.completion.active && editor.completion.items.count == 22
         assert bytes_text(editor.prompt) == ""
         editor.prompt_insert("e")
         assert bytes_text(editor.prompt) == "e"
@@ -9793,4 +10694,446 @@ test "code actions resolve lazily and run commands that apply server edits" {
         +"expression"
 
     assert editor.actions.stage == CodeActionStage.Idle
+}
+
+test {
+
+    -- Git mode tests run real git in a scratch repository under _tmp.
+    git_test_run :: fn (scratch: ^arena, arguments: []string) -> string {
+        process : ToolProcess
+        defer process.release()
+        on process.start(scratch, arguments) {
+            _started => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        started := now()
+        for process.running &&
+            elapsed(started, now()) < from_ms(20000) {
+            process.poll()
+            sleep_ms(1)
+        }
+        assert !process.running && process.code == 0, bytes_text(process.output)
+        return scratch.pr(bytes_text(process.output))
+    }
+
+    -- Polls until every queued git step has finished.
+    git_test_wait :: fn (editor: ^Editor, scratch: ^arena) {
+        started := now()
+        for (editor.git.active ||
+                editor.git.steps.count > 0) &&
+            elapsed(started, now()) < from_ms(20000) {
+            editor.poll_git(scratch)
+            sleep_ms(1)
+        }
+        assert !editor.git.active && editor.git.steps.count == 0
+    }
+
+    -- Puts the caret on the `*git*` line of `path` in `section`.
+    git_test_select :: fn (editor: ^Editor, section: GitSection, path: string) {
+        for line, info in editor.git.lines {
+            on info.kind == GitLineKind.File &&
+                info.section == section &&
+                editor.git.status.entries[info.entry].path == path => {
+                doc := ^editor.workspace.active_document().text
+                editor.workspace.active_view().interaction
+                                .place(doc, doc.line_start(line), no)
+                return
+            }
+        }
+        assert no, path
+    }
+
+    git_test_has :: fn (text: string, part: string) -> bool {
+        on part.count > text.count => return no
+        for start in [0 .. text.count - part.count + 1] {
+            on text[start..start + part.count] == part => return yes
+        }
+        return no
+    }
+
+}
+
+test {
+
+    exercise_git_mode :: fn () -> void\string {
+        scratch : arena
+        defer scratch.done()
+        startup := cwd(^scratch)?
+        folder  := scratch.pr($"{startup}/_tmp/git-mode-{now().as(u64)}")
+
+        assert make_directory(^scratch, "_tmp")
+        assert make_directory(^scratch, folder)
+        _ := git_test_run(^scratch,
+                          ["git", "-C", folder, "init", "-q", "-b", "main"])
+        for setting in [
+    ["user.email", "me@example.invalid"],
+    [
+        "user.name",
+        "ME"
+            +" tests",
+    ],
+    ["commit.gpgsign", "false"],
+] {
+            _ := git_test_run(^scratch,
+                              ["git", "-C", folder, "config", setting^[0], setting^[1]])
+        }
+        atomic_write(^scratch, scratch.pr($"{folder}/a.txt"), """
+            one
+            two
+            three
+            """, no)?
+        _ := git_test_run(^scratch, ["git", "-C", folder, "add", "a.txt"])
+        _ := git_test_run(^scratch, ["git", "-C", folder, "commit", "-q", "-m", "First"])
+
+        atomic_write(^scratch, scratch.pr($"{folder}/a.txt"), """
+            one
+            TWO
+            three
+            """, yes)?
+        atomic_write(^scratch, scratch.pr($"{folder}/b.txt"), """
+            untracked
+            """, no)?
+
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        own(^editor.workspace.folder, folder)
+        editor.workspace.add_empty()
+        on editor.execute(^scratch, Command.CommandLine("git")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        git_test_wait(^editor, ^scratch)
+        entry := editor.workspace.active_document()
+        assert entry.display_name() == "*git*" && entry.text.read_only && entry.file_mode() == FileMode.Git
+        status := entry.text.text()
+        assert git_test_has(status, """
+            Head: main
+            """),
+            status
+        assert git_test_has(status, """
+            Unstaged changes (1)
+              modified        a.txt
+            """),
+            status
+        assert git_test_has(status, """
+            Untracked files (1)
+              b.txt
+            """),
+            status
+
+        -- s stages the file under the caret; the caret stays in Unstaged.
+        git_test_select(^editor, GitSection.Unstaged, "a.txt")
+        editor.character(^scratch, 's'.as(u32))
+        git_test_wait(^editor, ^scratch)
+        status = editor.workspace.active_document().text.text()
+        assert git_test_has(status, """
+            Staged changes (1)
+              modified        a.txt
+            """),
+            status
+        assert git_test_has(status, """
+            Unstaged changes (0)
+            """),
+            status
+
+        -- Tab shows the staged diff with its hunk; Enter on a diff line visits it.
+        git_test_select(^editor, GitSection.Staged, "a.txt")
+        on editor.execute(^scratch, Command.Tab) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        git_test_wait(^editor, ^scratch)
+        status = editor.workspace.active_document().text.text()
+        assert git_test_has(status, """
+              modified        a.txt
+            @@ -1,3 +1,3 @@
+             one
+            -two
+            +TWO
+             three
+            """),
+            status
+        assert editor.workspace.active_document().syntax_style(editor.workspace.active_document().text.lines.count - 1, 0) == SyntaxStyle.Text
+        -- Enter on the added line visits the file at that line.
+        doc := ^editor.workspace.active_document().text
+        (caret, _column) := cursor_coordinates(doc,
+                           editor.workspace.active_view().interaction.selection.active)
+        editor.workspace.active_view().interaction
+                        .place(doc, doc.line_start(caret + 4), no)
+        assert editor.workspace.active_document().syntax_style(caret + 4, 0) == SyntaxStyle.DiffAdded
+        on editor.execute(^scratch, Command.InsertText("\n")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        assert editor.workspace.active_document().path.count > 0
+        (visited, _visited_column) := cursor_coordinates(^editor.workspace.active_document().text,
+                           editor.workspace.active_view().interaction.selection.active)
+        assert visited == 1
+        on editor.execute(^scratch, Command.CommandLine("git")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        git_test_wait(^editor, ^scratch)
+        assert editor.workspace.active_document().special == SpecialKind.GitStatus
+        git_test_select(^editor, GitSection.Staged, "a.txt")
+        doc = ^editor.workspace.active_document().text
+        (caret, _column) = cursor_coordinates(doc,
+                           editor.workspace.active_view().interaction.selection.active)
+        editor.workspace.active_view().interaction
+                        .place(doc, doc.line_start(caret + 2), no)
+        on editor.execute(^scratch, Command.Tab) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        git_test_wait(^editor, ^scratch)
+        assert !git_test_has(editor.workspace.active_document().text.text(), "@"
+            +"@"),
+            editor.workspace.active_document().text.text()
+
+        -- u unstages again.
+        git_test_select(^editor, GitSection.Staged, "a.txt")
+        editor.character(^scratch, 'u'.as(u32))
+        git_test_wait(^editor, ^scratch)
+        assert git_test_has(editor.workspace.active_document().text.text(), """
+            Unstaged changes (1)
+            """),
+            editor.workspace.active_document().text.text()
+
+        -- x asks first; N keeps the file and Y deletes it.
+        git_test_select(^editor, GitSection.Untracked, "b.txt")
+        editor.character(^scratch, 'x'.as(u32))
+        assert editor.close_pending && editor.git_confirm
+        assert bytes_text(editor.message) == "Delete untracked b.txt? Y/N"
+        editor.character(^scratch, 'n'.as(u32))
+        assert !editor.close_pending && metadata(^scratch, scratch.pr($"{folder}/b.txt")) != nil
+        editor.character(^scratch, 'x'.as(u32))
+        editor.character(^scratch, 'y'.as(u32))
+        git_test_wait(^editor, ^scratch)
+        assert metadata(^scratch, scratch.pr($"{folder}/b.txt")) == nil
+        assert git_test_has(editor.workspace.active_document().text.text(), """
+            Untracked files (0)
+            """)
+
+        -- Stage the whole Unstaged section from its heading, then commit.
+        for line, info in editor.git.lines {
+            on info.kind == GitLineKind.Section &&
+                info.section == GitSection.Unstaged => {
+                doc = ^editor.workspace.active_document().text
+                editor.workspace.active_view().interaction
+                                .place(doc, doc.line_start(line), no)
+            }
+        }
+        editor.character(^scratch, 's'.as(u32))
+        git_test_wait(^editor, ^scratch)
+        editor.character(^scratch, 'c'.as(u32))
+        git_test_wait(^editor, ^scratch)
+        entry = editor.workspace.active_document()
+        assert entry.display_name() == "*commit*" && !entry.text.read_only
+        assert editor.workspace.active_view().interaction.state == Interaction.Insert
+        assert git_test_has(entry.text.text(), """
+            #   modified: a.txt
+            """),
+            entry.text.text()
+        on editor.execute(^scratch, Command.InsertText("Second commit")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        on editor.execute(^scratch, Command.Save) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        git_test_wait(^editor, ^scratch)
+        assert git_test_has(bytes_text(editor.message), "Committed:"),
+            bytes_text(editor.message)
+        for document in editor.workspace.documents {
+            assert document.special != SpecialKind.Commit
+        }
+        log := git_test_run(^scratch,
+                            ["git", "-C", folder, "log", "--format=%s"])
+        assert log == """
+            Second commit
+            First
+            """,
+            log
+
+        -- l opens the log; Enter shows the commit; q closes each Git buffer.
+        on editor.execute(^scratch, Command.CommandLine("git")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        git_test_wait(^editor, ^scratch)
+        assert git_test_has(editor.workspace.active_document().text.text(), """
+            Staged changes (0)
+            """)
+        editor.character(^scratch, 'l'.as(u32))
+        git_test_wait(^editor, ^scratch)
+        entry = editor.workspace.active_document()
+        assert entry.display_name() == "*git-log*" && git_test_has(entry.text.text(), """
+            Second commit
+            """),
+            entry.text.text()
+        on editor.execute(^scratch, Command.InsertText("\n")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        git_test_wait(^editor, ^scratch)
+        entry = editor.workspace.active_document()
+        assert entry.display_name() == "*git-show*" && git_test_has(entry.text.text(), """
+            +TWO
+            """),
+            entry.text.text()
+        editor.character(^scratch, 'q'.as(u32))
+        assert editor.workspace.active_document().display_name() == "*git-log*"
+        assert !editor.quit
+
+        on "linux" {
+            _ := git_test_run(^scratch, ["rm", "-r", "-f", folder])
+        }
+    }
+
+}
+
+test "Git mode stages, diffs, unstages, discards, commits and shows the log" {
+    on exercise_git_mode() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}
+
+test "Git mode refuses edits and saves in *git* and q aborts *commit*" {
+    scratch : arena
+    defer scratch.done()
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    editor.workspace.add_empty()
+    _ := editor.show_special(^scratch, SpecialKind.GitStatus, """
+        Keys: example
+        """, yes, yes)
+    for command in [Command.EnterInsert('i'.as(u32)), Command.Paste, Command.Save] {
+        on editor.execute(^scratch, command^) {
+            _ok => {
+                assert no
+            }
+
+            _error! => {
+            }
+        }
+    }
+    on editor.execute(^scratch, Command.CommandLine("m nerd")) {
+        _ok => {
+            assert no
+        }
+
+        error! => {
+            assert error == "Git buffers cannot change mode", error
+        }
+    }
+    editor.open_commit(^scratch, "", no)
+    assert editor.workspace.active_document().special == SpecialKind.Commit
+    assert editor.workspace.active_view().interaction.state == Interaction.Insert
+    on editor.execute(^scratch, Command.Save) {
+        _ok => {
+            assert no
+        }
+
+        error! => {
+            assert error == "Empty commit message; write it above the # lines",
+                error
+        }
+    }
+    -- Saving leaves Insert as usual. In Insert q is text; after Escape it aborts.
+    assert editor.workspace.active_view().interaction.state == Interaction.Normal
+    editor.character(^scratch, 'i'.as(u32))
+    assert editor.workspace.active_view().interaction.state == Interaction.Insert
+    editor.character(^scratch, 'q'.as(u32))
+    assert editor.workspace.active_document().text.text().starts_with("q"),
+        editor.workspace.active_document().text.text()
+    on editor.execute(^scratch, Command.Escape) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    editor.character(^scratch, 'q'.as(u32))
+    assert bytes_text(editor.message) == "Commit aborted"
+    assert editor.workspace.active_document().special == SpecialKind.GitStatus
+    assert !editor.quit
+}
+
+test "Git mode ? shows the key help popup and any key closes it" {
+    scratch : arena
+    defer scratch.done()
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    editor.workspace.add_empty()
+    _ := editor.show_special(^scratch, SpecialKind.GitLog, """
+        abc1234 Message
+        """, yes, yes)
+    editor.character(^scratch, '?'.as(u32))
+    assert editor.git_help && editor.prompt_kind == 0
+    -- The closing key does nothing else: q here would close *git-log*.
+    editor.character(^scratch, 'q'.as(u32))
+    assert !editor.git_help && editor.workspace.active_document().special == SpecialKind.GitLog
+    editor.character(^scratch, '?'.as(u32))
+    editor.key(^scratch,
+               TermKeyEvent { scan_code: Escape action: Press character: 27.as(u32) ... })
+    assert !editor.git_help && editor.suppress_character
+    editor.character(^scratch, 27)
+    assert !editor.suppress_character && editor.workspace.active_document().special == SpecialKind.GitLog
+    -- Elsewhere ? keeps its usual meaning (backward search).
+    editor.workspace.add_empty()
+    editor.character(^scratch, '?'.as(u32))
+    assert !editor.git_help && editor.prompt_kind == '?'.as(u32)
+    for key in GIT_KEYS {
+        assert key.label.count > 0
+    }
 }

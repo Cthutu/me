@@ -1,0 +1,1046 @@
+-- Git mode (T74): pure helpers for the Magit-style `*git*` status buffer.
+--
+-- Everything here works on text that git has already produced, so it can be
+-- tested without a repository. The editor owns the processes and buffers; see
+-- the "Git mode" section of Editor in editor.n.
+use native
+use std.text
+use syntax
+use tool_process
+
+on "linux" {
+
+    use os.linux
+
+}
+
+on "windows" {
+
+    use os.windows
+
+}
+
+-- Where `*commit*` writes the message for `git commit -F`: a per-process file
+-- in the system temporary folder, removed once git has finished.
+pub commit_message_path :: fn (scratch: ^arena) -> string {
+    on "linux" {
+        folder := environment(scratch, "TMPDIR")
+        on folder.count == 0 => folder = "/tmp"
+        return scratch.pr($"{folder}/me-commit-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}.txt")
+    }
+    on "windows" {
+        return scratch.pr($"{environment(scratch, "TEMP")}/me-commit-{GetCurrentProcessId()}.txt")
+    }
+}
+
+pub remove_file :: fn (scratch: ^arena, path: string) {
+    on path.count == 0 => return
+    on "linux" {
+        _ := scratch
+        _ := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+    }
+    on "windows" {
+        _ := DeleteFileW(wide(scratch, path))
+    }
+}
+
+-- The lists shown in `*git*`, in display order.
+pub GitSection :: enum {
+    Unmerged
+    Staged
+    Unstaged
+    Untracked
+}
+
+pub section_title :: fn (section: GitSection) -> string {
+    return on section {
+        Unmerged   => "Unmerged"
+        Staged     => "Staged changes"
+        Unstaged   => "Unstaged changes"
+        Untracked  => "Untracked files"
+    }
+}
+
+-- One file in one section. A file with staged and unstaged changes appears
+-- twice. Strings borrow the status output that was parsed.
+pub GitEntry :: plex {
+    section  GitSection
+    code     string  -- Status letter(s): "M", "A", "D", "R", "C", "T", "UU",
+                     --     "?"
+    path     string
+    original string  -- Rename or copy source; empty otherwise.
+}
+
+pub GitStatus :: plex {
+    head     string
+    upstream string
+    ahead    string
+    behind   string
+    -- No commit exists yet, so HEAD cannot be a restore source.
+    initial  bool
+    entries  [..]GitEntry
+}
+
+impl GitStatus {
+
+    pub release :: fn (self: ^Self) {
+        self.entries.free()
+    }
+
+    pub reset :: fn (self: ^Self) {
+        self.head = ""
+        self.upstream = ""
+        self.ahead = ""
+        self.behind = ""
+        self.initial = no
+        self.entries.clear()
+    }
+
+    pub count :: fn (self: ^Self, section: GitSection) -> usize {
+        total : usize = 0
+        for entry in self.entries {
+            on entry.section == section => total += 1
+        }
+        return total
+    }
+
+}
+
+-- Returns the text after `fields` space-separated fields of a porcelain record.
+-- Paths come last and may themselves contain spaces.
+after_fields :: fn (record: string, fields: usize) -> string {
+    seen   : usize = 0
+    offset : usize = 0
+
+    for offset < record.count {
+        on record[offset] == ' ' => {
+            seen += 1
+            on seen == fields => return record[offset + 1..]
+        }
+        offset += 1
+    }
+    return ""
+}
+
+-- Parses `git status --porcelain=v2 --branch -z`. Records are NUL-terminated; a
+-- rename or copy record is followed by a separate record holding its source.
+pub parse_status :: fn (output: string, status: ^GitStatus) {
+    status.reset()
+    offset : usize = 0
+    for offset < output.count {
+        end := offset
+        for end < output.count && output[end] != 0 {
+            end += 1
+        }
+        record := output[offset..end]
+
+        offset = end + 1
+        on record.count < 3 => again
+        kind := record[0]
+        on kind == '#' => {
+            on {
+                record.starts_with("# branch.oid ")       => status.initial = record[13..] == "(initial)"
+                record.starts_with("# branch.head ")      => status.head = record[14..]
+                record.starts_with("# branch.upstream ")  => status.upstream = record[18..]
+                record.starts_with("# branch.ab ") => {
+                    counts := record[12..]
+                    space  := after_fields(counts, 1)
+
+                    status.ahead = counts[..counts.count - space.count - 1].trim_start()
+                    status.behind = space
+                    -- Drop the leading +/- signs: "+1 -2" becomes "1" and "2".
+                    on status.ahead.starts_with("+") => status.ahead = status.ahead[1..]
+                    on status.behind.starts_with("-") => status.behind = status.behind[1..]
+                }
+                else => {
+                }
+            }
+            again
+        }
+        on kind == '?' => {
+            status.entries.push(GitEntry {
+                section  : GitSection.Untracked
+                code     : "?"
+                path     : record[2..]
+                original : ""
+            })
+            again
+        }
+        on kind == 'u' => {
+            status.entries.push(GitEntry {
+                section  : GitSection.Unmerged
+                code     : record[2..4]
+                path     : after_fields(record, 10)
+                original : ""
+            })
+            again
+        }
+        on kind != '1' && kind != '2' => again
+        path     := after_fields(record, on kind == '2' { yes => 9 else => 8 })
+        original := ""
+
+        on kind == '2' => {
+            -- The source path is the next NUL-terminated record.
+            source_end := offset
+            for source_end < output.count && output[source_end] != 0 {
+                source_end += 1
+            }
+            on offset <= output.count => original = output[offset..source_end]
+            offset = source_end + 1
+        }
+        on record[2] != '.' => status.entries.push(GitEntry {
+            section : GitSection.Staged
+            code    : record[2..3]
+            path
+            original
+        })
+        on record[3] != '.' => status.entries.push(GitEntry {
+            section : GitSection.Unstaged
+            code    : record[3..4]
+            path
+            original: ""
+        })
+    }
+}
+
+-- A short description of a change, padded by the caller into a column.
+pub change_label :: fn (entry: GitEntry) -> string {
+    on entry.section == GitSection.Unmerged => return on entry.code {
+        "DD"  => "both deleted"
+        "AU"  => "added by us"
+        "UD"  => "deleted by them"
+        "UA"  => "added by them"
+        "DU"  => "deleted by us"
+        "AA"  => "both added"
+        "UU"  => "both modified"
+        else  => "unmerged"
+    }
+    return on entry.code {
+        "M"   => "modified"
+        "A"   => "new file"
+        "D"   => "deleted"
+        "R"   => "renamed"
+        "C"   => "copied"
+        "T"   => "typechange"
+        else  => "changed"
+    }
+}
+
+-- Makes git output safe to load as a document: invalid UTF-8 and control
+-- characters other than Tab become U+FFFD, and a CR before LF is dropped so
+-- that CRLF files do not turn diff lines into CRLF document lines.
+pub clean_text :: fn (scratch: ^arena, text: string) -> string {
+    bytes          := scratch.alloc_bytes(text.count * 3)
+    offset : usize = 0
+    used   : usize = 0
+
+    for offset < text.count {
+        byte := text[offset]
+        on byte == '\r' &&
+            (offset + 1 == text.count || text[offset + 1] == '\n') => {
+            offset += 1
+            again
+        }
+        on byte == '\n' ||
+            byte == '\t' => {
+            bytes[used] = byte
+            used   += 1
+            offset += 1
+            again
+        }
+        (rune, size) := utf8_decode(text[offset..].as([]u8))
+        on size == 0 => {
+            size = 1
+            rune = 0xfffd
+        }
+        on rune < 32 || (rune >= 0x7f && rune < 0xa0) => rune = 0xfffd
+        used   += rune.utf8_encode(bytes[used..])
+        offset += size
+    }
+    return bytes[..used].as(string)
+}
+
+-- The first line of git output, cleaned for the message area.
+pub first_line :: fn (scratch: ^arena, text: string) -> string {
+    trimmed         := text.trim()
+    end     : usize = 0
+
+    for end < trimmed.count && trimmed[end] != '\n' {
+        end += 1
+    }
+    return clean_text(scratch, trimmed[..end])
+}
+
+-- Combined git output for the message area: every line, cleaned, so that
+-- multi-line errors can be scrolled with Alt+Page Up/Down.
+pub failure_text :: fn (scratch : ^arena,
+                        action  : string,
+                        output  : string,
+                        code    : i32) -> string {
+    detail := clean_text(scratch, output.trim())
+    on detail.count == 0 => return scratch.pr($"git {action} failed (exit {code})")
+    return scratch.pr($"git {action} failed (exit {code}): {detail}")
+}
+
+-- What a line of `*git*` refers to; built alongside the buffer text.
+pub GitLineKind :: enum {
+    Other
+    Section
+    File
+    Diff
+}
+
+pub GitLine :: plex {
+    kind    GitLineKind
+    section GitSection
+    entry   usize  -- GitStatus.entries index for File and Diff lines.
+    target  usize  -- Diff lines: 1-based line in the new file; 0 if none.
+}
+
+-- An inline diff opened with Tab: keyed by section and path, so that it
+-- survives refreshes while the file stays in that section.
+pub GitDiff :: plex {
+    section GitSection
+    path    [..]u8
+    text    [..]u8
+}
+
+impl GitDiff {
+
+    pub release :: fn (self: ^Self) {
+        self.path.free()
+        self.text.free()
+    }
+
+}
+
+-- Index of the open diff for an entry, if any.
+pub find_diff :: fn (diffs   : []GitDiff,
+                     section : GitSection,
+                     path    : string) -> ?usize {
+    for index, diff in diffs {
+        on diff.section == section &&
+            diff.path[..].as(string) == path => return index
+    }
+    return nil
+}
+
+-- The new-file start line of a hunk header such as "@@ -3,4 +5,6 @@" or a
+-- combined "@@@ -1 -1 +1,2 @@@". Returns 0 when there is none.
+pub hunk_start :: fn (line: string) -> usize {
+    offset : usize = 0
+    for offset + 1 < line.count {
+        on line[offset] == ' ' &&
+            line[offset + 1] == '+' => {
+            number : usize = 0
+            cursor         := offset + 2
+
+            for cursor < line.count &&
+                line[cursor] >= '0' &&
+                line[cursor] <= '9' {
+                number = number * 10 + (line[cursor] - '0').as(usize)
+                cursor += 1
+            }
+            return number
+        }
+        offset += 1
+    }
+    return 0
+}
+
+append :: fn (text: ^[..]u8, value: string) {
+    start := text.count
+    text.resize_undefined_to(start + value.count)
+    text^[start..] = value.as([]u8)
+}
+
+push_line :: fn (text  : ^[..]u8,
+                 lines : ^[..]GitLine,
+                 value : string,
+                 line  : GitLine) {
+    append(text, value)
+    append(text, "\n")
+    lines.push(line)
+}
+
+-- The `?` help popup in Git buffers lists every Git mode key.
+pub GitKeyHelp :: plex {
+    key   string
+    label string
+}
+
+pub GIT_KEYS :: [
+    GitKeyHelp { key : "s"     label : "Stage file, section or selection" },
+    GitKeyHelp { key : "u"     label : "Unstage file, section or selection" },
+    GitKeyHelp { key : "x"     label : "Discard changes (asks Y/N)" },
+    GitKeyHelp { key : "Tab"   label : "Show or hide the file's diff" },
+    GitKeyHelp { key : "Enter" label : "Visit the file or line; show a commit" },
+    GitKeyHelp { key : "r"     label : "Refresh" },
+    GitKeyHelp { key : "c"     label : "Commit in *commit* (Ctrl+S commits)" },
+    GitKeyHelp { key : "a"     label : "Amend the last commit" },
+    GitKeyHelp { key : "l"     label : "Log of the last 200 commits" },
+    GitKeyHelp { key : "q"     label : "Close this Git buffer" },
+    GitKeyHelp { key : "?"     label : "This help" },
+]
+
+-- Two short lines so that the help fits an 80-column pane.
+pub GIT_HELP      ::
+                     "Keys: s stage  u unstage  x discard  Tab diff  Enter visit  r refresh"
+pub GIT_HELP_MORE :: "Keys: c commit  a amend  l log  q close  ? help"
+
+-- Adds a diff's hunks below its file line. File headers are left out (the file
+-- line already names the file); every hunk line records the new-file line that
+-- Enter should visit.
+render_diff :: fn (scratch : ^arena,
+                   text    : ^[..]u8,
+                   lines   : ^[..]GitLine,
+                   diff    : string,
+                   section : GitSection,
+                   entry   : usize) {
+    in_hunk          := no
+    combined         := no
+    next     : usize = 1
+    offset   : usize = 0
+    shown    : usize = 0
+
+    for offset < diff.count {
+        end := offset
+        for end < diff.count && diff[end] != '\n' {
+            end += 1
+        }
+        line := diff[offset..end]
+
+        offset = end + 1
+        on line.starts_with("diff ") => {
+            in_hunk = no
+            again
+        }
+        on line.starts_with("@@") => {
+            in_hunk  = yes
+            combined = line.starts_with("@@@")
+            next     = hunk_start(line)
+            on next == 0 => next = 1
+            push_line(text,
+                      lines,
+                      clean_text(scratch, line),
+                      GitLine {
+                kind: GitLineKind.Diff
+                section
+                entry
+                target: next
+            })
+            shown += 1
+            again
+        }
+        on !in_hunk => {
+            -- Keep only meaningful notes from the header, such as binary files.
+            on line.starts_with("Binary") => {
+                push_line(text,
+                          lines,
+                          clean_text(scratch, line),
+                          GitLine { kind: GitLineKind.Diff section entry target: 0 })
+                shown += 1
+            }
+            again
+        }
+        target := next
+        -- Combined diffs (conflicts) have one marker column per parent.
+        markers := on combined {
+            yes   => line[..on line.count < 2 { yes => line.count else => 2 }]
+            else  => line[..on line.count < 1 { yes => 0 else => 1 }]
+        }
+        removed := no
+        for marker in markers {
+            on marker^ == '-' => removed = yes
+        }
+        on !removed && !line.starts_with("\\") => next += 1
+        push_line(text,
+                  lines,
+                  clean_text(scratch, line),
+                  GitLine { kind: GitLineKind.Diff section entry target })
+        shown += 1
+    }
+    on shown == 0 => push_line(text, lines, "  (no textual changes)", GitLine { kind: GitLineKind.Diff section entry target: 0 })
+}
+
+-- One file's line in `*git*`: "  modified        path", or just the path for untracked
+-- files. Renames show "old -> new".
+file_line :: fn (scratch: ^arena, entry: GitEntry) -> string {
+    name := clean_text(scratch, entry.path)
+    on entry.original.count > 0 => name = scratch.pr($"{clean_text(scratch, entry.original)} -> {name}")
+    on entry.section == GitSection.Untracked => return scratch.pr($"  {name}")
+    label   := change_label(entry)
+    padding := on label.count < 16 { yes => 16 - label.count else => 1 }
+
+    return scratch.pr($"  {label}{"                "[..padding]}{name}")
+}
+
+-- Builds the `*git*` text and its line map. `lines[n]` describes line n.
+pub render_status :: fn (scratch : ^arena,
+                         status  : ^GitStatus,
+                         root    : string,
+                         diffs   : []GitDiff,
+                         text    : ^[..]u8,
+                         lines   : ^[..]GitLine) {
+    text.clear()
+    lines.clear()
+    other := GitLine { kind: GitLineKind.Other ... }
+    push_line(text, lines, GIT_HELP, other)
+    push_line(text, lines, GIT_HELP_MORE, other)
+    push_line(text,
+              lines,
+              scratch.pr($"Root: {clean_text(scratch, root)}"),
+              other)
+    head := on status.head.count == 0 {
+        yes   => "(unknown)"
+        else  => clean_text(scratch, status.head)
+    }
+    on status.initial => head = scratch.pr($"{head}  (no commits yet)")
+    push_line(text, lines, scratch.pr($"Head: {head}"), other)
+    upstream := on status.upstream.count == 0 {
+        yes   => "Upstream: none"
+        else  => scratch.pr($"Upstream: {clean_text(scratch, status.upstream)}  ahead {status.ahead}  behind {status.behind}")
+    }
+    push_line(text, lines, upstream, other)
+    for section in [GitSection.Unmerged, GitSection.Staged, GitSection.Unstaged, GitSection.Untracked] {
+        count := status.count(section^)
+        -- Unmerged files only matter during a merge, so hide the empty list.
+        on section^ == GitSection.Unmerged && count == 0 => again
+        push_line(text, lines, "", other)
+        push_line(text,
+                  lines,
+                  scratch.pr($"{section_title(section^)} ({count})"),
+                  GitLine { kind: GitLineKind.Section section: section^ ... })
+        for index, entry in status.entries {
+            on entry.section != section^ => again
+            push_line(text,
+                      lines,
+                      file_line(scratch, entry^),
+                      GitLine { kind: GitLineKind.File section: section^ entry: index target: 0 })
+            on find_diff(diffs, section^, entry.path) => [found] render_diff(scratch, text, lines, diffs[found].text[..].as(string), section^, index)
+        }
+    }
+}
+
+-- Colours for every Git buffer. `log` selects `*git-log*` presentation, where
+-- the abbreviated hash and its decorations are highlighted.
+pub git_style :: fn (line: string, offset: usize, log: bool) -> SyntaxStyle {
+    on log => {
+        space : usize = 0
+        for space < line.count && line[space] != ' ' {
+            space += 1
+        }
+        on offset < space => return SyntaxStyle.Marker
+        on space + 1 < line.count &&
+            line[space + 1] == '(' => {
+            close := space + 1
+            for close < line.count && line[close] != ')' {
+                close += 1
+            }
+            on offset > space && offset <= close => return SyntaxStyle.Link
+        }
+        return SyntaxStyle.Text
+    }
+    on {
+        line.starts_with("Keys:") => return SyntaxStyle.Comment
+        line.starts_with("Root:") || line.starts_with("Head:") || line.starts_with("Ups"
+    +"tream:") => return SyntaxStyle.Emphasis
+        line.starts_with("Unmerged") || line.starts_with("Staged") || line.starts_with("Unstaged") || line.starts_with("Untracked")                                       => return SyntaxStyle.Heading
+        line.starts_with("diff ") || line.starts_with("commit ")                                                                                                          => return SyntaxStyle.Heading
+        line.starts_with("--- a/") || line.starts_with("--- /dev/null") || line.starts_with("+++ b/") || line.starts_with("+++ /dev/null") || line.starts_with("index ")  => return SyntaxStyle.Comment
+        line.starts_with("Author:") || line.starts_with("Date:") || line.starts_with("M"
+    +"erge:") => return SyntaxStyle.Comment
+        line.starts_with("@@")  => return SyntaxStyle.DiffHunk
+        line.starts_with("+")   => return SyntaxStyle.DiffAdded
+        line.starts_with("-")   => return SyntaxStyle.DiffRemoved
+        else                    => return SyntaxStyle.Text
+    }
+}
+
+-- `*commit*` colours its `#` comment lines like comments.
+pub commit_style :: fn (line: string) -> SyntaxStyle {
+    on line.starts_with("#") => return SyntaxStyle.Comment
+    return SyntaxStyle.Text
+}
+
+-- The text of a new `*commit*` buffer: the message (empty, or the previous one
+-- when amending), then comment lines that list what will be committed.
+pub commit_template :: fn (scratch : ^arena,
+                           message : string,
+                           amend   : bool,
+                           status  : ^GitStatus) -> string {
+    text : [..]u8
+    defer text.free()
+    body := clean_text(scratch, message.trim_end())
+    append(^text, body)
+    append(^text, "\n\n")
+    append(^text, """
+        # Write the commit message above. Lines starting with # are ignored.
+        """)
+    append(^text, """
+        # Ctrl+S commits; Escape then q, or Space b k, aborts.
+        """)
+    on amend => {
+        append(^text, AMEND_NOTE)
+        append(^text, "\n")
+    }
+    append(^text, """
+        #
+        # Staged changes:
+        """)
+    staged := no
+    for entry in status.entries {
+        on entry.section != GitSection.Staged => again
+        staged = yes
+        name := clean_text(scratch, entry.path)
+        on entry.original.count > 0 => name = scratch.pr($"{clean_text(scratch, entry.original)} -> {name}")
+        append(^text, scratch.pr($"#   {change_label(entry^)}: {name}\n"))
+    }
+    on !staged => append(^text, """
+        #   (none)
+        """)
+    return scratch.pr(text[..].as(string))
+}
+
+-- Marks an amending `*commit*`. Reading it back from the text keeps amending
+-- correct for a `*commit*` buffer restored after a restart.
+pub AMEND_NOTE :: "# Amending the previous commit."
+
+pub commit_amends :: fn (text: string) -> bool {
+    offset : usize = 0
+    for offset < text.count {
+        end := offset
+        for end < text.count && text[end] != '\n' {
+            end += 1
+        }
+        on text[offset..end].trim_end() == AMEND_NOTE => return yes
+        offset = end + 1
+    }
+    return no
+}
+
+-- The message git receives: `#` lines removed, surrounding blank lines trimmed
+-- and a final newline added. Empty means "abort".
+pub commit_message :: fn (scratch: ^arena, text: string) -> string {
+    kept : [..]u8
+    defer kept.free()
+    offset : usize = 0
+    for offset < text.count {
+        end := offset
+        for end < text.count && text[end] != '\n' {
+            end += 1
+        }
+        line := text[offset..end]
+
+        offset = end + 1
+        on line.starts_with("#") => again
+        append(^kept, line.trim_end())
+        append(^kept, "\n")
+    }
+    body := kept[..].as(string).trim()
+    on body.count == 0 => return ""
+    return scratch.pr($"{body}\n")
+}
+
+-- Step arguments are stored as one owned NUL-separated byte list.
+pub pack_arguments :: fn (packed: ^[..]u8, arguments: []string) {
+    packed.clear()
+    for argument in arguments {
+        append(packed, argument^)
+        append(packed, "\0")
+    }
+}
+
+pub unpack_arguments :: fn (packed: string, output: ^[..]string) {
+    output.clear()
+    start : usize = 0
+    for offset, byte in packed {
+        on byte^ == 0 => {
+            output.push(packed[start..offset])
+            start = offset + 1
+        }
+    }
+}
+
+-- The abbreviated hash at the start of a `git log --oneline` line, if any.
+pub log_hash :: fn (line: string) -> string {
+    end : usize = 0
+    for end < line.count &&
+        ((line[end] >= '0' &&
+                line[end] <= '9') ||
+            (line[end] >= 'a' &&
+                line[end] <= 'f')) {
+        end += 1
+    }
+    on end < 4 => return ""
+    return line[..end]
+}
+
+-- What one queued git request does when it finishes.
+pub GitPurpose :: enum {
+    Root         -- rev-parse --show-toplevel from the lookup folder.
+    Status       -- Refresh the porcelain status (and then any open diffs).
+    Diff         -- Fetch one open diff.
+    Change       -- Stage, unstage or discard; only failure needs handling.
+    Render       -- No process: redraw `*git*`.
+    Log          -- Show `*git-log*`.
+    Show         -- Show `*git-show*`.
+    LastMessage  -- Amend: fetch the previous message, then open `*commit*`.
+    OpenCommit   -- No process: open an empty `*commit*`.
+    Commit       -- git commit -F; then close `*commit*` and refresh.
+}
+
+pub GitStep :: plex {
+    purpose   GitPurpose
+    -- NUL-separated arguments after the common `git -C <root>` prefix.
+    arguments [..]u8
+    action    string      -- Short name for failure messages ("add").
+    section   GitSection  -- Diff: which open diff receives the output.
+    key       [..]u8      -- Diff: its path.
+    focus     bool        -- Render: create or focus `*git*` as needed.
+    tolerate  bool        -- Exit status 1 is success (diff --no-index).
+}
+
+impl GitStep {
+
+    pub release :: fn (self: ^Self) {
+        self.arguments.free()
+        self.key.free()
+    }
+
+}
+
+-- All Git mode state owned by the editor. One process runs at a time; later
+-- requests wait in `steps`.
+pub GitSession :: plex {
+    process      ToolProcess
+    current      GitStep
+    active       bool
+    steps        [..]GitStep
+    root         [..]u8
+    lookup       [..]u8
+    status_bytes [..]u8
+    status       GitStatus
+    diffs        [..]GitDiff
+    lines        [..]GitLine
+    rendered     u64  -- `*git*` revision that `lines` describes.
+    message_path [..]u8
+    amend        bool
+    -- After s/u/x the caret returns to this section and position in it.
+    restore      bool
+    restore_in   GitSection
+    restore_at   usize
+    -- Steps held back by the x confirmation.
+    confirm      [..]GitStep
+}
+
+impl GitSession {
+
+    pub clear_steps :: fn (self: ^Self) {
+        for step in self.steps {
+            step.release()
+        }
+        self.steps.clear()
+    }
+
+    pub clear_confirm :: fn (self: ^Self) {
+        for step in self.confirm {
+            step.release()
+        }
+        self.confirm.clear()
+    }
+
+    pub release :: fn (self: ^Self) {
+        self.process.release()
+        self.current.release()
+        self.clear_steps()
+        self.steps.free()
+        self.clear_confirm()
+        self.confirm.free()
+        self.root.free()
+        self.lookup.free()
+        self.status.release()
+        self.status_bytes.free()
+        for diff in self.diffs {
+            diff.release()
+        }
+        self.diffs.free()
+        self.lines.free()
+        self.message_path.free()
+    }
+
+    -- Queues a step at the end (or the front, to run before what is waiting).
+    pub queue :: fn (self      : ^Self,
+                     purpose   : GitPurpose,
+                     arguments : []string,
+                     action    : string,
+                     front     : bool) -> ^GitStep {
+        step : GitStep
+        step.purpose = purpose
+        step.action = action
+        pack_arguments(^step.arguments, arguments)
+        on front {
+            yes => {
+                self.steps.push(step)
+                index := self.steps.count - 1
+                for index > 0 {
+                    self.steps[index] = self.steps[index - 1]
+                    index -= 1
+                }
+                self.steps[0] = step
+                return ^self.steps[0]
+            }
+
+            else => {
+                self.steps.push(step)
+                return ^self.steps[self.steps.count - 1]
+            }
+        }
+    }
+
+    -- Refresh: status, then any open diffs (queued when the status arrives),
+    -- then redraw.
+    pub queue_refresh :: fn (self: ^Self, focus: bool = no) {
+        _      := self.queue(GitPurpose.Status, ["status", "--porcelain=v2", "--branch", "-z"], "status", no)
+        render := self.queue(GitPurpose.Render, [], "", no)
+
+        render.focus = focus
+    }
+
+    -- The arguments that fetch an entry's diff.
+    pub queue_diff :: fn (self: ^Self, entry: GitEntry, front: bool) {
+        -- Untracked files are compared with an empty file; staged diffs
+        -- follow renames.
+        step := on entry.section {
+            Staged => self.queue(GitPurpose.Diff, [
+                "diff",
+                "--cached",
+                "--no-co"
+                    +"lor",
+                "-M",
+                "--",
+                entry.path,
+            ], "diff", front)
+
+            Untracked => self.queue(GitPurpose.Diff, [
+                "diff",
+                "--no-color",
+                "--"
+                    +"no-index",
+                "--",
+                "/dev/null",
+                entry.path,
+            ], "diff", front)
+
+            else => self.queue(GitPurpose.Diff, ["diff", "--no-color", "--", entry.path], "diff", front)
+        }
+        step.section = entry.section
+        step.tolerate = entry.section == GitSection.Untracked
+        start := step.key.count
+        step.key.resize_undefined_to(start + entry.path.count)
+        step.key[start..] = entry.path.as([]u8)
+    }
+
+    -- Removes the front step for running.
+    pub take :: fn (self: ^Self) -> ?GitStep {
+        on self.steps.count == 0 => return nil
+        step := self.steps[0]
+        for index in [1 .. self.steps.count] {
+            self.steps[index - 1] = self.steps[index]
+        }
+        _ := self.steps.pop()
+        return step
+    }
+
+}
+
+test "Git mode: porcelain v2 status lists staged, unstaged, renamed, unmerged and untracked files" {
+    output := "# branch.oid 1234\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +2 -1\0"
+        +"1 MM N... 100644 100644 100644 aaaa bbbb src/editor.n\0"
+        +"1 A. N... 000000 100644 100644 0000 cccc new file.n\0"
+        +"2 R. N... 100644 100644 100644 dddd dddd R100 renamed.n\0old.n\0"
+        +"u UU N... 100644 100644 100644 100644 eeee ffff 0000 conflict.n\0"
+        +"? notes.txt\0"
+    status : GitStatus
+    defer status.release()
+    parse_status(output, ^status)
+    assert status.head == "main" && status.upstream == "origin/main"
+    assert status.ahead == "2" && status.behind == "1" && !status.initial
+    assert status.entries.count == 6
+    assert status.entries[0].section == GitSection.Staged && status.entries[0].path == "src/editor.n"
+    assert status.entries[1].section == GitSection.Unstaged && status.entries[1].code == "M"
+    assert status.entries[2].path == "new file.n" && change_label(status.entries[2]) == "new file"
+    assert status.entries[3].path == "renamed.n" && status.entries[3].original == "old.n"
+    assert status.entries[4].section == GitSection.Unmerged && change_label(status.entries[4]) == "both modified"
+    assert status.entries[5].section == GitSection.Untracked && status.entries[5].path == "notes.txt"
+    assert status.count(GitSection.Staged) == 3 && status.count(GitSection.Unstaged) == 1
+    parse_status("# branch.oid (initial)\0# branch.head main\0", ^status)
+    assert status.initial && status.entries.count == 0 && status.upstream.count == 0
+}
+
+test "Git mode: status rendering maps lines to sections, files and diff targets" {
+    scratch : arena
+    defer scratch.done()
+    status : GitStatus
+    defer status.release()
+    parse_status("# branch.head main\0"
+        +"1 .M N... 100644 100644 100644 aaaa aaaa a.n\0"
+        +"? b.txt\0", ^status)
+    diffs : [..]GitDiff
+    defer {
+        for diff in diffs {
+            diff.release()
+        }
+        diffs.free()
+    }
+    diff : GitDiff
+    diff.section = GitSection.Unstaged
+    pack_arguments(^diff.path, ["a.n"])
+    _ := diff.path.pop()
+    pack_arguments(^diff.text, [
+        """
+            diff --git a/a.n b/a.n
+            index 1..2 100644
+            --- a/a.n
+            +++ b/a.n
+            @@ -1,3 +1,3 @@
+             one
+            -two
+            +TWO
+             three
+            """,
+    ])
+    _ := diff.text.pop()
+    diffs.push(diff)
+    text  : [..]u8
+    lines : [..]GitLine
+
+    defer text.free()
+    defer lines.free()
+    render_status(^scratch, ^status, "/repo", diffs[..], ^text, ^lines)
+    rendered := text[..].as(string)
+    assert rendered.starts_with(GIT_HELP)
+    assert find_text(rendered, """
+        Root: /repo
+        Head: main
+        Upstream: none
+        """)
+    assert find_text(rendered, """
+        
+        Staged changes (0)
+        
+        Unstaged changes (1)
+          modified        a.n
+        @@ -1,3 +1,3 @@
+         one
+        -two
+        +TWO
+         three
+        
+        Untracked files (1)
+          b.txt
+        """)
+    -- Header lines are dropped from inline diffs.
+    assert !find_text(rendered, "index 1..2")
+    assert lines[6].kind == GitLineKind.Section && lines[6].section == GitSection.Staged
+    assert lines[9].kind == GitLineKind.File && lines[9].entry == 0
+    assert lines[10].kind == GitLineKind.Diff && lines[10].target == 1
+    assert lines[11].target == 1 && lines[12].target == 2 && lines[13].target == 2 && lines[14].target == 3
+    assert lines[17].kind == GitLineKind.File && lines[17].section == GitSection.Untracked
+}
+
+test "Git mode: hunk headers and log lines yield their targets" {
+    assert hunk_start("@@ -3,4 +15,6 @@ fn main") == 15
+    assert hunk_start("@@@ -1 -1 +7,2 @@@") == 7
+    assert hunk_start("not a hunk") == 0
+    assert log_hash("1a2b3c4 (HEAD -> main) Message") == "1a2b3c4"
+    assert log_hash("Merge") == "" && log_hash("") == ""
+}
+
+test "Git mode: colours distinguish diffs, headings and log hashes" {
+    assert git_style("+added", 0, no) == SyntaxStyle.DiffAdded
+    assert git_style("-removed", 0, no) == SyntaxStyle.DiffRemoved
+    assert git_style("@@ -1 +1 @@", 0, no) == SyntaxStyle.DiffHunk
+    assert git_style("--- a/file", 0, no) == SyntaxStyle.Comment
+    assert git_style("Staged changes (1)", 0, no) == SyntaxStyle.Heading
+    assert git_style("  modified   file", 2, no) == SyntaxStyle.Text
+    assert git_style("abc1234 (HEAD -> main) Message", 3, yes) == SyntaxStyle.Marker
+    assert git_style("abc1234 (HEAD -> main) Message", 10, yes) == SyntaxStyle.Link
+    assert git_style("abc1234 (HEAD -> main) Message", 25, yes) == SyntaxStyle.Text
+    assert commit_style("# comment") == SyntaxStyle.Comment && commit_style("Su"
+        +"bject") == SyntaxStyle.Text
+}
+
+test "Git mode: commit messages drop comments and surrounding blank lines" {
+    scratch : arena
+    defer scratch.done()
+    assert commit_message(^scratch, """
+        
+        Subject  
+        
+        Body
+        
+        # comment
+        #
+        """) == """
+        Subject
+        
+        Body
+        """
+
+    assert commit_message(^scratch, """
+        
+        # only comments
+        
+        """) == ""
+    status : GitStatus
+    defer status.release()
+    parse_status("1 M. N... 100644 100644 100644 aaaa bbbb a.n\0", ^status)
+    template := commit_template(^scratch, """
+        Old subject
+        """, yes, ^status)
+    assert template.starts_with("Old subject\n\n# Write")
+    assert find_text(template, """
+        # Amending the previous commit.
+        """)
+    assert find_text(template, """
+        #   modified: a.n
+        """)
+    assert commit_message(^scratch, template) == """
+        Old subject
+        """
+
+    assert commit_amends(template) && !commit_amends(commit_template(^scratch, "", no, ^status))
+    assert clean_text(^scratch, "a\r\nb\tc\x1b") == "a\nb\tc�"
+}
+
+test "Git mode: step queues keep order and pack arguments" {
+    session : GitSession
+    defer session.release()
+    session.queue_refresh()
+    _     := session.queue(GitPurpose.Log, ["log"], "log", yes)
+    first := session.take()
+
+    on first => [step] {
+        assert step.purpose == GitPurpose.Log
+        arguments : [..]string
+        defer arguments.free()
+        unpack_arguments(step.arguments[..].as(string), ^arguments)
+        assert arguments.count == 1 && arguments[0] == "log"
+        step.release()
+    }
+    assert first != nil && session.steps.count == 2 && session.steps[0].purpose == GitPurpose.Status
+}
+
+test {
+
+    -- Substring check for rendering tests.
+    find_text :: fn (text: string, part: string) -> bool {
+        on part.count > text.count => return no
+        for start in [0 .. text.count - part.count + 1] {
+            on text[start..start + part.count] == part => return yes
+        }
+        return no
+    }
+
+}

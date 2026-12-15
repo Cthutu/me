@@ -2437,6 +2437,67 @@ replaces the picker until answered.
 **Superseded by T72** (below): ordinary Ctrl+W closes the pane again.
 
 
+## Git mode — agreed 15 December 2026
+
+Matt asked for a Git mode (T74) and chose a Magit-style status buffer.
+
+**Opening.** Space g g (the leader menu's new "g Git" group) and `:git` open
+or refresh `*git*`. It follows the special-buffer rules of `*doctor*`: the name
+is reused, the buffer is read-only, refuses `:m` and refuses saves. Its
+repository root is `git rev-parse --show-toplevel` run from the active file's
+folder, falling back to the startup folder; a Git buffer keeps its existing
+root. One small function chooses the lookup folder so that project-folder
+detection can replace it later. After a restart the restored Git buffers look up
+the root again from the startup folder.
+
+**Contents.** A key-help line, the repository root, the branch with its upstream
+and ahead/behind counts (from `git status --porcelain=v2 --branch -z`), then
+Unmerged (only when present), Staged, Unstaged and Untracked sections, each with
+a count and one line per file. Renames show `old -> new`.
+
+**Keys in Normal mode in `*git*`.** Movement keys keep working, except that `l`
+opens the log rather than moving right.
+
+| Key | Action |
+| --- | --- |
+| `s` | Stage the file, the whole section under a section heading, or every file line a selection touches (`git add -A`) |
+| `u` | Unstage staged files (`git restore --staged`; `git rm --cached` before the first commit) |
+| `x` | After a Y/N confirmation: discard unstaged changes (`git restore`), discard staged and unstaged changes (`git restore --staged --worktree --source=HEAD`; `git rm -f` for new files), or delete untracked files (`git clean -f -d`). Unmerged files are refused |
+| Tab | Toggle an inline diff below the file (`git diff`, `git diff --cached`, or a `--no-index` diff for an untracked file); on a diff line it collapses that file's diff |
+| Enter | Visit the file; on a diff line, visit the file at that line of the new version |
+| `r` | Refresh status and every open diff |
+| `c` / `a` | Open `*commit*` / amend: `*commit*` pre-filled with the last message |
+| `l` | Open `*git-log*` (`git log --oneline --decorate -n 200`) |
+| `q` | Kill the Git buffer (also in `*git-log*` and `*git-show*`) |
+| `?` | Help popup listing every Git key (also in `*git-log*` and `*git-show*`), drawn like the Space menu; any key or Escape dismisses it without acting (Matt, 15 December 2026) |
+
+After a stage, unstage or discard, the caret returns to the same position within
+the section it acted in. Diff lines are coloured: additions green, removals red,
+hunk headers cyan, file headers as headings.
+
+**Commit.** `*commit*` is ordinary editable text and starts in Insert. Its
+trailing `#` comment lines explain the keys and list the staged files. Ctrl+S
+(or `:w`) strips every line starting with `#`, refuses an empty message, writes
+the message to a temporary file and runs `git commit -F <file>` (with
+`--amend` when amending), then deletes the file. Success kills `*commit*`,
+reports git's summary and refreshes `*git*`; failure keeps the buffer and shows
+git's output. Escape then `q`, Space b k or `:kill` abort without committing
+(the usual Y/N applies to Space b k when the buffer has text).
+
+**Log and show.** In `*git-log*`, Enter on a commit opens `git show` for it in
+the read-only `*git-show*`, with the same diff colouring.
+
+**Processes.** Git runs through the asynchronous `ToolProcess` with an argument
+vector and no shell (`git` or `git.exe` resolved by the usual PATH discovery),
+as `git -C <root> -c color.ui=never -c core.quotepath=false ...`. Requests queue
+and run one at a time; the UI never waits. A failure shows git's combined output
+in the message area and drops the rest of that request. Git buffers persist in
+the continuation snapshot with their kind.
+
+**Out of scope for this round:** push/pull, branches, stash, hunk-level staging
+and gutter markers.
+
+
 ## `G` opens go-to results in a new split — T73, 15 December 2026
 
 Matt asked for `G` to behave like the `g` go-to prefix but open its result in a

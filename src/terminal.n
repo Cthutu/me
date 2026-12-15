@@ -3,6 +3,7 @@ use buffer
 use characters
 use document
 use editor
+use git
 use key_diagnostics
 use labelled_find
 use language_assist
@@ -110,6 +111,9 @@ syntax_ink :: fn (style: SyntaxStyle) -> Colour {
         Comment        => MUTED
         Operator       => 0x73c8ce.as(Colour)
         DoctorFailure  => 0xff7777.as(Colour)
+        DiffAdded      => 0x8fd18f.as(Colour)
+        DiffRemoved    => 0xf07f7f.as(Colour)
+        DiffHunk       => 0x73c8ce.as(Colour)
     }
 }
 
@@ -207,6 +211,7 @@ impl Terminal {
         }
         self.editor.output_job.poll()
         self.editor.poll_doctor(^self.scratch)
+        self.editor.poll_git(^self.scratch)
         self.editor.poll_format(^self.scratch)
         self.editor.poll_repeat(^self.scratch)
         self.editor.language.poll(^self.scratch, ^self.editor.workspace)
@@ -1000,6 +1005,53 @@ impl Terminal {
         on full > 2 => self.text(padding, top + full - 1, self.scratch.pr($"Esc close · ↑↓/PgUp/PgDn scroll · {self.editor.lsp_issues_scroll + 1}/{maximum + 1}"), MUTED, MENU_PAPER, inner)
     }
 
+    -- Git mode's `?` popup: the same bottom panel as the Space menu, listing
+    -- every Git key. Any key dismisses it.
+    paint_git_help :: fn (self: ^Self) {
+        columns := on self.width >= 96 {
+            yes   => 2.as(usize)
+            else  => 1
+        }
+        rows := (GIT_KEYS.count + columns - 1) / columns
+        full := rows + 5
+
+        on full > self.height => full = self.height
+        top          := self.height - full
+        kept : usize = 0
+
+        for glyph in self.glyphs {
+            on glyph.y < top => {
+                self.glyphs[kept] = glyph^
+                kept += 1
+            }
+        }
+        self.glyphs.resize_undefined_to(kept)
+        for y in [top .. self.height] {
+            for x in [0.as(usize) .. self.width] {
+                self.set(x, y, ' '.as(u32), INK, MENU_PAPER)
+                on y == top => self.set(x, y, 0x2500, MENU_EDGE, MENU_PAPER)
+            }
+        }
+        padding := on self.width >= 8 { yes => 2.as(usize) else => 0 }
+        inner   := self.width - padding * 2
+
+        on top + 1 < self.height => self.text(padding, top + 1, "Git mode keys", MENU_KEY, MENU_PAPER, inner)
+        for index, help in GIT_KEYS {
+            column     := index % columns
+            row        := top + 3 + index / columns
+            x          := padding + column * (inner / columns)
+            cell_width := inner / columns
+
+            on row >= self.height => break
+            cap := self.scratch.pr($"[{help.key}]")
+            self.text(x, row, cap, MENU_KEY, MENU_CAP, cell_width)
+            on cell_width > 9 => self.text(x + 9, row, help.label, INK, MENU_PAPER, cell_width - 9)
+        }
+        on top + full - 1 < self.height &&
+            full > rows + 3 => self.text(padding, top + full - 1, "Any key "
+            +"closes", MUTED, MENU_PAPER, inner)
+    }
+
     paint_leader :: fn (self: ^Self, current: Instant) {
         prefix          := self.editor.leader_prefix
         choices : usize = 0
@@ -1750,6 +1802,7 @@ impl Terminal {
             self.paint_picker(^editor.picker, preview)
         }
         on editor.leader && editor.leader_shown => self.paint_leader(now())
+        on editor.git_help => self.paint_git_help()
         on editor.prompt_kind == 'R'.as(u32) => self.paint_rename_entry()
         on editor.renaming.previewing => self.paint_rename()
         on editor.lsp_issues => self.paint_lsp_issues(now())

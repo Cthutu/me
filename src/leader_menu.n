@@ -11,6 +11,8 @@ pub LeaderOperation :: enum {
     NewBuffer
     SaveBuffer
     FilePicker
+    -- Space g g: open or refresh `*git*` (Git mode, T74).
+    OpenGit
     LspIssues
     NextDiagnostic
     PreviousDiagnostic
@@ -44,6 +46,8 @@ pub LEADER_ENTRIES :: [
     LeaderEntry { sequence : "dd" label : "Show diagnostics"    operation : LspIssues },
     LeaderEntry { sequence : "dn" label : "Next diagnostic"     operation : NextDiagnostic },
     LeaderEntry { sequence : "dp" label : "Previous diagnostic" operation : PreviousDiagnostic },
+    LeaderEntry { sequence : "g"  label : "Git"                 operation : Group },
+    LeaderEntry { sequence : "gg" label : "Status"              operation : OpenGit },
     LeaderEntry { sequence : " "  label : "Open file"           operation : FilePicker },
     LeaderEntry { sequence : "w"  label : "Windows"             operation : Group },
     LeaderEntry { sequence : "wh" label : "Side by side"        operation : SplitHorizontal },
