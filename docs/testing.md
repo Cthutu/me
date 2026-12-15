@@ -1,5 +1,23 @@
 # Test cadence
 
+## T63 — Backtick bash terminal pane (branch `shell-mode`) — 15 December 2026
+
+`just check` passes and all 340 native tests pass. New tests: VT emulation in
+`src/vt.n` (text, wrapping, UTF-8, wide and combining characters, cursor and
+erase sequences, SGR colours, scrollback, scroll regions, alternate screen, OSC
+and status replies, transcript rendering, resize); key and paste encoding, Git
+Bash location, Linux shell choice and a real pseudo-terminal round trip in
+`src/shell.n`; continuation exclusion in `src/workspace.n`; opening, typing,
+read-only Normal mode, refocusing, exit and buffer kill in `src/editor.n`. New
+PTY scenario `terminal_panes` passes. This is a broad run: the full Linux PTY
+suite gives 98 passed and the JSON/YAML/C# tooling scenario skipped (tools
+absent). `selection_units`, `undo_caret` and `nerd_format_history` fail exactly
+as on main's installed build (outdated continuation layouts in those scripts),
+so `just test-terminal` stops at `selection_units`; the checks after it were run
+one by one. Windows code is not compiled or tested yet (no Windows build here).
+Output of `seq 200000` reaches the transcript in about 2.6 seconds. The cadence
+counter restarts.
+
 ## T69c — Enter after a multi-line call — 14 December 2026
 
 All 321 native tests pass, including the new Enter test. PTY check
