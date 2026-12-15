@@ -370,11 +370,13 @@ pub GitKeyHelp :: plex {
 }
 
 pub GIT_KEYS :: [
-    GitKeyHelp { key : "s"     label : "Stage, or unstage if staged (file, section or selection)" },
+    GitKeyHelp { key : "s"     label : "Stage, or unstage if staged (file, "
+    +"section or selection)" },
     GitKeyHelp { key : "x"     label : "Discard changes (asks Y/N)" },
     GitKeyHelp { key : "Tab"   label : "Show or hide the file's diff" },
     GitKeyHelp { key : "Enter" label : "Visit the file or line; show a commit" },
-    GitKeyHelp { key : "r"     label : "Refresh (also automatic on showing and saving)" },
+    GitKeyHelp { key : "r"     label : "Refresh (also automatic on showing and "
+    +"saving)" },
     GitKeyHelp { key : "c"     label : "Commit in *commit* (Ctrl+S commits)" },
     GitKeyHelp { key : "a"     label : "Amend the last commit" },
     GitKeyHelp { key : "l"     label : "Log of the last 200 commits" },
@@ -462,17 +464,17 @@ render_diff :: fn (scratch : ^arena,
     on shown == 0 => push_line(text, lines, "  (no textual changes)", GitLine { kind: GitLineKind.Diff section entry target: 0 })
 }
 
--- The status code shown before a file in `*git*`: git's own letter (M, A, D,
--- R, C, T), `?` for untracked files and git's two-letter code (UU, AA, ...)
--- for unmerged ones.
+-- The status code shown before a file in `*git*`: git's own letter (M, A, D, R,
+-- C, T), `?` for untracked files and git's two-letter code (UU, AA, ...) for
+-- unmerged ones.
 pub status_code :: fn (entry: GitEntry) -> string {
     on entry.section == GitSection.Untracked => return "?"
-    on entry.code.count == 0 => return "?"
+    on entry.code.count == 0                 => return "?"
     return entry.code
 }
 
--- One file's line in `*git*`: "  M  path", with the path at column five.
--- Renames show "old -> new".
+-- One file's line in `*git*`: "  M  path", with the path at column five. Renames
+-- show "old -> new".
 file_line :: fn (scratch: ^arena, entry: GitEntry) -> string {
     name := clean_text(scratch, entry.path)
     on entry.original.count > 0 => name = scratch.pr($"{clean_text(scratch, entry.original)} -> {name}")
@@ -841,15 +843,26 @@ impl GitSession {
     -- then redraw.
     -- Whether a status refresh is running or queued.
     pub refreshing :: fn (self: ^Self) -> bool {
-        on self.active && self.current.purpose == GitPurpose.Status => return yes
+        on self.active &&
+            self.current.purpose == GitPurpose.Status => return yes
         for step in self.steps {
             on step.purpose == GitPurpose.Status => return yes
         }
         return no
     }
 
+    -- Queues a status fetch. `--untracked-files=all` lists every untracked
+    -- file, rather than collapsing a new folder to `dir/`, so that s, x and
+    -- Enter act on individual files.
+    pub queue_status :: fn (self: ^Self) {
+        _ := self.queue(GitPurpose.Status,
+                        ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"],
+                        "status",
+                        no)
+    }
+
     pub queue_refresh :: fn (self: ^Self, focus: bool = no) {
-        _      := self.queue(GitPurpose.Status, ["status", "--porcelain=v2", "--branch", "-z"], "status", no)
+        self.queue_status()
         render := self.queue(GitPurpose.Render, [], "", no)
 
         render.focus = focus

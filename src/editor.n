@@ -6712,10 +6712,7 @@ impl Editor {
                     +"commits yet"!
                 -- Refresh first so the comment lists what will be committed.
                 self.ensure_git_root(scratch)
-                _ := self.git.queue(GitPurpose.Status,
-                                    ["status", "--porcelain=v2", "--branch", "-z"],
-                                    "status",
-                                    no)
+                self.git.queue_status()
                 on rune == 'a'.as(u32) {
                     yes => {
                         _ := self.git.queue(GitPurpose.LastMessage,
@@ -11798,4 +11795,85 @@ on "linux" {
         assert !editor.shell.open && !editor.shell.pty.running
     }
 
+}
+
+test {
+
+    -- An untracked folder must list each nested file, not collapse to `dir/`.
+    exercise_git_untracked_folder :: fn () -> void\string {
+        scratch : arena
+        defer scratch.done()
+        startup := cwd(^scratch)?
+        folder  := scratch.pr($"{startup}/_tmp/git-untracked-{now().as(u64)}")
+
+        assert make_directory(^scratch, "_tmp")
+        assert make_directory(^scratch, folder)
+        assert make_directory(^scratch, scratch.pr($"{folder}/new"))
+        assert make_directory(^scratch, scratch.pr($"{folder}/new/deep"))
+        _ := git_test_run(^scratch,
+                          ["git", "-C", folder, "init", "-q", "-b", "main"])
+        atomic_write(^scratch, scratch.pr($"{folder}/new/one.txt"), """
+            one
+            """, no)?
+        atomic_write(^scratch, scratch.pr($"{folder}/new/deep/two.txt"), """
+            two
+            """, no)?
+
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        own(^editor.workspace.folder, folder)
+        editor.workspace.add_empty()
+        editor.execute(^scratch, Command.CommandLine("git"))?
+        git_test_wait(^editor, ^scratch)
+        status := editor.workspace.active_document().text.text()
+        assert git_test_has(status, """
+            Untracked files (2)
+              ?  new/deep/two.txt
+              ?  new/one.txt
+            """),
+            status
+        assert !git_test_has(status, """
+             new/
+            """),
+            status
+
+        -- s stages one nested file on its own.
+        git_test_select(^editor, GitSection.Untracked, "new/one.txt")
+        editor.character(^scratch, 's'.as(u32))
+        git_test_wait(^editor, ^scratch)
+        status = editor.workspace.active_document().text.text()
+        assert git_test_has(status, """
+            Staged changes (1)
+              A  new/one.txt
+            """),
+            status
+        assert git_test_has(status, """
+            Untracked files (1)
+              ?  new/deep/two.txt
+            """),
+            status
+
+        -- Enter visits the nested file.
+        git_test_select(^editor, GitSection.Untracked, "new/deep/two.txt")
+        editor.execute(^scratch, Command.InsertText("\n"))?
+        assert editor.workspace.active_document().text.text() == """
+            two
+            """
+        on "linux" {
+            _ := git_test_run(^scratch, ["rm", "-r", "-f", folder])
+        }
+    }
+
+}
+
+test "Git mode lists each file inside an untracked folder" {
+    on exercise_git_untracked_folder() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
 }

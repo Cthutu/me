@@ -112,6 +112,17 @@ status buffer (design §"Git mode — agreed 15 December 2026").
   markers. Matt approved merging `git-mode` into `main` on 15 December 2026
   (with T76); installed on Windows.
 
+## T74a — `*git*` lists files inside untracked folders — done
+
+Matt reported on 15 December 2026 that he could not see individual files within
+folders in the Git view: git collapsed a new folder to one `dir/` line.
+
+- The status fetch now passes `--untracked-files=all`, so every untracked file
+  is listed and `s`, `x` and Enter act on it individually. Tracked sections
+  always list files, so no other section collapses folders.
+- Native: `Git mode lists each file inside an untracked folder` (fails without
+  the flag).
+
 ## T73 — `G` opens go-to results in a new split — done
 
 Matt asked on 15 December 2026 for `G` to do the same as `g`, but open the

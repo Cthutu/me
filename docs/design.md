@@ -2489,7 +2489,9 @@ detection can replace it later. After a restart the restored Git buffers look up
 the root again from the startup folder.
 
 **Contents.** A key-help line, the repository root, the branch with its upstream
-and ahead/behind counts (from `git status --porcelain=v2 --branch -z`), then
+and ahead/behind counts (from `git status --porcelain=v2 --branch -z
+--untracked-files=all`, so that files inside new folders are listed one by one;
+T74a), then
 Unmerged (only when present), Staged, Unstaged and Untracked sections, each with
 a count and one line per file. Renames show `old -> new`. Each file line starts
 with git's status letter rather than a word (T76): `M`, `A`, `D`, `R`, `C`, `T`,
