@@ -435,7 +435,9 @@ contains a `.git` entry (a folder, or the file Git uses for worktrees and
 submodules). If none is found, the startup folder is the project folder.
 Space Space discovers files from the project folder, and the status line shows
 a file's path relative to it. Continuation snapshots, `:e` completion,
-relative command paths and new terminals still use the startup folder.
+relative command paths and new terminals still use the startup folder; start a
+command path with `@/` to make it relative to the project folder instead, as in
+`:e @/README.md`.
 
 ## File picker
 
@@ -713,6 +715,11 @@ error without creating or saving a file. There is no shell quoting, variable
 expansion or `~user` lookup; other tildes are literal. Use `./~` or `./~/file` for
 a literal leading tilde filename/directory (completion supplies that prefix when
 necessary). Symlinks and `..` remain resolved by Linux, not lexically collapsed.
+A leading `@/` names the [project folder](#project-folder) in the same places:
+`:e @/src/ed<Tab>` completes `@/src/editor.n` from anywhere inside the project,
+and `:w @/notes.md` saves at the project root. The prompt keeps `@/`. A bare `@`
+or an `@` elsewhere in a path is literal; use `./@/` for a folder literally named
+`@` (completion supplies that prefix).
 Matches are case-sensitive, ordered by filename bytes, and hidden
 entries appear only when the current component begins with `.`. Accessible
 symlink targets are followed for file/directory classification; non-regular

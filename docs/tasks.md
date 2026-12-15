@@ -5,6 +5,18 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T82 — `@/` project-folder paths — done
+
+Matt agreed on 15 December 2026 that a `:` command-line path starting with `@/`
+means the project folder (design §"Project folder — T80", T82 note).
+
+- `:e`, `:w`, `:w!` and `:ww` paths beginning `@/` resolve from the project
+  folder; other relative paths still use the startup folder.
+- Tab completion lists the project folder for `@/` and keeps the prefix; a
+  literal `@` folder completes as `./@/`.
+- Native: `completion expands @/ against the project folder`; the project-folder
+  and home-path tests cover opening, saving and expansion.
+
 ## T81 — Justfile Run and Build — done
 
 Matt asked on 15 December 2026: if the project folder contains a Justfile, F5

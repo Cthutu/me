@@ -1459,6 +1459,14 @@ well as a `.git` folder. Detection runs once at startup. Continuation snapshots
 (keyed by startup folder), `:e` completion, relative command paths, new terminals and
 the buffer picker's labels keep using the startup folder.
 
+**`@/` project paths — T82.** Agreed with Matt on 15 December 2026: a command-line
+path starting with `@/` is relative to the project folder, for opening, saving and
+Tab completion. `@/` was chosen over `//`, which already means a network share on
+Windows and the filesystem root on Linux; bundlers such as Vite use `@/` for the
+project root. Implementation choices: like `~/`, only a leading `@/` (or `@\`)
+expands, the prompt keeps the typed prefix, a bare `@` stays literal, and
+completion offers a startup-folder directory literally named `@` as `./@/`.
+
 ## 26. File picker (T4)
 
 T4 implements the agreed non-blocking discovery/filter/open/cancel direction,

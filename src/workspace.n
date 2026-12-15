@@ -602,7 +602,9 @@ impl Workspace {
     pub open_file :: fn (self    : ^Self,
                          scratch : ^arena,
                          path    : string) -> void\string {
-        absolute   := absolute_path(scratch, bytes_text(self.folder), expand_home_path(scratch, path)?)
+        -- `~/` and `@/` (project folder) shorthands expand before joining.
+        expanded   := expand_command_path(scratch, path, self.project_folder())?
+        absolute   := absolute_path(scratch, bytes_text(self.folder), expanded)
         info       := metadata(scratch, absolute)
         info_error := last_error()
 
@@ -1155,8 +1157,10 @@ impl Workspace {
         on entry.terminal_mode => return "Terminals cannot be saved"!
         on entry.report_mode => return scratch.pr($"{entry.report_name()} cannot be saved")!
         path := on filename.count > 0 {
-            yes   => absolute_path(scratch, bytes_text(self.folder), expand_home_path(scratch, filename)?)
-            else  => bytes_text(entry.path)
+            -- `~/` and `@/` (project folder) shorthands expand before joining.
+            yes => absolute_path(scratch, bytes_text(self.folder), expand_command_path(scratch, filename, self.project_folder())?)
+
+            else => bytes_text(entry.path)
         }
         on path.count == 0 => return "A filename is required"!
         existing  := metadata(scratch, path)
@@ -1655,6 +1659,17 @@ test {
             assert workspace.project_folder() == loose
             own(^workspace.project, scratch.pr($"{root}/repo"))
             assert workspace.project_folder() == scratch.pr($"{root}/repo")
+
+            -- From a nested startup folder, `@/` opens and saves relative to
+            -- the project folder, while plain names stay startup-relative.
+            own(^workspace.folder, nested)
+            workspace.open_file(^scratch, "@/Justfile")?
+            opened := ^workspace.documents[workspace.documents.count - 1]
+            assert bytes_text(opened.path) == scratch.pr($"{root}/repo/Justfile")
+            target := workspace.save_target(^scratch, workspace.documents.count - 1, "@/src/new.txt")?
+            assert target.path == scratch.pr($"{root}/repo/src/new.txt")
+            plain := workspace.save_target(^scratch, workspace.documents.count - 1, "new.txt")?
+            assert plain.path == scratch.pr($"{nested}/new.txt")
         }
 
         exercise_workspace :: fn () -> void\string {

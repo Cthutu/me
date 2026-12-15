@@ -113,6 +113,35 @@ pub expand_home_path :: fn (scratch: ^arena, path: string) -> string\string {
     return home_path(scratch, path, environment(scratch, "HOME"))
 }
 
+-- `@/` (or `@\`) at the start of a command-line path names the project folder,
+-- as `@/` does in bundlers such as Vite. `//` was rejected because it already
+-- means a network share on Windows and the filesystem root on Linux. A bare `@`
+-- is left alone, so a file literally called `@` still works; `./@/` reaches a
+-- folder literally called `@`.
+pub project_relative :: fn (path: string) => path.count >= 2 && (path[..2] == "@/" || path[..2] == "@\\")
+
+-- Replaces a leading `@/` with `project`, keeping the rest of the path's bytes.
+-- Paths without the prefix are returned unchanged.
+pub project_path :: fn (scratch : ^arena,
+                        path    : string,
+                        project : string) -> string {
+    on !project_relative(path) => return path
+    -- Avoid a doubled separator at a root such as "/" or "C:/".
+    return on project.count > 0 && project[project.count - 1] == '/' {
+        yes   => scratch.pr($"{project}{path[2..]}")
+        else  => scratch.pr($"{project}/{path[2..]}")
+    }
+}
+
+-- Expands the shorthand a path typed on the `:` command line may start with:
+-- `~/` for the home folder or `@/` for the project folder.
+pub expand_command_path :: fn (scratch : ^arena,
+                               path    : string,
+                               project : string) -> string\string {
+    on project_relative(path) => return project_path(scratch, path, project)
+    return expand_home_path(scratch, path)
+}
+
 on "linux" {
 
     pub environment :: fn (scratch: ^arena, name: string) -> string {
@@ -408,6 +437,20 @@ on "linux" {
                     }
                 }
             }
+
+            -- `@/` names the project folder; everything else is left alone.
+            assert project_path(^scratch, "@/src/main.n", "/work/me") == "/work"
+                +"/me/src/main.n"
+            assert project_path(^scratch, "@/", "/work/me") == "/work/me/"
+            assert project_path(^scratch, "@/x", "/") == "/x"
+            assert project_path(^scratch, "@/x", "/work/me/") == "/work/me/x"
+            for path in ["", "@", "@x", "./@/x", "x/@/y", " @/x", "~/x"] {
+                assert project_path(^scratch, path^, "/work/me") == path^
+            }
+            assert expand_command_path(^scratch, "@/a", "/work/me")? == "/work/"
+                +"me/a"
+            assert expand_command_path(^scratch, "plain", "/work/me")? == "plai"
+                +"n"
         }
 
         exercise_atomic_write :: fn () -> void\string {

@@ -1854,7 +1854,7 @@ impl Editor {
                 return no
             }
         }
-        self.completion.filter_files(bytes_text(self.workspace.folder), raw[parsed.argument_start..])?
+        self.completion.filter_files(bytes_text(self.workspace.folder), self.workspace.project_folder(), raw[parsed.argument_start..])?
         self.completion.replacement_start = parsed.argument_start
         return yes
     }
@@ -6847,25 +6847,25 @@ test {
             assert syscall(SYS_SYMLINK, "nested".c_string().as(usize).as(u64), scratch.pr($"{folder}/linked").c_string().as(usize).as(u64), 0, 0, 0, 0) == 0
             state : PromptCompletion
             defer state.release()
-            state.scan(folder, "al")?
+            state.scan(folder, folder, "al")?
             assert state.items.count == 2
             assert state.items[0] == "alpha.txt" && state.items[1] == "alpine.t"
                 +"xt"
 
             assert state.common_prefix() == "alp"
-            state.scan(folder, "")?
+            state.scan(folder, folder, "")?
             assert state.items.count == 7
-            state.scan(folder, ".")?
+            state.scan(folder, folder, ".")?
             assert state.items.count == 1 && state.items[0] == ".hidden"
-            state.scan(folder, "ne")?
+            state.scan(folder, folder, "ne")?
             assert state.items.count == 1 && state.items[0] == "nested/"
-            state.scan(folder, "li")?
+            state.scan(folder, folder, "li")?
             assert state.items.count == 1 && state.items[0] == "linked/"
-            state.scan(folder, scratch.pr($"{folder}/al"))?
+            state.scan(folder, folder, scratch.pr($"{folder}/al"))?
             assert state.common_prefix() == scratch.pr($"{folder}/alp")
-            state.scan(folder, "none")?
+            state.scan(folder, folder, "none")?
             assert state.items.count == 0
-            on state.scan(folder, "missing/") {
+            on state.scan(folder, folder, "missing/") {
                 _success => {
                     assert no
                 }
@@ -6876,13 +6876,13 @@ test {
             }
             cached := scratch.pr($"{folder}/cached-only.txt")
             atomic_write(^scratch, cached, "cached", no)?
-            state.scan(folder, "cached")?
+            state.scan(folder, folder, "cached")?
             assert state.items.count == 1
             assert syscall(SYS_UNLINK, cached.c_string().as(usize).as(u64), 0, 0, 0, 0, 0) == 0
-            state.filter_files(folder, "cache")?
+            state.filter_files(folder, folder, "cache")?
             assert state.items.count == 1
             -- Filtering uses the directory snapshot, not more I/O.
-            state.scan(folder, "cache")?
+            state.scan(folder, folder, "cache")?
             assert state.items.count == 0
             editor : Editor
             editor.workspace.lock_fd = -1
@@ -11882,6 +11882,7 @@ test {
         assert editor.workspace.active_document().text.text() == """
             two
             """
+
         on "linux" {
             _ := git_test_run(^scratch, ["rm", "-r", "-f", folder])
         }

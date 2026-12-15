@@ -110,6 +110,8 @@ pub PromptCompletion :: plex {
     items             [..]string
     all_files         [..]string
     cached_folder     string
+    -- Project folder that `@/` paths were expanded against for the cache.
+    cached_project    string
     cached_prefix     string
     cache_valid       bool
     selected          usize
@@ -196,18 +198,21 @@ impl PromptCompletion {
         }
     }
 
-    pub filter_files :: fn (self   : ^Self,
-                            folder : string,
-                            path   : string) -> void\string {
+    -- `folder` resolves relative paths; `project` resolves `@/` paths.
+    pub filter_files :: fn (self    : ^Self,
+                            folder  : string,
+                            project : string,
+                            path    : string) -> void\string {
         root := path_root(path)
 
         on self.cache_valid &&
             self.cached_folder == folder &&
+            self.cached_project == project &&
             self.cached_prefix == path[..root] => {
             self.filter_leaf(path[root..])?
             return
         }
-        self.scan(folder, path)?
+        self.scan(folder, project, path)?
     }
 
     filter_leaf :: fn (self: ^Self, leaf: string) -> void\string {
@@ -246,7 +251,10 @@ impl PromptCompletion {
         }
     }
 
-    pub scan :: fn (self: ^Self, folder: string, path: string) -> void\string {
+    pub scan :: fn (self    : ^Self,
+                    folder  : string,
+                    project : string,
+                    path    : string) -> void\string {
         self.reset()
         self.command_mode = no
         self.subject = CompletionSubject.Files
@@ -261,10 +269,13 @@ impl PromptCompletion {
 
         self.cached_prefix = self.storage.pr(prefix)
         self.cached_folder = self.storage.pr(folder)
+        self.cached_project = self.storage.pr(project)
         leaf := query[root..]
         base := on folder.count > 0 { yes => folder else => "." }
 
-        expanded := expand_home_path(^self.storage, prefix)?
+        -- `~/` and `@/` (project folder) expand; the typed prefix is kept in
+        -- the offered items, so `@/src/` completes to `@/src/main.n`.
+        expanded := expand_command_path(^self.storage, prefix, project)?
         directory := on is_absolute(expanded) {
             yes   => expanded
             else  => self.storage.pr($"{base}/{expanded}")
@@ -342,7 +353,9 @@ impl PromptCompletion {
                         yes   => "/"
                         else  => ""
                     }
-                    literal := on prefix.count == 0 && name == "~" {
+                    -- Entries that would read as a shorthand gain "./": any `~`,
+                    -- and a folder `@` (whose completion would begin `@/`).
+                    literal := on prefix.count == 0 && (name == "~" || (name == "@" && is_directory)) {
                         yes   => "./"
                         else  => ""
                     }
@@ -375,9 +388,13 @@ impl PromptCompletion {
                 state := metadata(^self.storage,
                                   self.storage.pr($"{directory}/{name}"))
                 on state == nil => again
-                info    := on state { entry => entry else => Stat { ... } }
-                suffix  := on (info.mode & 0xf000) == 0x4000 { yes => "/" else => "" }
-                literal := on prefix.count == 0 && name == "~" { yes => "./" else => "" }
+                info   := on state { entry => entry else => Stat { ... } }
+                suffix := on (info.mode & 0xf000) == 0x4000 { yes => "/" else => "" }
+                -- As on Linux: escape `~` and a folder `@` with "./".
+                literal := on prefix.count == 0 && (name == "~" || (name == "@" && suffix == "/")) {
+                    yes   => "./"
+                    else  => ""
+                }
 
                 self.all_files.push(self.storage.pr($"{literal}{prefix}{name}{suffix}"))
             }
@@ -428,15 +445,68 @@ test {
             }
             state : PromptCompletion
             defer state.release()
-            state.scan(folder, "")?
+            state.scan(folder, folder, "")?
             assert state.items.count == 1
             assert state.items[0] == "./~/"
-            state.filter_files(folder, "")?
+            state.filter_files(folder, folder, "")?
             assert state.items.count == 1
             assert state.items[0] == "./~/"
-            state.scan(folder, "./~/")?
+            state.scan(folder, folder, "./~/")?
             assert state.items.count == 1
             assert state.items[0] == "./~/inside"
+        }
+
+        exercise_project_completion :: fn () -> void\string {
+            scratch : arena
+            defer scratch.done()
+            -- A project with `src/main.n`, entered from its `sub` folder, which
+            -- also holds a folder literally called `@`.
+            -- Project folders are absolute, as `Workspace.project_folder` gives.
+            project := scratch.pr($"{cwd(^scratch)?}/_tmp/project-completion-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
+            source  := scratch.pr($"{project}/src")
+            startup := scratch.pr($"{project}/sub")
+            at      := scratch.pr($"{startup}/@")
+            file    := scratch.pr($"{source}/main.n")
+
+            assert make_directory(^scratch, "_tmp")
+            for folder in [project, source, startup, at] {
+                assert make_directory(^scratch, folder^)
+            }
+            atomic_write(^scratch, file, "main :: fn () {}", no)?
+            defer {
+                _ := syscall(SYS_UNLINK,
+                             file.c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
+                for folder in [at, startup, source, project] {
+                    _ := syscall(SYS_RMDIR,
+                                 folder^.c_string().as(usize).as(u64),
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0)
+                }
+            }
+            state : PromptCompletion
+            defer state.release()
+
+            -- `@/` lists the project folder, keeping the typed prefix.
+            state.scan(startup, project, "@/s")?
+            assert state.items.count == 2
+            assert state.items[0] == "@/src/"
+            assert state.items[1] == "@/sub/"
+            state.filter_files(startup, project, "@/src/m")?
+            assert state.items.count == 1
+            assert state.items[0] == "@/src/main.n"
+
+            -- A literal `@` folder in the startup folder is offered as `./@/`.
+            state.scan(startup, project, "")?
+            assert state.items.count == 1
+            assert state.items[0] == "./@/"
         }
     }
 
@@ -446,6 +516,17 @@ on "linux" {
 
     test "completion escapes literal leading tilde entries without hiding them" {
         on exercise_literal_tilde_completion() {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+    }
+
+    test "completion expands @/ against the project folder" {
+        on exercise_project_completion() {
             _success => {
             }
 
