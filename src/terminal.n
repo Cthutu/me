@@ -16,6 +16,7 @@ use panes
 use picker
 use positions
 use rename
+use shell
 use std.signal
 use std.term
 use std.text
@@ -24,6 +25,7 @@ use syntax
 use tool_process
 use unicode_data
 use view
+use vt
 use workspace
 
 Cell :: plex {
@@ -214,6 +216,7 @@ impl Terminal {
             }
         }
         self.editor.output_job.poll()
+        self.editor.poll_terminal(^self.scratch)
         self.editor.poll_doctor(^self.scratch)
         self.editor.poll_git(^self.scratch)
         self.editor.poll_format(^self.scratch)
@@ -1182,6 +1185,7 @@ impl Terminal {
         entry       := ^editor.workspace.documents[text_view.document_id]
         doc         := ^entry.text
         highlighted := entry.file_mode() != FileMode.PlainText
+        terminal    := entry.terminal_mode
 
         _                := entry.update_syntax()
         client           := editor.language_for(entry.file_mode())
@@ -1212,11 +1216,14 @@ impl Terminal {
             magnitude /= 10
             digits    += 1
         }
-        gutter := on width >= digits + 5 {
+        gutter := on width >= digits + 5 && !terminal {
             yes   => digits + 2
             else  => 0
         }
         view.columns = width - gutter
+        -- The shell's size follows the focused pane showing it.
+        on terminal &&
+            (active || !editor.workspace.active_document().terminal_mode) => editor.shell.request_size(view.columns, view.rows)
         on view.viewport_placement != 0 => view.position_viewport(doc, view.viewport_placement)
         on caret_line != text_view.previous_caret_line => view.horizontal = 0
         text_view.previous_caret_line = caret_line
@@ -1334,12 +1341,21 @@ impl Terminal {
 
                 on cells == 0 => cells = 1
                 paper := base_paper
+                style := on terminal {
+                    yes   => editor.shell.style_at(position)
+                    else  => VtStyle { ink: VT_DEFAULT_INK paper: VT_DEFAULT_PAPER }
+                }
+                on terminal => paper = vt_colour(style.paper, INK, base_paper)
                 ink := on finding {
                     yes => MUTED
 
-                    else => on highlighted {
-                        yes   => syntax_ink(entry.syntax_style(line, position - doc.line_start(line)))
-                        else  => INK
+                    else => on terminal {
+                        yes => vt_colour(style.ink, INK, base_paper).as(Colour)
+
+                        else => on highlighted {
+                            yes   => syntax_ink(entry.syntax_style(line, position - doc.line_start(line)))
+                            else  => INK
+                        }
                     }
                 }
 

@@ -244,7 +244,7 @@ panel can be maintained from Claude Code as well as Codex.
   language-service statements in AGENTS.md and README.md.
 - Committed, pushed to origin/main and installed with `just install`.
 
-## T63 — Backtick bash terminal pane — agreed
+## T63 — Backtick bash terminal pane — done
 
 Backtick opens a bash terminal mode in a new split using Space w s placement.
 Windows uses Git Bash and Linux uses bash. Shell configuration comes later.
@@ -252,6 +252,31 @@ Shell-first emulation; Normal mode treats the transcript as a read-only text
 buffer (navigation, search, copy) and Insert sends input to bash with the caret at
 its live cursor. Backtick focuses an existing terminal pane, otherwise opens one.
 Exiting bash closes the pane; terminals are not restored by continuation.
+
+Matt asked on 15 December 2026 for Windows to use Git Bash when installed and
+PowerShell otherwise, and for shell mode to live on its own branch for separate
+testing before merging. Matt approved merging `shell-mode` into `main` on
+15 December 2026; it is installed on Windows.
+
+- `src/vt.n` emulates the shell's screen (UTF-8, wide and combining characters,
+  CR/LF/BS/TAB, CSI cursor movement, erase, insert/delete, scroll regions,
+  16/256/truecolour SGR, bold and inverse, the alternate screen, bounded
+  3,000-line scrollback, status replies; OSC/DCS strings are ignored).
+- `src/shell.n` chooses the shell, owns the pseudo-terminal (Linux
+  `/dev/ptmx` via syscalls with `setsid`/`TIOCSCTTY`; Windows ConPTY in
+  `src/windows_pty.n`), propagates pane resizes and encodes keys and pastes.
+- The `*terminal*` buffer is read-only and runtime-only: `:m`, saves and edits
+  refuse; Normal `p` pastes ME's clipboard into the shell. It starts in the
+  editor's startup folder through `Editor.terminal_folder`, the single hook for
+  a later project root.
+- Native: `src/vt.n` emulation tests, key/paste encoding, Git Bash location,
+  a real pseudo-terminal round trip in `src/shell.n`, continuation exclusion in
+  `src/workspace.n`, and editor tests for opening, typing, read-only Normal mode,
+  refocusing, exit and buffer kill. PTY: `terminal_panes`.
+- Windows: the shell choice failed to type-check (a defaulted `second`
+  argument passed positionally); fixed in 9e10f6a. All 328 native tests pass
+  on Windows. The pseudo-terminal round trip and PTY `terminal_panes` check are
+  Linux-only, so ConPTY is exercised only by Matt's live Windows testing.
 
 ## T62 — `:m <mode>` buffer mode selection — done
 

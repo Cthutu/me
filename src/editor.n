@@ -44,11 +44,13 @@ use rename
 use repeat
 use replacement
 use search
+use shell
 use std.term
 use std.text
 use std.time
 use syntax
 use view
+use vt
 use workspace
 
 document_match :: fn (doc         : ^Document,
@@ -133,6 +135,20 @@ pub single_line_paste :: fn (scratch: ^arena, text: string) -> string {
         }
     }
     return bytes[..used].as(string)
+}
+
+-- The nearest character boundary at or before `position`.
+pub character_boundary :: fn (text: string, position: usize) -> usize {
+    result := on position > text.count {
+        yes   => text.count
+        else  => position
+    }
+    for result > 0 &&
+        result < text.count &&
+        (text[result] & 0xc0) == 0x80 {
+        result -= 1
+    }
+    return result
 }
 
 pub SaveConfirmation :: plex {
@@ -230,6 +246,8 @@ pub Editor :: plex {
     git_question              [..]u8
     -- `?` in a Git buffer shows the key help popup; any key closes it.
     git_help                  bool
+    -- The terminal pane's shell (T63); at most one is open.
+    shell                     ShellSession
     output_command            [..]u8
     output_visible            bool
     buffer_information        bool
@@ -310,6 +328,7 @@ impl Editor {
         self.doctor_job.release()
         self.git.release()
         self.git_question.free()
+        self.shell.release()
         self.output_command.free()
         self.workspace.release()
         self.completion.release()
@@ -427,6 +446,245 @@ impl Editor {
         self.changed()
     }
 
+    -- The folder a new terminal starts in. This is the single hook for a
+    -- project-root concept: until one exists it is the editor's startup folder.
+    pub terminal_folder :: fn (self: ^Self) -> string {
+        return bytes_text(self.workspace.folder)
+    }
+
+    pub terminal_document :: fn (self: ^Self) -> ?usize {
+        for id, entry in self.workspace.documents {
+            on entry.terminal_mode => return id
+        }
+        return nil
+    }
+
+    -- Backtick: focus the terminal pane, or open the shell in a new split
+    -- placed like Space w s.
+    pub open_terminal :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on self.terminal_document() => [id] {
+            self.workspace.panes.ensure(self.workspace.surface.view_id)
+            for index, node in self.workspace.panes.nodes {
+                on node.used &&
+                    !node.split &&
+                    node.view_id < self.workspace.views.count &&
+                    self.workspace.views[node.view_id].document_id == id => {
+                    self.workspace.panes.focused = index
+                    self.workspace.surface.view_id = node.view_id
+                    self.workspace.record_access()
+                    self.changed()
+                    return
+                }
+            }
+            for view_id, text_view in self.workspace.views {
+                on text_view.document_id == id => {
+                    self.workspace.split_view(SplitAxis.Automatic, view_id)?
+                    self.changed()
+                    return
+                }
+            }
+        }
+        self.workspace.panes.ensure(self.workspace.surface.view_id)
+        on !self.workspace.panes.can_split(SplitAxis.Automatic) => return "Not "
+            +"enough room to split this pane"!
+        entry : DocumentEntry
+        entry.terminal_mode = yes
+        on entry.text.load("") {
+            _success => {
+            }
+
+            _error! => return "Cannot create the terminal buffer"!
+        }
+        entry.text.read_only = yes
+        self.workspace.documents.push(entry)
+        text_view : TextView
+        text_view.document_id = self.workspace.documents.count - 1
+        text_view.interaction.state = Interaction.Insert
+        self.workspace.views.push(text_view)
+        document_id := self.workspace.documents.count - 1
+        on self.workspace.split_view(SplitAxis.Automatic, self.workspace.views.count - 1) {
+            _success => {
+            }
+
+            error! => {
+                _ := self.workspace.kill_document(document_id, yes)
+                return error!
+            }
+        }
+        rect    := self.workspace.panes.nodes[self.workspace.panes.focused].rect
+        columns := rect.width
+        rows    := on rect.height > 1 { yes => rect.height - 1 else => 0 }
+
+        on self.shell.start(scratch, self.terminal_folder(), columns, rows) {
+            _success => {
+            }
+
+            error! => {
+                self.close_terminal(document_id)
+                return error!
+            }
+        }
+        self.sync_terminal(document_id)
+        self.changed()
+    }
+
+    -- Typing reaches the shell only from an Insert-mode terminal view with no
+    -- prompt, picker or other modal interaction open.
+    pub terminal_input :: fn (self: ^Self) -> bool {
+        on self.workspace.views.count == 0 => return no
+        return self.shell.open && self.workspace.active_document().terminal_mode && self.workspace.active_view().interaction.state == Interaction.Insert && self.prompt_kind == 0 && !self.picker.active && !self.leader && !self.lsp_issues && !self.diagnostics.active && !self.confirmation.active && !self.overwrite.active && !self.find.active && !self.renaming.previewing && !self.close_pending
+    }
+
+    pub terminal_key :: fn (self: ^Self, key: TermKeyEvent) {
+        on key.action == TermKeyAction.Release => return
+        self.suppress_character = key.character != nil
+        on key.scan_code == TermScanCode.Escape &&
+            (key.modifiers & (TERM_MOD_ALT | TERM_MOD_CONTROL)) == 0 => {
+            self.leave_terminal_insert()
+            return
+        }
+        bytes : [..]u8
+        defer bytes.free()
+        key_bytes(key, self.shell.screen.application_cursor, ^bytes)
+        on bytes.count > 0 => self.shell.send(bytes[..])
+    }
+
+    pub terminal_paste :: fn (self: ^Self, text: string) {
+        bytes : [..]u8
+        defer bytes.free()
+        paste_bytes(text, self.shell.screen.bracketed_paste, ^bytes)
+        self.shell.send(bytes[..])
+    }
+
+    -- Insert in a terminal moves the caret back to the shell's live cursor.
+    pub enter_terminal_insert :: fn (self: ^Self) {
+        text_view := self.workspace.active_view()
+        entry     := self.workspace.active_document()
+
+        text_view.interaction.state = Interaction.Insert
+        text_view.interaction.linewise = no
+        text_view.interaction.place(^entry.text, self.shell.cursor, no)
+        self.follow_terminal(^text_view.interaction, ^entry.text)
+    }
+
+    -- Escape returns to Normal (provisional; docs/design.md).
+    pub leave_terminal_insert :: fn (self: ^Self) {
+        self.workspace.active_view().interaction.state = Interaction.Normal
+    }
+
+    -- A view following the shell shows its screen as the pane does.
+    follow_terminal :: fn (self: ^Self, view: ^View, doc: ^Document) {
+        line := self.shell.screen.screen_line()
+        view.top = on line < doc.lines.count {
+            yes   => line
+            else  => doc.lines.count - 1
+        }
+        view.horizontal = 0
+        view.reveal = yes
+    }
+
+    -- Loads the rendered transcript. Views typing into the shell, or resting
+    -- on its cursor, follow it; other views keep their place.
+    pub sync_terminal :: fn (self: ^Self, document_id: usize) {
+        entry                := ^self.workspace.documents[document_id]
+        previous             := self.shell.cursor
+        _                    := self.shell.render()
+        following : [..]bool
+
+        defer following.free()
+        for text_view in self.workspace.views {
+            view := ^text_view.interaction
+            following.push(text_view.document_id == document_id && (view.state == Interaction.Insert || (view.selection.empty() && view.selection.active == previous)))
+        }
+        on entry.text.load(bytes_text(self.shell.text)) {
+            _success => {
+            }
+
+            _error! => {
+                self.tell("Cannot update the terminal transcript")
+                return
+            }
+        }
+        doc := ^entry.text
+        for index, text_view in self.workspace.views {
+            on text_view.document_id != document_id => again
+            view := ^text_view.interaction
+            on following[index] {
+                yes => {
+                    view.place(doc, self.shell.cursor, no)
+                    self.follow_terminal(view, doc)
+                }
+
+                else => {
+                    view.selection.anchor = character_boundary(doc.text(),
+                                                               view.selection.anchor)
+                    view.selection.active = character_boundary(doc.text(),
+                                                               view.selection.active)
+                    view.repair(doc)
+                    on view.top >= doc.lines.count => view.top = doc.lines.count - 1
+                }
+            }
+        }
+    }
+
+    -- Closes every pane showing the terminal, then its buffer.
+    pub close_terminal :: fn (self: ^Self, document_id: usize) {
+        self.shell.close()
+        workspace := ^self.workspace
+        workspace.panes.ensure(workspace.surface.view_id)
+        closing := yes
+
+        for closing {
+            closing = no
+            for index, node in workspace.panes.nodes {
+                on node.used &&
+                    !node.split &&
+                    node.view_id < workspace.views.count &&
+                    workspace.views[node.view_id].document_id == document_id &&
+                    workspace.panes.nodes.count > 1 &&
+                    index != 0 => {
+                    workspace.panes.focused = index
+                    workspace.surface.view_id = node.view_id
+                    workspace.views[node.view_id].interaction.state = Interaction.Normal
+                    workspace.close_pane()
+                    closing = yes
+                    break
+                }
+            }
+        }
+        on workspace.kill_document(document_id, yes) {
+            _success => {
+            }
+
+            error! => self.tell(error)
+        }
+        workspace.active_view().interaction.state = Interaction.Normal
+        self.changed()
+    }
+
+    pub poll_terminal :: fn (self: ^Self, scratch: ^arena) {
+        on !self.shell.open => return
+        on self.terminal_document() {
+            id => {
+                on !self.shell.poll() => {
+                    code := self.shell.pty.code
+                    self.close_terminal(id)
+                    self.tell(on code == 0 {
+                        yes   => "Shell exited"
+                        else  => scratch.pr($"Shell exited with status {code}")
+                    })
+                    return
+                }
+                on self.shell.screen.changed => self.sync_terminal(id)
+            }
+
+            else => {
+                -- The terminal buffer was killed: end its shell too.
+                self.shell.close()
+            }
+        }
+    }
+
     pub poll_doctor :: fn (self: ^Self, scratch: ^arena) {
         on self.doctor_job.poll(scratch) => self.show_doctor_report()
     }
@@ -463,6 +721,7 @@ impl Editor {
                                   scratch : ^arena,
                                   name    : string) -> void\string {
         entry := self.workspace.active_document()
+        on entry.terminal_mode => return "Terminals cannot change mode"!
         on entry.report_mode => return scratch.pr($"{entry.report_name()} cannot change mode")!
         on name.count == 0 => {
             source := on entry.mode_override {
@@ -2759,6 +3018,8 @@ impl Editor {
             verb != "w!" => return "Unknown "
             +"command"!
         id := self.workspace.active_view().document_id
+        on self.workspace.documents[id].terminal_mode => return "Terminals "
+            +"cannot be saved"!
         on self.workspace.documents[id].special == SpecialKind.Commit => {
             self.commit_now(scratch)?
             return
@@ -3812,6 +4073,12 @@ impl Editor {
                 return
             }
 
+            Terminal => {
+                on self.prompt_kind != 0 => self.prompt_cancel()
+                self.open_terminal(scratch)?
+                return
+            }
+
             FilePicker => {
                 on self.prompt_kind == 0 => self.open_file_picker()?
                 return
@@ -4036,6 +4303,50 @@ impl Editor {
                 MoveSelection { backwards: _, count: _ } => return scratch.pr($"{entry.report_name()} are read-only")!
 
                 Save => return scratch.pr($"{entry.report_name()} cannot be saved")!
+
+                else => {
+                }
+            }
+        }
+        on entry.terminal_mode => {
+            on command {
+                EnterInsert(_) => {
+                    self.enter_terminal_insert()
+                    return
+                }
+
+                Paste => {
+                    on "windows" {
+                        on self.system_clipboard => {
+                            own(^self.clipboard.bytes, clipboard_read(scratch)?)
+                            self.clipboard_sequence = clipboard_sequence()
+                        }
+                    }
+                    on self.clipboard.bytes.count == 0 => return "Clipboard is "
+                        +"empty"!
+                    self.enter_terminal_insert()
+                    self.terminal_paste(bytes_text(self.clipboard.bytes))
+                    return
+                }
+
+                InsertText(_),
+                Backspace,
+                DeleteWordBack,
+                Tab,
+                Delete,
+                DeleteLines(_),
+                Undo,
+                Redo,
+                Duplicate,
+                Cut,
+                PasteText(_),
+                Change,
+                ChangeLine,
+                ReplaceCharacters { count: _, rune: _ },
+                MoveSelection { backwards: _, count: _ } => return "Terminal "
+                    +"transcripts are read-only; i types into the shell"!
+
+                Save => return "Terminals cannot be saved"!
 
                 else => {
                 }
@@ -4841,6 +5152,10 @@ impl Editor {
             }
             return
         }
+        on self.terminal_input() => {
+            self.terminal_key(key)
+            return
+        }
         on (self.recording.active || self.recording.playing) &&
             key.action != TermKeyAction.Release &&
             (key.character == 7 || (key.scan_code == TermScanCode.G && (key.modifiers & TERM_MOD_CONTROL) != 0)) => {
@@ -5272,6 +5587,10 @@ impl Editor {
             self.picker.insert(single_line_paste(scratch, text))
             return
         }
+        on self.terminal_input() => {
+            self.terminal_paste(text)
+            return
+        }
         -- A paste ends any half-typed key sequence rather than completing it.
         self.leader = no
         text_view := self.workspace.active_view()
@@ -5307,6 +5626,19 @@ impl Editor {
                 }
 
                 error! => self.tell(error)
+            }
+            return
+        }
+        on self.terminal_input() => {
+            on rune == 27 {
+                yes => self.leave_terminal_insert()
+
+                else => {
+                    encoded : [4]u8
+                    size            := rune.as(Rune).utf8_encode(encoded[..])
+
+                    self.shell.send(encoded[..size])
+                }
             }
             return
         }
@@ -11136,4 +11468,131 @@ test "Git mode ? shows the key help popup and any key closes it" {
     for key in GIT_KEYS {
         assert key.label.count > 0
     }
+}
+
+on "linux" {
+
+    test {
+
+        use std.time
+
+        -- Polls the terminal until its transcript contains `text`.
+        await_terminal :: fn (editor  : ^Editor,
+                              scratch : ^arena,
+                              text    : string) -> bool {
+            started := now()
+            for elapsed(started, now()) < from_ms(10000) {
+                editor.poll_terminal(scratch)
+                on editor.terminal_document() => [id] {
+                    on find_literal(editor.workspace.documents[id].text.text(), text, 0, no) != nil => return yes
+                }
+                sleep_ms(5)
+            }
+            return no
+        }
+
+        type_text :: fn (editor: ^Editor, scratch: ^arena, text: string) {
+            for byte in text {
+                editor.character(scratch, byte^.as(u32))
+            }
+        }
+
+    }
+
+    test "backtick opens a bash terminal split that types, copies read-only output and closes on exit" {
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        editor.workspace.add_empty()
+        own(^editor.workspace.folder, "/")
+        editor.workspace.panes.ensure(0)
+        editor.workspace.panes.arrange(80, 23)
+        editor.character(^scratch, '`'.as(u32))
+        assert editor.message.count == 0, bytes_text(editor.message)
+        assert editor.workspace.documents.count == 2 && editor.workspace.panes.nodes.count == 3
+        entry := editor.workspace.active_document()
+        assert entry.terminal_mode && entry.display_name() == "*terminal*" && entry.file_mode() == FileMode.Terminal
+        assert editor.workspace.active_view().interaction.state == Interaction.Insert
+        assert editor.shell.columns == 40 && editor.shell.rows == 22
+        type_text(^editor, ^scratch, "PS1='ME$ '; echo $((6*7))x\r")
+        assert await_terminal(^editor, ^scratch, """
+            
+            42x
+            """)
+        view := ^editor.workspace.active_view().interaction
+        assert view.selection.active == editor.shell.cursor
+        -- Escape returns to Normal; the transcript is read-only there.
+        editor.key(^scratch,
+                   TermKeyEvent { scan_code: Escape action: Press character: 27.as(u32) ... })
+        editor.character(^scratch, 27)
+        assert view.state == Interaction.Normal
+        before := editor.workspace.active_document().text.text().count
+        on editor.execute(^scratch, Command.Backspace) {
+            _ok => {
+                assert no
+            }
+
+            error! => {
+                assert error == "Terminal transcripts are read-only; i types "
+                    +"into the shell"
+            }
+        }
+        on editor.select_buffer_mode(^scratch, "nerd") {
+            _ok => {
+                assert no
+            }
+
+            error! => {
+                assert error == "Terminals cannot change mode"
+            }
+        }
+        assert editor.workspace.active_document().text.text().count == before
+        -- Backtick from another pane focuses the existing terminal.
+        editor.workspace.focus_pane(Direction.Left)
+        assert !editor.workspace.active_document().terminal_mode
+        editor.character(^scratch, '`'.as(u32))
+        assert editor.workspace.active_document().terminal_mode && editor.workspace.documents.count == 2
+        editor.character(^scratch, 'i'.as(u32))
+        assert editor.workspace.active_view().interaction.selection.active == editor.shell.cursor
+        type_text(^editor, ^scratch, "exit 4\r")
+        started := now()
+        for editor.terminal_document() != nil &&
+            elapsed(started, now()) < from_ms(10000) {
+            editor.poll_terminal(^scratch)
+            sleep_ms(5)
+        }
+        assert editor.terminal_document() == nil && !editor.shell.open
+        assert editor.workspace.documents.count == 1 && editor.workspace.panes.nodes[0].split == no
+        assert bytes_text(editor.message) == "Shell exited with status 4"
+        assert editor.workspace.active_view().interaction.state == Interaction.Normal
+    }
+
+    test "killing a terminal buffer ends its shell" {
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        editor.workspace.add_empty()
+        own(^editor.workspace.folder, "/")
+        editor.workspace.panes.ensure(0)
+        editor.workspace.panes.arrange(80, 23)
+        editor.character(^scratch, '`'.as(u32))
+        assert editor.shell.open
+        editor.character(^scratch, 27)
+        on editor.close_buffer(^scratch) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        assert editor.terminal_document() == nil
+        editor.poll_terminal(^scratch)
+        assert !editor.shell.open && !editor.shell.pty.running
+    }
+
 }

@@ -11,6 +11,7 @@ pub FileMode :: enum {
     Doctor
     -- Git mode buffers (`*git*`, `*git-log*`, `*git-show*`, `*commit*`).
     Git
+    Terminal
 }
 
 -- Special buffers that ME produces rather than loads from files. The code is
@@ -115,6 +116,7 @@ pub mode_label :: fn (mode: FileMode) -> string {
         CSharp     => "C#"
         Doctor     => "Doctor"
         Git        => "Git"
+        Terminal   => "Terminal"
     }
 }
 
@@ -177,6 +179,7 @@ pub mode_code :: fn (mode: ?FileMode) -> u64 {
             CSharp     => 8
             Doctor     => 0
             Git        => 0
+            Terminal   => 0
         }
 
         else => 0
@@ -261,6 +264,7 @@ pub default_indent :: fn (mode: FileMode) -> usize {
         CSharp      => 4
         Doctor      => 4
         Git         => 4
+        Terminal    => 8
     }
 }
 

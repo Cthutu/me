@@ -546,6 +546,7 @@ impl Keyboard {
             ']'.as(u32)                                                                   => Command.RecordStop
             '.'.as(u32)                                                                   => Command.Replay
             ','.as(u32)                                                                   => Command.BufferPicker
+            '`'.as(u32)                                                                   => Command.Terminal
             'y'.as(u32)                                                                   => Command.Copy
             'x'.as(u32)                                                                   => Command.Cut
             'p'.as(u32)                                                                   => Command.Paste
