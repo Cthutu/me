@@ -1252,10 +1252,23 @@ def file_picker(binary, folder):
             session.send(" ")
             shown = await_file_picker(session)
             assert b"Files" in shown and b"AlphaBeta.n" in shown and b"keep.tmp" in shown, shown
-            for included in [b"drop.tmp", b"output.n", b".hidden.n", b".gitignore"]:
+            for included in [b".hidden.n", b".gitignore"]:
+                assert included in shown, (included, shown)
+            # T78: .gitignore'd files stay hidden until Ctrl+G shows them.
+            for excluded in [b"drop.tmp", b"output.n", b"cycle/", b"broken", b"special"]:
+                assert excluded not in shown, (excluded, shown)
+            session.send(b"\x07")
+            session.drain(0.1)
+            shown = await_file_picker(session)
+            assert b"Files + ignored" in shown, shown
+            for included in [b"drop.tmp", b"build/output.n", b"keep.tmp", b".hidden.n", b".gitignore"]:
                 assert included in shown, (included, shown)
             for excluded in [b"cycle/", b"broken", b"special"]:
                 assert excluded not in shown, (excluded, shown)
+            session.send(b"\x07")
+            session.drain(0.1)
+            shown = await_file_picker(session)
+            assert b"Files + ignored" not in shown and b"drop.tmp" not in shown, shown
             fcntl.ioctl(session.master, termios.TIOCSWINSZ, struct.pack("HHHH", 8, 20, 0, 0))
             session.drain(0.1)
             fcntl.ioctl(session.master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))

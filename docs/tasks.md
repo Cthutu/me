@@ -35,6 +35,8 @@ From Matt's feature backlog (`features.md`), agreed 15 December 2026
 - Native: the `gitignore …` matcher tests and `discovery hides .git always and
   .gitignore'd paths unless asked to show them`, which walks a real tree on
   Linux and Windows.
+  PTY: `file_picker` checks ignored files are hidden by default and that
+  Ctrl+G shows and hides them again.
 
 ## T77 — Backtick toggles the terminal — done
 
