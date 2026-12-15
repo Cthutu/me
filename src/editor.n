@@ -40,6 +40,7 @@ on "linux" {
 use panes
 use picker
 use positions
+use reflow
 use rename
 use repeat
 use replacement
@@ -3323,6 +3324,33 @@ impl Editor {
         self.dirty = yes
     }
 
+    -- Alt+Q (T83): rewrap the comment or paragraph at the caret, or every one
+    -- the selection touches, to 80 columns as one undoable edit. The caret
+    -- stays on its word and any selection is dropped.
+    reflow_paragraphs :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        entry := self.workspace.active_document()
+        doc   := ^entry.text
+        view  := ^self.workspace.active_view().interaction
+
+        syntax := on reflow_syntax(entry.file_mode(), entry.special == SpecialKind.Commit) {
+            value  => value
+            else   => return scratch.pr($"{mode_label(entry.file_mode())} has nothing for Alt+Q to wrap")!
+        }
+        start  := view.selection.start()
+        ending := entry.line_ending(doc.line_at(start))
+        edit   := reflow(scratch, doc.text(), syntax, start, view.selection.end(), view.selection.active, ending)?
+
+        view.selection = Selection { anchor: edit.start active: edit.end ... }
+        on view.replace_selection(doc, edit.text) {
+            _ok => {
+            }
+
+            _error! => return "Cannot wrap text"!
+        }
+        view.place(doc, edit.caret, no)
+        self.dirty = yes
+    }
+
     -- Enter and line-opening commands create one edit, including indentation.
     newline :: fn (self: ^Self, scratch: ^arena, key: u32) -> void\string {
         entry   := self.workspace.active_document()
@@ -4407,6 +4435,7 @@ impl Editor {
                 Change,
                 ChangeLine,
                 ReplaceCharacters { count: _, rune: _ },
+                Reflow,
                 MoveSelection { backwards: _, count: _ } => return scratch.pr($"{entry.report_name()} are read-only")!
 
                 Save => return scratch.pr($"{entry.report_name()} cannot be saved")!
@@ -4450,6 +4479,7 @@ impl Editor {
                 Change,
                 ChangeLine,
                 ReplaceCharacters { count: _, rune: _ },
+                Reflow,
                 MoveSelection { backwards: _, count: _ } => return "Terminal "
                     +"transcripts are read-only; i types into the shell"!
 
@@ -4866,6 +4896,8 @@ impl Editor {
             ChangeLine => self.change_line()?
 
             ReplaceCharacters { count, rune } => self.replace_characters(scratch, count, rune)?
+
+            Reflow => self.reflow_paragraphs(scratch)?
 
             Change => {
                 on view.linewise {
@@ -5504,6 +5536,9 @@ impl Editor {
                     backwards : no
                     count     : amount
                 }
+
+                -- Alt+Q rewraps the comment or paragraph (T83).
+                Q => Command.Reflow
 
                 else => nil
             }
@@ -11899,4 +11934,78 @@ test "Git mode lists each file inside an untracked folder" {
             assert no, error
         }
     }
+}
+
+test "Alt+Q rewraps the paragraph or comment at the caret as one undoable edit" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("""
+    one
+    two
+    
+    three
+    """) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    -- The caret on `two` stays on it after the lines join.
+    view.place(doc, 5, no)
+    applied := doc.applied
+    editor.key(^scratch, { scan_code: Q modifiers: TERM_MOD_ALT ... })
+    assert doc.text() == """
+        one two
+        
+        three
+        """ && view.selection.active == 5
+    assert doc.applied == applied + 1 && view.state == Interaction.Normal
+    -- Already wrapped: nothing changes and no history is added.
+    editor.key(^scratch, { scan_code: Q modifiers: TERM_MOD_ALT ... })
+    assert doc.text() == """
+        one two
+        
+        three
+        """ && doc.applied == applied + 1
+    editor.character(^scratch, 26)
+    assert doc.text() == """
+        one
+        two
+        
+        three
+        """
+    -- Code modes wrap comments only; a code line is refused.
+    editor.workspace.active_document().mode_override = FileMode.Nerd
+    on doc.load("""
+    -- a
+    -- b
+    x := 1
+    """) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view.place(doc, 0, no)
+    editor.key(^scratch, { scan_code: Q modifiers: TERM_MOD_ALT ... })
+    assert doc.text() == """
+        -- a b
+        x := 1
+        """
+    view.place(doc, 7, no)
+    editor.key(^scratch, { scan_code: Q modifiers: TERM_MOD_ALT ... })
+    assert doc.text() == """
+        -- a b
+        x := 1
+        """
 }

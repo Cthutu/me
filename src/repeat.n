@@ -55,7 +55,8 @@ pub recordable :: fn (command: Command) -> bool {
         PasteText(_),
         Change,
         ChangeLine,
-        ReplaceCharacters { count: _, rune: _ } => yes
+        ReplaceCharacters { count: _, rune: _ },
+        Reflow => yes
 
         else => no
     }
@@ -241,6 +242,7 @@ impl RepeatRecording {
                 MoveSelection { backwards: _, count: _ }    => 21
                 PasteText(_)                                => 22
                 ReplaceCharacters { count: _, rune: _ }     => 23
+                Reflow                                      => 24
                 else                                        => 0
             }
             first  : u64 = 0
@@ -353,6 +355,7 @@ impl RepeatRecording {
                 21    => Command.MoveSelection { backwards: third == 1 count: first.as(usize) }
                 22    => Command.PasteText(text)
                 23    => Command.ReplaceCharacters { count: first.as(usize) rune: second.as(u32) }
+                24    => Command.Reflow
                 else  => return "Unknown recording action"!
             }
             loaded.append(command, 0, 0)

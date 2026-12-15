@@ -99,6 +99,9 @@ pub Command :: enum {
         count usize
         rune  u32
     }
+    -- Alt+Q: rewrap the comment or paragraph at the caret, or every one the
+    -- selection touches, to 80 columns (T83).
+    Reflow
 }
 
 pub Clipboard :: plex {

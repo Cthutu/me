@@ -8,10 +8,6 @@
   - [ ] Create branch at commit
 - [ ] Easy way of switching sections
 
-## Usability
-
-- Mode-based wrap (code-based modes wrap comments, markdown wraps paragraph) via Alt+Q
-
 ## Window control
 
 - Swapping/moving windows

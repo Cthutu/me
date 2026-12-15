@@ -2550,6 +2550,31 @@ the continuation snapshot with their kind.
 and gutter markers.
 
 
+## Alt+Q mode-based wrap — T83, 15 December 2026
+
+From Matt's feature backlog, agreed 15 December 2026. Alt+Q (Normal or Insert)
+rewraps the paragraph through the caret, searching backwards for its start, or
+every paragraph a selection touches, to a fixed 80 display columns as one
+undoable edit. The caret keeps its place within its word.
+
+- Code modes wrap whole-line comments: runs of `--`, `//` or `#` lines with the
+  same indentation and marker (`---`, `///` and `//!` are distinct markers),
+  and C/C# `/* … */` comments with nothing but whitespace before `/*` and after
+  `*/`. A block comment's repeated decoration (such as ` * `), taken from its
+  lines after the opener, including the closing line, starts every new line;
+  without one, new lines align under the opener's text. Text on the opening and
+  closing lines takes part, and ` */` stays at the end of the last line.
+- Blank comment lines (`--`, ` *`) and blank lines separate paragraphs.
+- Nerd `--|` lines, and `-- [` / `-- ]` region markers, are never wrapped,
+  matching `nerd format`. Separator lines of three or more repeated `-`, `*`,
+  `_`, `=`, `#` or `~` are kept.
+- Markdown, plain text and `*commit*` wrap paragraphs. List items start a new
+  paragraph and continue under their text; quotes keep `>` on every line.
+  Headings (and commit `#` lines), tables, HTML lines, rules, fenced code and
+  indented code after a blank line are not changed.
+- JSON and read-only special buffers have nothing to wrap. Alt+Q is a recorded
+  command for repeat playback.
+
 ## `G` opens go-to results in a new split — T73, 15 December 2026
 
 Matt asked for `G` to behave like the `g` go-to prefix but open its result in a

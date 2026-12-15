@@ -5,6 +5,22 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T83 — Alt+Q mode-based wrap — done
+
+From Matt's feature backlog (`features.md`), agreed 15 December 2026
+(design §"Alt+Q mode-based wrap — T83").
+
+- Alt+Q rewraps the comment or paragraph at the caret, or every one a
+  selection touches, to 80 columns as one undoable edit; the caret stays on its
+  word.
+- `--`, `//` and `#` comment runs, and C/C# `/* … */` comments with their
+  repeated decoration; blank lines separate paragraphs; Nerd `--|` lines are
+  kept as written.
+- Markdown, plain text and `*commit*` paragraphs, with list and quote markers;
+  headings, tables, rules and code blocks are untouched.
+- Native: the `src.reflow` tests and `Alt+Q rewraps the paragraph or comment at
+  the caret as one undoable edit`.
+
 ## T82 — `@/` project-folder paths — done
 
 Matt agreed on 15 December 2026 that a `:` command-line path starting with `@/`

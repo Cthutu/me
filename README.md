@@ -116,6 +116,7 @@ these letters remain literal text in Insert and prompts.
 | Ctrl+Left/Right or Ctrl+H/L | Word movement |
 | Home (also Normal `0`) / End | Successive Home presses: first non-whitespace, column 1, top of file / line end |
 | Alt+Up/Down | Move the current line (Normal or Insert) or a line selection up/down; one undoable edit |
+| Alt+Q | Rewrap the comment or paragraph at the caret (or every one a selection touches) to 80 columns; one undoable edit |
 | Ctrl+Home/End | Document edges |
 | Page Up/Down | Visible-page movement |
 | Ctrl+Page Up/Down | Paragraph movement |
@@ -290,6 +291,17 @@ caret keeps its column on the moved line and Insert mode stays active. Internal
 line endings travel with each block; separators between the swapped blocks and the
 presence/absence of the final newline are preserved. Paragraph/function movement
 will use this operation when those selection units are implemented.
+
+Alt+Q rewraps text to 80 columns, in Normal or Insert, keeping the caret on its
+word. Code modes wrap whole-line comments only: a run of `--` (Nerd), `//` (C,
+C#) or `#` (Python, YAML) lines sharing indentation and marker, or a C/C#
+`/* … */` comment, whose repeated decoration such as ` * ` is reproduced on new
+lines. Markdown, plain text and `*commit*` wrap paragraphs, keeping list markers
+with a hanging indent and quote markers; headings, tables, HTML, rules and code
+blocks are never changed. Blank lines, including blank comment lines, separate
+paragraphs, and Nerd's `--|` lines are left as written, as `nerd format` does.
+Code after `/*` or before `*/` on the same line means it is not a whole-line
+comment, so nothing wraps.
 
 `*` uses the whole Unicode letter/digit/underscore word at the active caret,
 ignores partial and differently cased words, and wraps. `%` requires a brace

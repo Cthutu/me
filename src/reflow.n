@@ -1,0 +1,994 @@
+use characters
+use modes
+use std.text
+
+-- Alt+Q (T83): rewrap the comment or paragraph under the caret, or every one a
+-- selection touches, to a fixed 80 columns as one edit.
+--
+-- Code modes wrap whole-line comments only: runs of `--`, `//` or `#` lines
+-- that share their indentation and marker, and C/C# `/* … */` blocks whose
+-- repeated decoration (such as ` * `) is reproduced on every new line. Prose
+-- modes (Markdown, plain text and `*commit*`) wrap paragraphs, keeping list
+-- markers with a hanging indent and leaving headings, tables, code blocks and
+-- rules alone. Blank lines, including blank comment lines, always separate
+-- paragraphs. In Nerd, `--|` lines are never wrapped, matching `nerd format`.
+
+pub REFLOW_WIDTH :: 80.as(usize)
+
+-- How a mode's text is divided into wrappable paragraphs.
+pub ReflowSyntax :: plex {
+    -- Markdown-style paragraphs: Markdown, plain text and commit messages.
+    prose  bool
+    -- The whole-line comment marker, or "" when the mode has none.
+    marker string
+    -- `/* … */` block comments (C and C#).
+    blocks bool
+    -- Nerd keeps `--|` lines and `-- [` / `-- ]` region markers as written.
+    nerd   bool
+}
+
+-- The wrapping rules for a mode, or nil when Alt+Q has nothing to wrap (JSON,
+-- terminals and read-only special buffers).
+pub reflow_syntax :: fn (mode: FileMode, commit: bool) -> ?ReflowSyntax {
+    return on mode {
+        PlainText, Markdown  => ReflowSyntax { prose: yes ... }
+        Nerd                 => ReflowSyntax { marker: "--" nerd: yes ... }
+        C, CSharp            => ReflowSyntax { marker: "//" blocks: yes ... }
+        Python, Yaml         => ReflowSyntax { marker: "#" ... }
+
+        -- Commit messages are prose; their `#` lines read as headings, which
+        -- are never wrapped.
+        Git => on commit { yes => ReflowSyntax { prose: yes ... } else => nil }
+
+        else => nil
+    }
+}
+
+-- The replacement for one Alt+Q: the bytes [start, end) of the original text
+-- become `text`, and the caret moves to `caret` in the edited text.
+pub ReflowEdit :: plex {
+    start usize
+    end   usize
+    text  string
+    caret usize
+}
+
+-- Wrap every paragraph that the lines from `first` to `last` (byte offsets of
+-- the selection, equal when there is none) touch. The caret keeps its place
+-- within its word. `ending` separates newly created lines.
+pub reflow :: fn (scratch : ^arena,
+                  text    : string,
+                  syntax  : ReflowSyntax,
+                  first   : usize,
+                  last    : usize,
+                  caret   : usize,
+                  ending  : string) -> ReflowEdit\string {
+    wrapper := Reflow { scratch text syntax ... }
+    defer wrapper.release()
+    wrapper.prepare()
+    return wrapper.run(first, last, caret, ending)
+}
+
+-- A byte range, used for block comments from `/*` to just after `*/`.
+Span :: plex {
+    start usize
+    end   usize
+}
+
+RegionKind :: enum {
+    Prose
+    Lines
+    Block
+}
+
+-- The lines that one paragraph may draw from: the whole document for prose, a
+-- run of matching line comments, or one block comment. `end` is exclusive.
+Region :: plex {
+    kind   RegionKind
+    first  usize
+    end    usize
+    -- Block comments: the `/*` offset, the offset just after `*/` (or the end
+    -- of the text when unterminated) and whether `*/` is present.
+    open   usize
+    close  usize
+    closed bool
+}
+
+PieceKind :: enum {
+    -- Words that belong to a paragraph.
+    Text
+    -- A paragraph separator: an empty line, `--`, ` *` or `>`.
+    Blank
+    -- A line kept exactly as written: a heading, fence, `--|` line, rule,
+    -- comment opener or closer, and so on.
+    Fixed
+}
+
+-- One line, split into the decoration before its words, the words themselves
+-- and any decoration after them (a block comment's closing ` */`).
+Piece :: plex {
+    kind       PieceKind
+    -- A list item or a block comment's first line always begins a paragraph.
+    starts     bool
+    lead       string
+    body       string
+    tail       string
+    -- The lead for continuation lines when the paragraph has only this line.
+    hang       string
+    -- Byte offset of `body` in the whole text, to keep the caret in place.
+    body_start usize
+}
+
+-- Offsets within one line of a block comment: the end of its lead, the end of
+-- its words, and the end of its tail (just after `*/` on the closing line).
+BlockParts :: plex {
+    lead usize
+    body usize
+    tail usize
+}
+
+-- A paragraph's lines [top, end) within its region.
+Paragraph :: plex {
+    region Region
+    top    usize
+    end    usize
+}
+
+-- One word to fill, with its byte offset in the original text.
+Word :: plex {
+    text   string
+    source usize
+}
+
+Reflow :: plex {
+    scratch ^arena
+    text    string
+    syntax  ReflowSyntax
+    -- Byte offsets of each line's start, and of its end before LF or CR LF.
+    starts  [..]usize
+    ends    [..]usize
+    -- Prose: lines inside fenced or indented code blocks.
+    code    [..]bool
+    -- C-like modes: every block comment, in order.
+    blocks  [..]Span
+}
+
+impl Reflow {
+
+    release :: fn (self: ^Self) {
+        self.starts.free()
+        self.ends.free()
+        self.code.free()
+        self.blocks.free()
+    }
+
+    -- Index the lines, then find code blocks or block comments once, so that
+    -- each line can be classified on its own afterwards.
+    prepare :: fn (self: ^Self) {
+        text          := self.text
+        start : usize = 0
+
+        for index, byte in text {
+            on byte^ == '\n' => {
+                end := index
+                on end > start && text[end - 1] == '\r' => end -= 1
+                self.starts.push(start)
+                self.ends.push(end)
+                start = index + 1
+            }
+        }
+        self.starts.push(start)
+        self.ends.push(text.count)
+        on self.syntax.prose => self.find_code()
+        on self.syntax.blocks => self.find_blocks()
+    }
+
+    line :: fn (self: ^Self, index: usize) -> string {
+        return self.text[self.starts[index]..self.ends[index]]
+    }
+
+    -- The line containing a byte offset.
+    line_of :: fn (self: ^Self, offset: usize) -> usize {
+        lower : usize = 0
+        upper         := self.starts.count
+
+        for lower + 1 < upper {
+            middle := (lower + upper) / 2
+            on self.starts[middle] <= offset {
+                yes   => lower = middle
+                else  => upper = middle
+            }
+        }
+        return lower
+    }
+
+    -- Mark Markdown code: fenced blocks (``` or ~~~, fences included) and
+    -- indented blocks that follow a blank line. Indented list items are
+    -- nested lists, not code.
+    find_code :: fn (self: ^Self) {
+        fence         : u8 = 0
+        blank_before       := yes
+        previous_code      := no
+
+        for index in [0 .. self.starts.count] {
+            line   := self.line(index)
+            rest   := line[leading_end(line)..]
+            fenced := rest.starts_with("```") || rest.starts_with("~~~")
+            code   := no
+
+            on {
+                fence != 0 => {
+                    -- Only the same fence character closes the block.
+                    code = yes
+                    on fenced && rest[0] == fence => fence = 0
+                }
+                fenced => {
+                    code  = yes
+                    fence = rest[0]
+                }
+                rest.count > 0 && text_width(line[..leading_end(line)]) >= 4 && (blank_before || previous_code) && list_marker_end(rest) == 0 => code = yes
+                else => {
+                }
+            }
+            self.code.push(code)
+            previous_code = code && !fenced && fence == 0
+            blank_before  = rest.trim_end().count == 0
+        }
+    }
+
+    -- Find every `/* … */` comment, skipping `//` comments and string and
+    -- character literals so that their contents cannot open a comment.
+    find_blocks :: fn (self: ^Self) {
+        text          := self.text
+        index : usize = 0
+
+        for index < text.count {
+            byte      := text[index]
+            next : u8 = on index + 1 < text.count { yes => text[index + 1] else
+                            => 0 }
+
+            on {
+                byte == '/' && next == '/' => {
+                    for index < text.count && text[index] != '\n' {
+                        index += 1
+                    }
+                }
+                byte == '/' && next == '*' => {
+                    open := index
+
+                    index += 2
+                    for index + 1 < text.count &&
+                        !(text[index] == '*' && text[index + 1] == '/') {
+                        index += 1
+                    }
+                    close := on index + 1 < text.count {
+                        yes   => index + 2
+                        else  => text.count
+                    }
+                    self.blocks.push(Span { start: open end: close })
+                    index = close
+                }
+                -- 34 is `"` and 39 is `'`; a backslash escapes the next byte.
+                byte == 34 || byte == 39 => {
+                    index += 1
+                    for index < text.count &&
+                        text[index] != byte &&
+                        text[index] != '\n' {
+                        on text[index] == '\\' => index += 1
+                        index += 1
+                    }
+                    index += 1
+                }
+                else => index += 1
+            }
+        }
+    }
+
+    -- The region that a paragraph through `index` may draw from, or nil when
+    -- the line holds nothing to wrap (such as code in a code mode).
+    region :: fn (self: ^Self, index: usize) -> ?Region {
+        on self.syntax.prose => return Region { kind: RegionKind.Prose first: 0 end: self.starts.count ... }
+        -- A block comment takes precedence over `//` markers inside it.
+        for block in self.blocks {
+            on block.start >= self.ends[index] => break
+            on block.end <= self.starts[index] => again
+            first := self.line_of(block.start)
+            last  := self.line_of(block.end - 1)
+
+            -- Only whole-line comments wrap: no code before `/*` or after `*/`.
+            on !blank(self.text[self.starts[first]..block.start]) ||
+                !blank(self.text[block.end..self.ends[last]]) => return nil
+            closed := block.end >= block.start + 4 && self.text[block.end - 2..block.end] == "*/"
+            return Region {
+                kind: RegionKind.Block
+                first
+                end   : last + 1
+                open  : block.start
+                close : block.end
+                closed
+            }
+        }
+        on self.syntax.marker.count == 0 => return nil
+        head := self.comment_head(index)
+        on head == 0 => return nil
+
+        -- Extend over neighbouring comment lines with the same indentation and
+        -- marker; a `---` run is separate from a `--` run.
+        prefix := self.line(index)[..head]
+        first  := index
+
+        for first > 0 && self.same_head(first - 1, prefix) {
+            first -= 1
+        }
+        end := index + 1
+        for end < self.starts.count && self.same_head(end, prefix) {
+            end += 1
+        }
+        return Region { kind: RegionKind.Lines first end ... }
+    }
+
+    same_head :: fn (self: ^Self, index: usize, prefix: string) -> bool {
+        head := self.comment_head(index)
+        return head == prefix.count && self.line(index)[..head] == prefix
+    }
+
+    -- The end of a whole-line comment's indentation and marker, or 0 when the
+    -- line is not a comment. Repeats of the marker's last character belong to
+    -- the marker (`///`, `---`, `##`), as does `!` in `//!`.
+    comment_head :: fn (self: ^Self, index: usize) -> usize {
+        line   := self.line(index)
+        marker := self.syntax.marker
+        at     := leading_end(line)
+
+        on !line[at..].starts_with(marker) => return 0
+        -- A Python or YAML `#!` interpreter line is not a comment.
+        on index == 0 && marker == "#" && line.starts_with("#!") => return 0
+        end  := at + marker.count
+        last := marker[marker.count - 1]
+
+        for end < line.count && line[end] == last {
+            end += 1
+        }
+        on marker == "//" && end < line.count && line[end] == '!' => end += 1
+        return end
+    }
+
+    piece :: fn (self: ^Self, region: Region, index: usize) -> Piece {
+        return on region.kind {
+            Prose  => self.prose_piece(index)
+            Lines  => self.comment_piece(index)
+            Block  => self.block_piece(region, index)
+        }
+    }
+
+    -- Markdown and plain text. Quotes (`>`) and list markers form the lead; a
+    -- list item continues with spaces under its text.
+    prose_piece :: fn (self: ^Self, index: usize) -> Piece {
+        on self.code[index] => return Piece { kind: PieceKind.Fixed ... }
+        line := self.line(index)
+        at   := leading_end(line)
+
+        for at < line.count && line[at] == '>' {
+            at += 1
+            on at < line.count && whitespace(line[at]) => at += 1
+        }
+        quote := at
+
+        at += leading_end(line[at..])
+        rest := line[at..].trim_end()
+
+        on rest.count == 0 => return Piece { kind: PieceKind.Blank ... }
+        -- Headings (and commit `#` lines), tables, HTML and rules stay put.
+        on rest[0] == '#' ||
+            rest[0] == '|' ||
+            rest[0] == '<' ||
+            rule(rest) => return Piece { kind: PieceKind.Fixed ... }
+        marker := list_marker_end(rest)
+        -- An empty list item has nothing to wrap.
+        on marker > 0 &&
+            marker >= rest.count => return Piece { kind: PieceKind.Fixed ... }
+        lead := line[..at + marker]
+        hang := on marker > 0 {
+            yes   => pad(self.scratch, line[..quote], text_width(lead) - text_width(line[..quote]))
+            else  => lead
+        }
+        return Piece {
+            kind   : PieceKind.Text
+            starts : marker > 0
+            lead
+            body: rest[marker..]
+            hang
+            body_start: self.starts[index] + at + marker
+            ...
+        }
+    }
+
+    -- One line of a `--`, `//` or `#` comment run.
+    comment_piece :: fn (self: ^Self, index: usize) -> Piece {
+        line := self.line(index)
+        head := self.comment_head(index)
+        at   := head + leading_end(line[head..])
+        rest := line[at..].trim_end()
+
+        on rest.count == 0 => return Piece { kind: PieceKind.Blank ... }
+        -- `nerd format` keeps `--|` lines exactly as written, and `-- [` and
+        -- `-- ]` mark protected regions.
+        on self.syntax.nerd &&
+            (line[head..].starts_with("|") || line[head..].starts_with(" |") || rest == "[" || rest == "]") => return Piece { kind: PieceKind.Fixed ... }
+        -- Separator lines such as `-- --------` stay as they are.
+        on rule(rest) => return Piece { kind: PieceKind.Fixed ... }
+        -- A comment with no space after its marker gains one when rewrapped.
+        lead := on at == head {
+            yes   => self.scratch.pr($"{line[..head]} ")
+            else  => line[..at]
+        }
+        return Piece {
+            kind: PieceKind.Text
+            lead
+            body       : rest
+            hang       : lead
+            body_start : self.starts[index] + at
+            ...
+        }
+    }
+
+    -- One line of a block comment. The first line's lead runs to the end of
+    -- `/*` (or `/**`); other lines' leads are their indentation and any `*`
+    -- decoration. The last line's ` */` is its tail.
+    block_piece :: fn (self: ^Self, region: Region, index: usize) -> Piece {
+        parts := self.block_parts(region, index)
+        line  := self.line(index)
+        body  := line[parts.lead..parts.body]
+
+        on body.count == 0 => {
+            -- A bare opener or closer stays; a bare ` *` separates paragraphs.
+            kind := on index == region.first || index + 1 == region.end {
+                yes   => PieceKind.Fixed
+                else  => PieceKind.Blank
+            }
+            return Piece { kind ... }
+        }
+        on rule(body) => return Piece { kind: PieceKind.Fixed ... }
+        return Piece {
+            kind   : PieceKind.Text
+            starts : index == region.first
+            lead   : line[..parts.lead]
+            body
+            tail       : line[parts.body..parts.tail]
+            hang       : self.block_pattern(region)
+            body_start : self.starts[index] + parts.lead
+        }
+    }
+
+    block_parts :: fn (self: ^Self, region: Region, index: usize) -> BlockParts {
+        line := self.line(index)
+        base := self.starts[index]
+        to   := line.count
+
+        on index + 1 == region.end &&
+            region.closed => to = region.close - base - 2
+        -- The first line starts after `/*`; others after their indentation.
+        at := on index == region.first {
+            yes   => region.open - base + 2
+            else  => leading_end(line)
+        }
+        -- `/**` openers and ` * ` decoration, never the `*` of a closing `*/`.
+        for at < to && line[at] == '*' {
+            at += 1
+        }
+        on at > to => at = to
+        for at < to && whitespace(line[at]) {
+            at += 1
+        }
+        body := at + line[at..to].trim_end().count
+        tail := on index + 1 == region.end && region.closed {
+            yes   => to + 2
+            else  => body
+        }
+        return BlockParts { lead: at body tail }
+    }
+
+    -- The decoration that a block comment repeats on its lines (such as
+    -- `   * `), taken from its first worded line after the opener, including
+    -- the closing line. Without one, new lines align with the opener's text.
+    block_pattern :: fn (self: ^Self, region: Region) -> string {
+        for index in [region.first + 1 .. region.end] {
+            parts := self.block_parts(region, index)
+            on parts.body > parts.lead => return self.line(index)[..parts.lead]
+        }
+        first := self.block_parts(region, region.first)
+        line  := self.line(region.first)
+        open  := region.open - self.starts[region.first]
+
+        return pad(self.scratch,
+                   line[..open],
+                   text_width(line[..first.lead]) - text_width(line[..open]))
+    }
+
+    -- Wrap each paragraph the selected lines touch and splice them together
+    -- with the untouched lines between them.
+    run :: fn (self   : ^Self,
+               first  : usize,
+               last   : usize,
+               caret  : usize,
+               ending : string) -> ReflowEdit\string {
+        first_line := self.line_of(first)
+        last_line  := self.line_of(last)
+
+        -- A selection ending at a line start does not include that line.
+        on last_line > first_line &&
+            last == self.starts[last_line] => last_line -= 1
+        output : [..]u8
+        defer output.free()
+        start        : usize  = 0
+        previous_end : usize  = 0
+        paragraphs   : usize  = 0
+        placed       : ?usize = nil
+        index                 := first_line
+
+        for index <= last_line {
+            on self.paragraph(index) => [found] {
+                -- Untouched lines between paragraphs are copied as they are.
+                on paragraphs == 0 {
+                    yes   => start = self.starts[found.top]
+                    else  => append(^output, self.text[self.ends[previous_end - 1]..self.starts[found.top]])
+                }
+                on self.fill(^output, found.region, found.top, found.end, caret, ending) => [value] {
+                    placed = value
+                }
+                previous_end = found.end
+                paragraphs   += 1
+                index        = found.end
+                again
+            }
+            index += 1
+        }
+        on paragraphs == 0 => return on self.syntax.prose {
+            yes   => "No paragraph to wrap here"!
+            else  => "No comment to wrap here"!
+        }
+        finish  := self.ends[previous_end - 1]
+        wrapped := output[..].as(string)
+
+        on wrapped == self.text[start..finish] => return "Already wrapped"!
+        position := on placed {
+            value  => start + value
+            else   => start
+        }
+        return ReflowEdit {
+            start
+            end   : finish
+            text  : self.scratch.pr(wrapped)
+            caret : position
+        }
+    }
+
+    -- The paragraph through line `index`, or nil when the line has no words
+    -- to wrap. A paragraph runs over neighbouring worded lines of the same
+    -- region; a list item or a block comment's opening line starts a new one.
+    paragraph :: fn (self: ^Self, index: usize) -> ?Paragraph {
+        on self.region(index) => [region] {
+            on self.piece(region, index).kind != PieceKind.Text => return nil
+            top := index
+            for top > region.first &&
+                !self.piece(region, top).starts &&
+                self.piece(region, top - 1).kind == PieceKind.Text {
+                top -= 1
+            }
+            end := index + 1
+            for end < region.end {
+                next := self.piece(region, end)
+                on next.kind != PieceKind.Text || next.starts => break
+                end += 1
+            }
+            return Paragraph { region top end }
+        }
+        return nil
+    }
+
+    -- Fill one paragraph's words into lines of at most REFLOW_WIDTH columns,
+    -- greedily. A word wider than the line stays whole on its own line. When
+    -- the caret is inside the paragraph, return its new offset in `output`.
+    fill :: fn (self   : ^Self,
+                output : ^[..]u8,
+                region : Region,
+                top    : usize,
+                end    : usize,
+                caret  : usize,
+                ending : string) -> ?usize {
+        first := self.piece(region, top)
+        last  := self.piece(region, end - 1)
+        -- Continuation lines repeat the second line's decoration when there
+        -- is one, otherwise the first line's hanging lead.
+        continuation := on end - top > 1 {
+            yes   => self.piece(region, top + 1).lead
+            else  => first.hang
+        }
+        words : [..]Word
+        defer words.free()
+        for line in [top .. end] {
+            part := self.piece(region, line)
+            split_words(^words, part.body, part.body_start)
+        }
+        -- The caret's word and its offset within the word; a caret in spaces
+        -- or decoration moves to the start of the next word.
+        inside          := caret >= self.starts[top] && caret <= self.ends[end - 1]
+        target : ?usize = nil
+        offset : usize  = 0
+
+        on inside => {
+            for number, word in words {
+                on word.source + word.text.count > caret => {
+                    target = number
+                    on caret > word.source => offset = caret - word.source
+                    break
+                }
+            }
+        }
+        placed : ?usize = nil
+        append(output, first.lead)
+        column := text_width(first.lead)
+        filled := no
+
+        for number, word in words {
+            width := text_width(word.text)
+            -- The closing ` */` must fit on the last line too.
+            on number + 1 == words.count => width += text_width(last.tail)
+            on filled &&
+                column + 1 + width > REFLOW_WIDTH => {
+                append(output, ending)
+                append(output, continuation)
+                column = text_width(continuation)
+                filled = no
+            }
+            on filled => {
+                append(output, " ")
+                column += 1
+            }
+            on target => [wanted] {
+                on wanted == number => placed = output.count + offset
+            }
+            append(output, word.text)
+            column += text_width(word.text)
+            filled = yes
+        }
+        -- A caret after the last word stays after it.
+        on inside && target == nil => placed = output.count
+        append(output, last.tail)
+        return placed
+    }
+
+}
+
+-- Split `body` (which starts at byte `source` in the text) into words at spaces
+-- and tabs.
+split_words :: fn (words: ^[..]Word, body: string, source: usize) {
+    at : usize = 0
+    for at < body.count {
+        on whitespace(body[at]) => {
+            at += 1
+            again
+        }
+        start := at
+        for at < body.count && !whitespace(body[at]) {
+            at += 1
+        }
+        words.push(Word { text: body[start..at] source: source + start })
+    }
+}
+
+append :: fn (output: ^[..]u8, value: string) {
+    start := output.count
+    output.resize_undefined_to(start + value.count)
+    output^[start..] = value.as([]u8)
+}
+
+whitespace :: fn (byte: u8) => byte == ' ' || byte == '\t'
+
+-- The end of a line's leading spaces and tabs.
+leading_end :: fn (line: string) -> usize {
+    at : usize = 0
+    for at < line.count && whitespace(line[at]) {
+        at += 1
+    }
+    return at
+}
+
+blank :: fn (text: string) -> bool {
+    return leading_end(text) == text.count
+}
+
+-- Display columns, with tabs at every fourth column as in the text view.
+text_width :: fn (text: string) -> usize {
+    width    : usize = 0
+    position : usize = 0
+
+    for position < text.count {
+        width    += character_width(text, position, width)
+        position = next_character(text, position)
+    }
+    return width
+}
+
+-- `prefix` followed by `count` spaces.
+pad :: fn (scratch: ^arena, prefix: string, count: usize) -> string {
+    bytes := scratch.alloc_bytes(prefix.count + count)
+    for at, byte in prefix {
+        bytes[at] = byte^
+    }
+    for at in [prefix.count .. prefix.count + count] {
+        bytes[at] = ' '
+    }
+    return bytes[..].as(string)
+}
+
+-- A thematic break, Setext underline or comment separator: three or more of one
+-- punctuation character, optionally spaced.
+rule :: fn (text: string) -> bool {
+    on text.count == 0 => return no
+    mark := text[0]
+    on mark != '-' &&
+        mark != '*' &&
+        mark != '_' &&
+        mark != '=' &&
+        mark != '#' &&
+        mark != '~' => return no
+    count : usize = 0
+    for byte in text {
+        on byte^ == mark => {
+            count += 1
+            again
+        }
+        on !whitespace(byte^) => return no
+    }
+    return count >= 3
+}
+
+-- The end of a Markdown list marker (`-`, `+`, `*`, `1.` or `1)`, then
+-- whitespace, then an optional task box), or 0 when `text` has none.
+list_marker_end :: fn (text: string) -> usize {
+    at : usize = 0
+    for at < text.count &&
+        at < 9 &&
+        text[at] >= '0' &&
+        text[at] <= '9' {
+        at += 1
+    }
+    on {
+        at > 0 && at < text.count && (text[at] == '.' || text[at] == ')')                  => at += 1
+        at == 0 && text.count > 0 && (text[0] == '-' || text[0] == '+' || text[0] == '*')  => at = 1
+        else                                                                               => return 0
+    }
+    -- The marker needs whitespace after it, or must end the line.
+    on at < text.count && !whitespace(text[at]) => return 0
+    at += leading_end(text[at..])
+    on at + 3 < text.count &&
+        text[at] == '[' &&
+        text[at + 2] == ']' &&
+        (text[at + 1] == ' ' || text[at + 1] == 'x' || text[at + 1] == 'X') &&
+        whitespace(text[at + 3]) => at += 4
+    return at
+}
+
+test {
+
+    -- Apply Alt+Q with the caret (and no selection) at the first `|` in
+    -- `marked`, which is removed. Returns the edited text, `^` marking the
+    -- new caret, or the error message.
+    wrap :: fn (scratch: ^arena, marked: string, syntax: ReflowSyntax) -> string {
+        at : usize = 0
+        for at < marked.count && marked[at] != '|' {
+            at += 1
+        }
+        text := scratch.pr($"{marked[..at]}{marked[at + 1..]}")
+        return wrap_range(scratch, text, syntax, at, at, at)
+    }
+
+    wrap_range :: fn (scratch : ^arena,
+                      text    : string,
+                      syntax  : ReflowSyntax,
+                      first   : usize,
+                      last    : usize,
+                      caret   : usize) -> string {
+        on reflow(scratch, text, syntax, first, last, caret, "\n") {
+            edit => {
+                result := scratch.pr($"{text[..edit.start]}{edit.text}{text[edit.end..]}")
+                return scratch.pr($"{result[..edit.caret]}^{result[edit.caret..]}")
+            }
+
+            error! => return scratch.pr($"error: {error}")
+        }
+    }
+
+    nerd_comments :: fn () => ReflowSyntax { marker: "--" nerd: yes ... }
+
+    c_comments :: fn () => ReflowSyntax { marker: "//" blocks: yes ... }
+
+    prose :: fn () => ReflowSyntax { prose: yes ... }
+
+    contains :: fn (text: string, part: string) -> bool {
+        for at in [0 .. text.count] {
+            on text[at..].starts_with(part) => return yes
+        }
+        return no
+    }
+
+    -- Twenty words: more than one 80-column comment line holds.
+    LONG :: "one two three four five six seven eight nine ten eleven twelve "
+        +"thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
+
+}
+
+test "Alt+Q fills Nerd comment paragraphs to 80 columns and keeps the caret on its word" {
+    scratch : arena
+    defer scratch.done()
+    marked := scratch.pr($"    -- {LONG}\n    -- tw|enty-one\n    --\n    -- Second paragraph.\nx := 1\n")
+    assert wrap(^scratch, marked, nerd_comments()) == """
+            -- one two three four five six seven eight nine ten eleven twelve thirteen
+            -- fourteen fifteen sixteen seventeen eighteen nineteen twenty tw^enty-one
+            --
+            -- Second paragraph.
+        x := 1
+        """
+}
+
+test "Alt+Q joins short comment lines and leaves --| lines and code alone" {
+    scratch : arena
+    defer scratch.done()
+    assert wrap(^scratch, """
+        -- one
+        -- t|wo
+        --| keep   this
+        -- three
+        """, nerd_comments()) == """
+        -- one t^wo
+        --| keep   this
+        -- three
+        """
+    -- The caret is in `keep` (byte 13); `wrap` would take the `--|` bar as the
+    -- caret marker.
+    assert wrap_range(^scratch, """
+        -- one
+        --| keep   this
+        """, nerd_comments(), 13, 13, 13) == "error: No comment to wrap here"
+    assert wrap(^scratch, """
+        x := 1 -- trailing |comment
+        """, nerd_comments()) == "error: No comment to wrap here"
+    assert wrap(^scratch, """
+        -- Al|ready fine.
+        """, nerd_comments()) == "error: Already wrapped"
+    -- A deeper indentation or another marker starts a separate comment.
+    assert wrap(^scratch, """
+        -- a
+            -- b|
+        -- c
+        """, nerd_comments()) == "error: Already wrapped"
+}
+
+test "Alt+Q repeats a block comment's decoration and keeps its closer" {
+    scratch : arena
+    defer scratch.done()
+    marked := scratch.pr($"/*\n * {LONG}\n * twen|ty-one\n *\n * Next.\n */\nint x; /* code */\n")
+    assert wrap(^scratch, marked, c_comments()) == """
+        /*
+         * one two three four five six seven eight nine ten eleven twelve thirteen
+         * fourteen fifteen sixteen seventeen eighteen nineteen twenty twen^ty-one
+         *
+         * Next.
+         */
+        int x; /* code */
+        """
+    -- Text on the opening and closing lines joins the paragraph.
+    assert wrap(^scratch, """
+        /* one
+         * tw|o */
+        """, c_comments()) == """
+        /* one tw^o */
+        """
+    -- A single-line comment aligns new lines under the opener's text.
+    long := scratch.pr($"/* {LONG} {LONG} */")
+    on reflow(^scratch, long, c_comments(), 3, 3, 3, "\n") {
+        edit => {
+            assert edit.text.starts_with("/* one two")
+            assert edit.text.ends_with(" twenty */")
+            assert contains(edit.text, "\n   ")
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    -- Code before `/*` is not a whole-line comment; `//` runs still wrap.
+    assert wrap(^scratch, """
+        int x; /* co|de */
+        """, c_comments()) == "error: No comment to wrap here"
+    assert wrap(^scratch, """
+        // a
+        // |b
+        """, c_comments()) == """
+        // a ^b
+        """
+    -- `/*` inside a string does not open a comment.
+    assert wrap(^scratch, """
+        s = "/*";
+        // a
+        // |b
+        """, c_comments()) == """
+        s = "/*";
+        // a ^b
+        """
+}
+
+test "Alt+Q wraps Markdown paragraphs and list items but not headings or code" {
+    scratch : arena
+    defer scratch.done()
+    assert wrap(^scratch, """
+        # Title
+        one
+        t|wo
+        
+        three
+        """, prose()) == """
+        # Title
+        one t^wo
+        
+        three
+        """
+    assert wrap(^scratch, """
+        - one
+          t|wo
+        - three
+        """, prose()) == """
+        - one t^wo
+        - three
+        """
+    assert wrap(^scratch, """
+        > one
+        > t|wo
+        """, prose()) == """
+        > one t^wo
+        """
+    assert wrap(^scratch, """
+        ```
+        a|
+        b
+        ```
+        """, prose()) == "error: No paragraph to wrap here"
+    assert wrap(^scratch, """
+        text
+        
+            co|de
+            more
+        """, prose()) == "error: No paragraph to wrap here"
+    -- A long list item hangs under its text.
+    marked := scratch.pr($"- |{LONG} {LONG}\n")
+    result := wrap(^scratch, marked, prose())
+
+    assert result.starts_with("- ^one two") && contains(result, "\n  ")
+}
+
+test "Alt+Q with a selection wraps every paragraph it touches in one edit" {
+    scratch : arena
+    defer scratch.done()
+    text :=
+        """
+        a
+        b
+        
+        c
+        d
+        
+        e
+        f
+        """
+    -- From `b` into `c`: the first two paragraphs, not the third. The caret
+    -- (the selection's active end) stays on `c`.
+    assert wrap_range(^scratch, text, prose(), 2, 6, 5) == """
+        a b
+        
+        ^c d
+        
+        e
+        f
+        """
+}
