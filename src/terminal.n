@@ -1845,7 +1845,7 @@ pub input_hook :: fn (input: TermInput) {
                 terminal.paste.clear()
             }
 
-            MouseWheel(_x, _y, _dx, dy) => {
+            MouseWheel(x, y, _dx, dy) => {
                 editor := ^terminal.editor
                 on dy != 0 &&
                     editor.prompt_kind == 0 &&
@@ -1859,10 +1859,27 @@ pub input_hook :: fn (input: TermInput) {
                     direction := on dy > 0 { yes => Direction.ScrollUp else => Direction.ScrollDown }
                     amount    := on dy > 0 { yes => dy.as(i64) else => -dy.as(i64) }
 
-                    editor.workspace.active_view().interaction.move(^editor.workspace.active_document().text,
-                                                                    direction,
-                                                                    amount.as(usize) * 3,
-                                                                    no)
+                    -- Scroll the pane under the pointer without moving focus,
+                    -- so a reference pane can be browsed while typing in
+                    -- another. Compact layouts show only the focused view, and
+                    -- the pointer over a divider or the message area keeps
+                    -- the old behaviour of scrolling the focused view.
+                    workspace := ^editor.workspace
+                    view_id   := workspace.surface.view_id
+
+                    on !workspace.panes.compact => {
+                        on workspace.panes.pane_at(x.as(usize), y.as(usize)) {
+                            id => view_id = workspace.panes.nodes[id].view_id
+
+                            else => {
+                            }
+                        }
+                    }
+                    view := ^workspace.views[view_id]
+                    view.interaction.move(^workspace.documents[view.document_id].text,
+                                          direction,
+                                          amount.as(usize) * 3,
+                                          no)
                 }
             }
 
@@ -2878,6 +2895,67 @@ test "wheel events preserve cursor and assistance popup stays bounded" {
         }
     }
     assert entry.text.text() == "obj.na\n1\n2\n3\n4\n5\n6\n7\n8\n9"
+}
+
+test "the mouse wheel scrolls the pane under the pointer without moving focus" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    lines : [..]u8
+    defer lines.free()
+    for _ in [0 .. 60] {
+        for byte in """
+    line
+    """ {
+            lines.push(byte^)
+        }
+    }
+    on terminal.editor.workspace.active_document().text.load(bytes_text(lines)) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 24)
+    on terminal.editor.workspace.split_pane(SplitAxis.Columns) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    terminal.paint(80, 24)
+    workspace := ^terminal.editor.workspace
+    focused   := workspace.surface.view_id
+    focus     := workspace.panes.focused
+    other     := on focused == 0 { yes => 1.as(usize) else => 0 }
+
+    assert workspace.views[focused].interaction.top == 0 && workspace.views[other].interaction.top == 0
+
+    -- The new pane is on the right and focused; wheel over the left one.
+    events := [TermInputEvent.MouseWheel(5, 3, 0, -1)]
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    assert workspace.views[other].interaction.top == 3
+    assert workspace.views[focused].interaction.top == 0
+    assert workspace.surface.view_id == focused && workspace.panes.focused == focus
+
+    -- Over the focused pane only that pane scrolls.
+    events[0] = TermInputEvent.MouseWheel(60, 3, 0, -2)
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    assert workspace.views[focused].interaction.top == 6
+    assert workspace.views[other].interaction.top == 3
+
+    -- The divider and message line fall back to the focused pane.
+    events[0] = TermInputEvent.MouseWheel(39, 3, 0, 1)
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    events[0] = TermInputEvent.MouseWheel(5, 23, 0, 1)
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    assert workspace.views[focused].interaction.top == 0
+    assert workspace.views[other].interaction.top == 3
 }
 
 test "signature popup shows only the signature and highlights the argument across wraps" {

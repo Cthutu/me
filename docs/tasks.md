@@ -5,6 +5,16 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T71 — Mousewheel scrolls the pane under the pointer — done
+
+Matt asked on 15 December 2026 for the mousewheel to scroll whichever split pane
+the pointer is over, not only the focused one.
+
+- The wheel now scrolls the view in the pane under the pointer without changing
+  focus or any selection. Compact layouts, dividers and the message area fall
+  back to the focused pane, as before.
+- Native: `PaneLayout.pane_at` lookup test and a two-pane wheel routing test.
+
 ## T69 — Backspace returns to the logical indent — done
 
 Matt asked on 13 December 2026 for Backspace in whitespace-only leading text to

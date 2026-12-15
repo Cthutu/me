@@ -201,6 +201,21 @@ impl PaneLayout {
         return yes
     }
 
+    -- The leaf pane whose last arranged rectangle contains the cell (x, y).
+    -- Dividers, the message area and positions outside every pane give none,
+    -- so callers can choose their own fallback.
+    pub pane_at :: fn (self: ^Self, x: usize, y: usize) -> ?usize {
+        for id, node in self.nodes {
+            on !node.used || node.split => again
+            r := node.rect
+            on x >= r.x &&
+                x < r.x + r.width &&
+                y >= r.y &&
+                y < r.y + r.height => return id
+        }
+        return nil
+    }
+
     pub neighbour :: fn (self: ^Self, direction: Direction) -> usize {
         current  := self.nodes[self.focused].rect
         best     := self.focused
@@ -293,4 +308,20 @@ test "automatic splits respect cell proportions, minimum sizes and bounded tree 
         layout.divide(SplitAxis.Automatic, id)
     }
     assert layout.nodes.count == 31 && !layout.can_split(SplitAxis.Automatic)
+}
+
+test "pane lookup finds the leaf under a cell and skips dividers" {
+    layout : PaneLayout
+    defer layout.nodes.free()
+    layout.ensure(0)
+    layout.arrange(100, 30)
+    layout.divide(SplitAxis.Columns, 1)
+    right := layout.focused
+    left  := layout.neighbour(Direction.Left)
+
+    assert layout.pane_at(0, 0) == left
+    assert layout.pane_at(99, 29) == right
+    divider := layout.nodes[left].rect.x + layout.nodes[left].rect.width
+    assert layout.pane_at(divider, 5) == nil
+    assert layout.pane_at(100, 5) == nil && layout.pane_at(5, 30) == nil
 }

@@ -2475,6 +2475,9 @@ shown, output is bounded to 4 MiB, and quitting cancels the child process.
 
 Mousewheel scrolls the active document viewport by three lines per notch without
 moving the selection, in either editing mode. Modal panels retain input ownership.
+With split panes (15 December 2026) the wheel scrolls the pane under the pointer
+without moving focus; over a divider or the message area it scrolls the focused
+pane.
 Normal zz centres the cursor line, zt places it one row below the top, and zb one
 row above the bottom. Go-to-definition places its target one-quarter down the
 viewport, clamped at the start of the file. Two focused viewport tests pass,

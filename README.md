@@ -855,9 +855,9 @@ error. Empty/no-newline buffers display LF as their default.
 
 ### Viewport and Nerd assistance
 
-- Mousewheel scrolls without moving the cursor; Normal `zz` centres it, `zt`
-  places it near the top, and `zb` near the bottom. Definition jumps use
-  quarter-height placement.
+- Mousewheel scrolls the pane under the pointer without moving the cursor or
+  focus; Normal `zz` centres it, `zt` places it near the top, and `zb` near the
+  bottom. Definition jumps use quarter-height placement.
 - In Nerd Insert mode, `.`/server triggers or Ctrl+Space open completion.
   Up/Down selects, Tab/Enter accepts, Escape closes.
 - Function calls show a compact signature popup with the active argument highlighted.
