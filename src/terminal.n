@@ -555,7 +555,10 @@ impl Terminal {
                                rows)
         }
         hint := on {
-            self.editor.picking_files => "Enter open · Esc cancel"
+            self.editor.picking_files => on self.editor.show_ignored {
+                yes   => "Enter open · Ctrl+G hide ignored · Esc cancel"
+                else  => "Enter open · Ctrl+G show ignored · Esc cancel"
+            }
             self.editor.picking_actions => "Enter apply · Esc cancel · ★ "
                 +"preferred"
             else => "Enter choose · Esc cancel · Ctrl+W close selected"
@@ -846,6 +849,102 @@ impl Terminal {
             else => "Hover - PgUp/PgDn scroll, Esc close"
         }
         self.text(left + 1, top, title, MENU_KEY, MENU_CAP, inner)
+    }
+
+    -- Code actions use a compact list at the caret, like completion, rather
+    -- than the full-screen picker. Typing still filters; the query shows on
+    -- its own row once there is one.
+    paint_action_popup :: fn (self: ^Self, picker: ^FuzzyPicker) {
+        bounds := self.rename_bounds
+        on bounds.width < 8 || bounds.height < 3 => return
+        title      := "Code actions - Enter apply, Esc cancel, ★ preferred"
+        query_rows := on picker.query.count > 0 { yes => 1.as(usize) else => 0 }
+        wanted     := display_column(title, 0, title.count) + 2
+
+        for index in picker.matches {
+            item  := picker.entries[index^]
+            label := self.scratch.pr($" {item.annotation} {item.label}")
+            cells := display_column(label, 0, label.count) + 2
+
+            on cells > wanted => wanted = cells
+        }
+        width := on wanted < bounds.width {
+            yes   => wanted
+            else  => bounds.width
+        }
+        on width > 80 => width = 80
+        inner := width - 2
+        page := on bounds.height > 10 {
+            yes   => 8.as(usize)
+            else  => bounds.height - 2 - query_rows
+        }
+        on page == 0 => page = 1
+        picker.reveal(page)
+        shown := picker.matches.count - picker.top
+        on shown > page => shown = page
+        on shown == 0 => shown = 1
+        height := 1 + query_rows + shown
+        on height > bounds.height => height = bounds.height
+        left := self.rename_x
+        on left + width > bounds.x + bounds.width => left = bounds.x + bounds.width - width
+        top := self.rename_y + 1
+        on top + height > bounds.y + bounds.height => top = on self.rename_y >= bounds.y + height {
+            yes   => self.rename_y - height
+            else  => bounds.y
+        }
+        kept : usize = 0
+        for glyph in self.glyphs {
+            end_x := glyph.x + display_column(glyph.text, 0, glyph.text.count)
+            on glyph.y < top ||
+                glyph.y >= top + height ||
+                end_x <= left ||
+                glyph.x >= left + width => {
+                self.glyphs[kept] = glyph^
+                kept += 1
+            }
+        }
+        self.glyphs.resize_undefined_to(kept)
+        for row in [0.as(usize) .. height] {
+            list_row := row >= 1 + query_rows
+            index    := on list_row { yes => picker.top + row - 1 - query_rows else => 0 }
+            selected := list_row && index == picker.selected && index < picker.matches.count
+
+            paper := on row == 0 {
+                yes => MENU_CAP
+
+                else => on selected { yes => SELECT else => MENU_PAPER }
+            }
+            for x in [left .. left + width] {
+                self.set(x, top + row, ' '.as(u32), INK, paper)
+            }
+            on {
+                row == 0 => self.text(left + 1, top, title, MENU_KEY, MENU_CAP, inner)
+                !list_row => {
+                    query := display_text(^self.scratch,
+                                          bytes_text(picker.query),
+                                          single_line = yes)
+                    self.text(left + 1,
+                              top + row,
+                              self.scratch.pr($"> {query}"),
+                              INK,
+                              paper,
+                              inner)
+                }
+                index < picker.matches.count => {
+                    item := picker.entries[picker.matches[index]]
+                    self.text(left + 1,
+                              top + row,
+                              self.scratch.pr($"{item.annotation} {item.label}"),
+                              INK,
+                              paper,
+                              inner)
+                }
+                row == 1 + query_rows => self.text(left + 1, top + row, "No "
+                    +"matches", MUTED, paper, inner)
+                else => {
+                }
+            }
+        }
     }
 
     paint_diagnostic_popup :: fn (self: ^Self) {
@@ -1239,7 +1338,7 @@ impl Terminal {
             view.reveal = no
         }
         on active &&
-            (editor.prompt_kind == 'R'.as(u32) || editor.diagnostic_popup.count > 0 || editor.assist_ui.kind != 0) => {
+            (editor.prompt_kind == 'R'.as(u32) || editor.diagnostic_popup.count > 0 || editor.assist_ui.kind != 0 || (editor.picker.active && editor.picking_actions)) => {
             self.rename_bounds = PaneRect { x: rect.x y: rect.y width height: on height > 1 { yes => height - 1 else => height } }
             column         := display_column(doc.text(), doc.line_start(caret_line), view.selection.active)
             visible_column := on column >= view.horizontal { yes => column - view.horizontal else => 0 }
@@ -1819,7 +1918,10 @@ impl Terminal {
                     on id < editor.workspace.documents.count => preview = ^editor.workspace.documents[id].text
                 }
             }
-            self.paint_picker(^editor.picker, preview)
+            on editor.picking_actions {
+                yes   => self.paint_action_popup(^editor.picker)
+                else  => self.paint_picker(^editor.picker, preview)
+            }
         }
         on editor.leader && editor.leader_shown => self.paint_leader(now())
         on editor.git_help => self.paint_git_help()
@@ -3081,4 +3183,77 @@ test "signature popup shows only the signature and highlights the argument acros
         }
     }
     assert entry.text.text() == "f("
+}
+
+test {
+
+    -- Whether a painted row's ASCII text contains needle.
+    row_has :: fn (terminal: ^Terminal, y: usize, needle: string) -> bool {
+        bytes : [..]u8
+        defer bytes.free()
+        for x in [0.as(usize) .. terminal.width] {
+            rune := terminal.cells[y * terminal.width + x].rune
+            on rune > 0 && rune < 128 => bytes.push(rune.as(u8))
+        }
+        on needle.count > bytes.count => return no
+        for start in [0.as(usize) .. bytes.count - needle.count + 1] {
+            on bytes_text(bytes)[start..start + needle.count] == needle => return yes
+        }
+        return no
+    }
+
+}
+
+test "code actions open as a compact caret popup and the file picker hints Ctrl+G" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    on entry.text.load("first line\nsecond") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 24)
+    terminal.editor.picking_actions = yes
+    terminal.editor.picker.start("Code actions")
+    terminal.editor.picker.add(0, "Add missing import", annotation = "★")
+    terminal.editor.picker.add(1, "Rename symbol", annotation = " ")
+    terminal.editor.picker.filter()
+    terminal.paint(80, 24)
+    -- Title just below the caret line, then the actions; nothing full-screen.
+    assert row_has(^terminal, terminal.rename_y + 1, "Code actions - Enter "
+        +"apply")
+    assert row_has(^terminal, terminal.rename_y + 2, "Add missing import")
+    assert row_has(^terminal, terminal.rename_y + 3, "Rename symbol")
+    assert terminal.cells[(terminal.rename_y + 2) * 80 + terminal.rename_x].paper == SELECT
+    assert !row_has(^terminal, 12, "Rename symbol")
+    terminal.editor.picker.insert("ren")
+    terminal.paint(80, 24)
+    assert row_has(^terminal, terminal.rename_y + 2, "> ren")
+    assert row_has(^terminal, terminal.rename_y + 3, "Rename symbol")
+    terminal.editor.picker.active = no
+    terminal.editor.picking_actions = no
+
+    terminal.editor.picking_files = yes
+    terminal.editor.picker.start("Files")
+    terminal.paint(80, 24)
+    found := no
+    for y in [0.as(usize) .. 24] {
+        on row_has(^terminal, y, "Ctrl+G show ignored") => found = yes
+    }
+    assert found
+    terminal.editor.show_ignored = yes
+    terminal.paint(80, 24)
+    found = no
+    for y in [0.as(usize) .. 24] {
+        on row_has(^terminal, y, "Ctrl+G hide ignored") => found = yes
+    }
+    assert found
+    terminal.editor.picker.active = no
+    terminal.editor.picking_files = no
 }

@@ -327,8 +327,9 @@ Normal **Space a** asks the buffer's language server for code actions
 (`textDocument/codeAction`) at the caret, or over the selection when there is
 one. Diagnostics on the caret's line (or overlapping the selected lines) are sent
 back as context exactly as the server published them, so fixes that depend on
-diagnostic data (such as Ruff's) work. The actions appear in a picker, preferred
-fixes first and marked ★; type to filter by title or kind, Enter applies and
+diagnostic data (such as Ruff's) work. The actions appear in a small popup at
+the caret, like completion, preferred fixes first and marked ★; type to filter by
+title or kind (the query shows on its own row), arrows select, Enter applies and
 Escape cancels. Disabled actions stay listed and explain why on Enter.
 
 An action's edit is staged and validated like a rename (open buffers, closed
@@ -446,8 +447,8 @@ nested `.gitignore` files plus `.git/info/exclude`, with git's patterns (`*`, `?
 `[...]`, `**`, `!` negation, a trailing `/` for directories, a leading or inner
 `/` to anchor). Your global git excludes file is not read. **Ctrl+G** in the
 picker switches ignored files on or off and rescans, keeping the query; the
-title reads "Files + ignored" while they show, and the choice lasts until ME
-exits. `.git` stays hidden either way.
+footer names the key, the title reads "Files + ignored" while they show, and the
+choice lasts until ME exits. `.git` stays hidden either way.
 
 **Enter** opens the selected existing regular file or focuses its existing buffer,
 including inode aliases, without discarding other work. It dismisses the picker

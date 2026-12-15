@@ -5,6 +5,18 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T79 — Ctrl+G hint and compact code-action popup — done
+
+Matt asked on 15 December 2026:
+
+- The file picker's footer names Ctrl+G ("show ignored", or "hide ignored"
+  while they are included).
+- Code actions (Space a) open as a small popup at the caret, like completion,
+  instead of the full-screen picker. Filtering, selection, ★ preferred marks,
+  Enter and Escape are unchanged; a typed query shows on its own row.
+- Native: `code actions open as a compact caret popup and the file picker hints
+  Ctrl+G`; existing popup and code-action tests pass.
+
 ## T78 — Hide ignored files from the file picker — done
 
 From Matt's feature backlog (`features.md`), agreed 15 December 2026
