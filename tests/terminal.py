@@ -2289,33 +2289,31 @@ def pane_controls(binary, folder):
 
 
 def pane_ctrl_w(binary, folder):
+    # Ctrl+W closes the focused pane; its buffer, unsaved work included, stays
+    # open. The final pane stays open on a fresh unnamed buffer.
     (folder / "alpha.txt").write_bytes(b"ALPHA")
     (folder / "beta.txt").write_bytes(b"BETA")
     with Session(binary, folder, "-r", "alpha.txt") as session:
         session.command("e beta.txt")
-        session.send(b"\x0e")
-        assert b"[unnamed]" in screen(session), screen(session)
-        session.send(b"\x17")
-        shown = screen(session)
-        assert b"BETA" in shown and b"2/2" in shown, shown
-        session.send(b"\x1b[119;5;23u\x1b[119;5:3u")
-        shown = screen(session)
-        assert b"ALPHA" in shown and b"1/1" in shown, shown
-        session.send(b"\x17")
-        shown = screen(session)
-        assert b"[unnamed]" in shown and b"1/1" in shown, shown
-        session.send(b"\x0e\x0e")
-        assert b"3/3" in screen(session), screen(session)
-        session.send(b"\x17")
-        assert b"2/2" in screen(session), screen(session)
-        session.send(b"\x17\x17")
-        shown = screen(session)
-        assert b"[unnamed]" in shown and b"1/1" in shown, shown
+        session.send(" wh")
+        assert screen(session).splitlines()[0].count(b"BETA") == 2, screen(session)
         session.send("iUNSAVED")
         session.send(b"\x17")
         shown = screen(session)
-        assert b"UNSAVED" in shown and b"Discard unsaved changes" in shown, shown
-        session.send("n")
+        assert shown.splitlines()[0].count(b"BETA") == 1, shown
+        assert b"UNSAVEDBETA" in shown and b"Discard unsaved changes" not in shown, shown
+        # Associated control text must not close the remaining pane as well.
+        session.send(b"\x1b[119;5;23u\x1b[119;5:3u")
+        shown = screen(session)
+        assert b"UNSAVEDBETA" not in shown and b"[unnamed]" in shown, shown
+        session.send(",")
+        assert b"3/3" in screen(session), "closing a pane killed a buffer"
+        session.send(b"\x1b", 0.15)
+        session.send(b"\x17")  # fresh empty unnamed final pane: nothing to do
+        session.send(",")
+        assert b"3/3" in screen(session), screen(session)
+        session.send(b"\x1b", 0.15)
+        session.command("kill!")
         session.quit()
     assert (folder / "alpha.txt").read_bytes() == b"ALPHA"
     assert (folder / "beta.txt").read_bytes() == b"BETA"

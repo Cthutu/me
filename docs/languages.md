@@ -54,8 +54,8 @@ the Nerd probe succeeded.
 Missing optional tools and failed probes have distinct colours. Both output
 streams are captured and terminal escape sequences are stripped. Search and copy
 the report with ordinary commands; existing source buffers are preserved.
-Reports are read-only and cannot be saved, including forced saves. Ctrl+W closes
-them immediately without an unsaved-work prompt; save-all skips them.
+Reports are read-only and cannot be saved, including forced saves. Space b k and
+`:kill` close them immediately without an unsaved-work prompt; save-all skips them.
 Doctor never installs tools or changes configuration. Report text participates
 in snapshots; Doctor presentation and read-only/non-savable restrictions survive
 recovery. Snapshot version 6 retains compatibility with versions 1–5.

@@ -44,7 +44,7 @@ leave the signature visible without inventing an argument highlight.
 Space b opens Buffers: b picker, k kill, i information, d current-buffer
 language diagnostics, n new and s save. Information and diagnostics use the
 existing scrolling panel. Space dd shows diagnostics from all language providers.
-Modified buffers require Y/N before discard; Ctrl+W shares this behaviour.
+Modified buffers require Y/N before discard; picker Ctrl+W shares this behaviour.
 N or Escape cancels. Confirmation is tied to the buffer identity and revision;
 a changed target cancels the close. Clean and special report buffers close at once.
 
@@ -59,7 +59,8 @@ version-manager configuration lookup or installation-directory fallback is used.
 
 ## Doctor report lifecycle — agreed 8 December 2026
 
-Doctor reports are read-only and non-savable. Ctrl+W closes them immediately.
+Doctor reports are read-only and non-savable. Space b k and :kill close them immediately
+(T72 made ordinary Ctrl+W close the pane instead).
 Selection, navigation, search and copy remain available. Save-all skips reports;
 recovered reports retain their presentation and restrictions.
 
@@ -2432,6 +2433,19 @@ This supersedes ordinary Ctrl+W pane closing in §§30/34 and T5b/T34. Space w c
 continues closing panes while retaining buffers; picker Ctrl+W still closes its
 selected clean buffer without dismissing the picker. A discard confirmation
 replaces the picker until answered.
+
+**Superseded by T72** (below): ordinary Ctrl+W closes the pane again.
+
+
+## Ctrl+W closes the pane — T72, 15 December 2026
+
+Matt reported Ctrl+W closing the buffer as a bug: it should close the panel.
+Ordinary Ctrl+W, from Normal or Insert, now performs the Space w c pane close
+and enters Normal. The buffer stays open, including unsaved work, with no
+confirmation. The final pane stays open on a fresh unnamed buffer; an already
+fresh, empty unnamed final pane is unchanged. Enhanced paired text/releases must
+not close a second pane. Picker Ctrl+W still removes its highlighted saved
+buffer, and Space b k / :kill[!] still close buffers. This reverses T45.
 
 
 ## F8 diagnostic navigation — T46

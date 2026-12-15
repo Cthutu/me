@@ -5,6 +5,18 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T72 — Ctrl+W closes the pane, not the buffer — done
+
+Matt reported on 15 December 2026 that Ctrl+W should close the panel rather
+than the buffer.
+
+- Ordinary Ctrl+W now closes the focused pane exactly like Space w c, leaving
+  its buffer (and any unsaved work) open in the buffer list. The final pane
+  stays open on a fresh unnamed buffer. Picker Ctrl+W, Space b k and `:kill`
+  are unchanged. This reverses T45 (design §"Ctrl+W closes the pane — T72").
+- Native: `Ctrl W closes the focused pane and keeps its buffer open`; keyboard
+  mapping tests. PTY: rewritten `pane_ctrl_w`.
+
 ## T71 — Mousewheel scrolls the pane under the pointer — done
 
 Matt asked on 15 December 2026 for the mousewheel to scroll whichever split pane

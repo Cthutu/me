@@ -13,7 +13,11 @@ new user agreements and remain open to hands-on feedback.
 
 ## Latest decisions
 
-- T57: Doctor reports are read-only and non-savable; Ctrl+W closes them immediately.
+- T72: Matt asked on 15 December 2026 for ordinary Ctrl+W to close the pane, not
+  the buffer, reversing T45. Picker Ctrl+W is unchanged.
+
+- T57: Doctor reports are read-only and non-savable; Space b k and :kill close them
+  immediately (Ctrl+W did until T72).
 
 - T55/T56: JSON, YAML and C# include language servers and formatting; `:doctor`
   analyses tooling on Windows/Linux, runs `nerd doctor` and opens a coloured report.

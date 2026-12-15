@@ -2,8 +2,8 @@
 
 Space b opens the buffer menu: b picker, k kill, i information, d diagnostics,
 n new and s save. Killing a modified buffer asks Y/N; Escape also cancels.
-Ctrl+W uses the same confirmation. Special reports use reusable names such as
-`*doctor*`. Tool discovery uses the editor's inherited PATH, including mise shims.
+Ctrl+W closes the focused pane and keeps its buffer open. Special reports use
+reusable names such as `*doctor*`. Tool discovery uses the editor's inherited PATH, including mise shims.
 
 See [Language tools and doctor](docs/languages.md) for JSON, YAML and C# support,
 tool installation and `:doctor` reports.
@@ -155,7 +155,7 @@ these letters remain literal text in Insert and prompts.
 | Space w c | Close the pane, keeping its buffer; the last pane shows an empty unnamed buffer |
 | Space w w | Pick a file, then open it in a new automatic split |
 | Space h/j/k/l or Space + cursor key | Focus the neighbouring pane without wrapping |
-| Ctrl+W | Close the current buffer; in the buffer picker, remove the highlighted saved buffer |
+| Ctrl+W | Close the pane, keeping its buffer (as Space w c); in the buffer picker, remove the highlighted saved buffer |
 
 In Normal mode, `gd` or F12 goes to the definition under the cursor in a named Nerd
 buffer. Alt+Left/Right move backwards/forwards through jump positions. Definitions
@@ -396,11 +396,11 @@ buffer, that row is selected instead.
 - Access order survives continuation; accepting a buffer updates it. Cancelling
   or merely moving the selection does not. Each buffer keeps its own view/history.
 
-**Ctrl+W closes the current buffer**, including empty unnamed buffers. Focus the
-most recently used survivor; create a fresh empty unnamed buffer only when none
-remain. Unsaved work is refused; use `:kill!` for explicit discard. This also works
-from Insert and enters Normal. Panes stay open; views of a closed buffer receive
-surviving buffers. Use Space w c to close a pane while retaining its buffer.
+**Ctrl+W closes the focused pane**, like Space w c, without killing or saving
+its buffer: unsaved work stays in the buffer list. The final pane stays open
+with a fresh unnamed buffer; an already fresh, empty unnamed final pane is left
+as it is. This also works from Insert and enters Normal. Use Space b k or `:kill`
+to close a buffer.
 
 Inside the buffer picker, **Ctrl+W removes the highlighted saved buffer**.
 With no matches it does nothing. The picker stays open after a close or refusal,

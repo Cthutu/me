@@ -60,6 +60,8 @@ pub Command :: enum {
     BufferPicker
     FilePicker
     CloseBuffer
+    -- Ctrl+W: close the focused pane, leaving its buffer open.
+    ClosePane
     NewBuffer
     RecordStart
     RecordStop
