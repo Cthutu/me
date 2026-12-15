@@ -504,6 +504,22 @@ visible in narrow panes. The focused pane has a slightly brighter background
 across its text and blank space; other panes keep the darker background. The status bars, shared bottom
 messages and popups stay distinct.
 
+## Terminal panes
+
+Normal **\`** (backtick) opens a shell in a new split placed like Space w s, or
+focuses the terminal pane when one is open. Linux runs `bash`; Windows runs Git
+Bash when installed, otherwise PowerShell (`pwsh`, then `powershell`). The shell
+starts in the editor's startup folder.
+
+The `*terminal*` buffer starts in Insert, where keys, Alt combinations and pastes
+go to the shell and the caret sits on its cursor. **Escape** returns to Normal,
+where the transcript (scrollback and screen) is read-only text to navigate,
+search, select and copy; **i**/**a** return the caret to the shell's cursor and
+**p** pastes ME's clipboard into the shell. Colours, cursor movement, clearing,
+resizing and scrollback suit shells; full-screen programs may render poorly.
+When the shell exits its pane and buffer close. Terminals are not saved and are
+not restored by continuation; `:m` and saving refuse.
+
 ## Search and replacement
 
 - `/term` searches forwards; `?term` backwards, literally and case-sensitively.

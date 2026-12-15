@@ -1,0 +1,773 @@
+use native
+use std.term
+use std.text
+use vt
+use windows_pty
+
+on "linux" {
+
+    use os.linux
+
+}
+
+-- Interactive shells for terminal panes (T63): shell selection, the pseudo-
+-- terminal (Linux /dev/ptmx, Windows ConPTY) and key encoding.
+
+on "linux" {
+
+    TIOCSWINSZ :: 0x5414
+    TIOCSCTTY  :: 0x540e
+    TIOCSPTLCK :: 0x40045431
+    TIOCGPTN   :: 0x80045430
+    O_NOCTTY   :: 0x100
+    O_NONBLOCK :: 0x800
+    EIO        :: 5
+
+    KernelAction :: plex #c {
+        handler  u64
+        flags    u64
+        restorer u64
+        mask     u64
+    }
+
+}
+
+pub ShellChoice :: plex {
+    executable string
+    arguments  []string
+}
+
+-- Git for Windows places git.exe in <root>\cmd, <root>\bin or
+-- <root>\mingw64\bin; Git Bash is <root>\bin\bash.exe. Returns "" when the path
+-- does not have that shape.
+pub git_bash_for :: fn (scratch: ^arena, git: string) -> string {
+    parts : [3]usize
+    found : usize    = 0
+    index            := git.count
+
+    for index > 0 && found < 3 {
+        index -= 1
+        on git[index] == '\\' ||
+            git[index] == '/' => {
+            parts[found] = index
+            found += 1
+        }
+    }
+    on found < 2 => return ""
+    parent := git[parts[1] + 1..parts[0]]
+    root := on {
+        same_name(parent, "cmd")                                                                     => git[..parts[1]]
+        same_name(parent, "bin") && found == 3 && same_name(git[parts[2] + 1..parts[1]], "mingw64")  => git[..parts[2]]
+        same_name(parent, "bin")                                                                     => git[..parts[1]]
+        else                                                                                         => ""
+    }
+    on root.count == 0 => return ""
+    separator := git[parts[0]..parts[0] + 1]
+    return scratch.pr($"{root}{separator}bin{separator}bash.exe")
+}
+
+-- Windows folder names compare without ASCII case.
+same_name :: fn (name: string, expected: string) -> bool {
+    on name.count != expected.count => return no
+    for index, byte in name {
+        lower := on byte^ >= 'A' && byte^ <= 'Z' {
+            yes   => byte^ + 32
+            else  => byte^
+        }
+        on lower != expected[index] => return no
+    }
+    return yes
+}
+
+shell_choice :: fn (scratch    : ^arena,
+                    executable : string,
+                    first      : string,
+                    second     : string = "") -> ShellChoice {
+    count     := on second.count > 0 { yes => 2.as(usize) else => 1 }
+    arguments := scratch.alloc_array[string](count)
+
+    arguments[0] = first
+    on second.count > 0 => arguments[1] = second
+    return ShellChoice { executable arguments }
+}
+
+-- Linux uses bash. Windows prefers Git Bash, then PowerShell 7, then Windows
+-- PowerShell. Shell configuration is deferred (docs/design.md).
+pub choose_shell :: fn (scratch: ^arena) -> ShellChoice\string {
+    on "linux" {
+        return shell_choice(scratch, installed_tool(scratch, "bash")?, "bash")
+    }
+    on "windows" {
+        candidates : [..]string
+        defer candidates.free()
+        on installed_tool(scratch, "git") {
+            git => candidates.push(git_bash_for(scratch, git))
+
+            _error! => {
+            }
+        }
+        for name in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
+            folder := environment(scratch, name^)
+            on folder.count > 0 => candidates.push(scratch.pr($"{folder}\\Git\\bin\\bash.exe"))
+        }
+        local := environment(scratch, "LOCALAPPDATA")
+        on local.count > 0 => candidates.push(scratch.pr($"{local}\\Programs\\Git\\bin\\bash.exe"))
+        for candidate in candidates {
+            on candidate.count > 0 => {
+                on metadata(scratch, candidate^) => [info] {
+                    on (info.mode & 0xf000) == 0x8000 => return shell_choice(scratch, candidate^, "bash", "--login")
+                }
+            }
+        }
+        on installed_tool(scratch, "pwsh") {
+            path => return shell_choice(scratch, path, "pwsh", "-NoLogo")
+
+            _error! => {
+            }
+        }
+        return shell_choice(scratch,
+                            installed_tool(scratch, "powershell")?,
+                            "powershell",
+                            "-NoLogo")
+    }
+}
+
+-- One shell process attached to a pseudo-terminal. Output is read without
+-- blocking from the editor's simulation step; input that the pseudo-terminal
+-- cannot take yet waits in `pending`.
+pub Pty :: plex {
+    running bool
+    code    i32
+    pid     i32
+    master  i32
+    reaped  bool
+    pending [..]u8
+    console PseudoConsole
+}
+
+impl Pty {
+
+    pub close :: fn (self: ^Self) {
+        on "linux" {
+            on self.pid > 0 &&
+                !self.reaped => {
+                _            := syscall(SYS_KILL, (-self.pid).as(u64), SIGHUP, 0, 0, 0, 0)
+                _            := syscall(SYS_KILL, self.pid.as(u64), 9, 0, 0, 0, 0)
+                status : i32 = 0
+                waited       := sys_waitpid(self.pid, ^status, 0)
+
+                for waited < 0 && last_error() == EINTR {
+                    waited = sys_waitpid(self.pid, ^status, 0)
+                }
+            }
+            on self.master > 0 => {
+                _ := sys_close(self.master)
+            }
+        }
+        on "windows" {
+            self.console.close()
+        }
+        self.pid = 0
+        self.master = 0
+        self.reaped = no
+        self.running = no
+    }
+
+    pub release :: fn (self: ^Self) {
+        self.close()
+        self.pending.free()
+    }
+
+    pub start :: fn (self    : ^Self,
+                     scratch : ^arena,
+                     shell   : ShellChoice,
+                     folder  : string,
+                     columns : usize,
+                     rows    : usize) -> void\string {
+        self.close()
+        self.pending.clear()
+        self.code = 0
+        on "linux" {
+            master := sys_open("/dev/ptmx".c_string(),
+                               O_RDWR | O_NOCTTY | O_CLOEXEC | O_NONBLOCK,
+                               0)
+            on master < 0 => return "Cannot open a pseudo-terminal"!
+            unlock : i32 = 0
+            number : u32 = 0
+
+            on sys_ioctl(master, TIOCSPTLCK, ^unlock) < 0 ||
+                sys_ioctl(master, TIOCGPTN, ^number) < 0 => {
+                _ := sys_close(master)
+                return "Cannot unlock the pseudo-terminal"!
+            }
+            path  := scratch.pr($"/dev/pts/{number}\0")
+            slave := sys_open(path.data.as(^i8), O_RDWR | O_NOCTTY | O_CLOEXEC, 0)
+
+            on slave < 0 => {
+                _ := sys_close(master)
+                return "Cannot open the pseudo-terminal's shell side"!
+            }
+            size                  := WindowSize { row: rows.as(u16) col: columns.as(u16) ... }
+            _                     := sys_ioctl(master, TIOCSWINSZ, ^size)
+            environment           := read_file(scratch, "/proc/self/environ")?
+            env         : [..]^i8
+
+            defer env.free()
+            offset : usize = 0
+            for offset < environment.count {
+                end := offset
+                for end < environment.count && environment[end] != 0 {
+                    end += 1
+                }
+                entry := environment[offset..end]
+                on !entry.starts_with("TERM=") &&
+                    !entry.starts_with("COLORTERM=") &&
+                    !entry.starts_with("COLUMNS=") &&
+                    !entry.starts_with("LINES=") => env.push(environment.data.as(^i8) + offset)
+                offset = end + 1
+            }
+            env.push("TERM=xterm-256color".c_string())
+            env.push("COLORTERM=truecolor".c_string())
+            env.push(nil)
+            args : [..]^i8
+            defer args.free()
+            for argument in shell.arguments {
+                args.push(scratch.pr($"{argument^}\0").data.as(^i8))
+            }
+            args.push(nil)
+            program   := scratch.pr($"{shell.executable}\0").data.as(^i8)
+            directory := scratch.pr($"{folder}\0").data.as(^i8)
+            parent    := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
+            pid       := sys_fork()
+
+            on pid == 0 => {
+                -- A new session whose controlling terminal is the slave side.
+                _ := syscall(SYS_SETSID, 0, 0, 0, 0, 0, 0)
+                _ := syscall(SYS_IOCTL, slave.as(u64), TIOCSCTTY, 0, 0, 0, 0)
+                _ := syscall(SYS_PRCTL, 1, SIGHUP, 0, 0, 0, 0)
+
+                on syscall(SYS_GETPPID, 0, 0, 0, 0, 0, 0) != parent => sys_exit(127)
+                empty   : u64          = 0
+                default : KernelAction
+                _                      := syscall(SYS_RT_SIGPROCMASK, 2, (^empty).as(usize).as(u64), 0, 8, 0, 0)
+
+                for signal in [1.as(u64) .. 32] {
+                    on signal != 9 &&
+                        signal != 19 => {
+                        _ := syscall(SYS_RT_SIGACTION,
+                                     signal,
+                                     (^default).as(usize).as(u64),
+                                     0,
+                                     8,
+                                     0,
+                                     0)
+                    }
+                }
+                on sys_dup2(slave, 0) < 0 ||
+                    sys_dup2(slave, 1) < 0 ||
+                    sys_dup2(slave, 2) < 0 => sys_exit(127)
+                _ := syscall(SYS_CHDIR, directory.as(usize).as(u64), 0, 0, 0, 0, 0)
+                _ := sys_execve(program, args.data, env.data)
+
+                sys_exit(127)
+            }
+            _ := sys_close(slave)
+
+            on pid < 0 => {
+                _ := sys_close(master)
+                return "Cannot start the shell"!
+            }
+            self.pid = pid
+            self.master = master
+            self.running = yes
+        }
+        on "windows" {
+            self.console.start(scratch, shell.executable, shell.arguments[1..], folder, columns, rows)?
+            self.running = yes
+        }
+    }
+
+    -- Reads available output into `output`; returns no once the shell has
+    -- exited and its remaining output has been drained.
+    pub poll :: fn (self: ^Self, output: ^[..]u8) -> bool {
+        on !self.running => return no
+        self.flush()
+        buffer : [16384]u8
+        closed             := no
+
+        for _batch in [0 .. 16] {
+            on "linux" {
+                received := sys_read(self.master,
+                                     buffer.data.as(^void),
+                                     buffer.count)
+                on received > 0 => {
+                    output.append(buffer[..received.as(usize)])
+                    again
+                }
+                on received == 0 || last_error() == EIO => closed = yes
+            }
+            on "windows" {
+                on self.console.read(buffer[..]) {
+                    count => {
+                        on count > 0 => {
+                            output.append(buffer[..count])
+                            again
+                        }
+                    }
+
+                    _error! => closed = yes
+                }
+            }
+            break
+        }
+        on "linux" {
+            on !self.reaped => {
+                status : i32 = 0
+                on sys_waitpid(self.pid, ^status, 1) == self.pid => {
+                    self.code = on (status & 127) == 0 {
+                        yes   => (status >> 8) & 255
+                        else  => 128 + (status & 127)
+                    }
+                    self.reaped = yes
+                }
+            }
+            -- Background jobs may hold the terminal open; the shell's own exit
+            -- ends the pane once its output has been read.
+            on self.reaped &&
+                (closed || output.count == 0) => {
+                self.close()
+                return no
+            }
+        }
+        on "windows" {
+            on self.console.exited() => [code] {
+                on closed ||
+                    output.count == 0 => {
+                    self.code = code.as(i32)
+                    self.close()
+                    return no
+                }
+            }
+        }
+        return yes
+    }
+
+    pub write :: fn (self: ^Self, bytes: []u8) {
+        on !self.running => return
+        self.pending.append(bytes)
+        self.flush()
+    }
+
+    flush :: fn (self: ^Self) {
+        on self.pending.count == 0 => return
+        written : usize = 0
+        on "linux" {
+            count := sys_write(self.master,
+                               self.pending.data.as(^void),
+                               self.pending.count)
+            on count > 0 => written = count.as(usize)
+        }
+        on "windows" {
+            on self.console.write(self.pending[..]) {
+                count    => written = count
+                _error!  => self.pending.clear()
+            }
+        }
+        on written == 0 => return
+        remaining := self.pending.count - written
+        for index in [0.as(usize) .. remaining] {
+            self.pending[index] = self.pending[written + index]
+        }
+        self.pending.resize_undefined_to(remaining)
+    }
+
+    pub resize :: fn (self: ^Self, columns: usize, rows: usize) {
+        on !self.running => return
+        on "linux" {
+            size := WindowSize { row: rows.as(u16) col: columns.as(u16) ... }
+            _    := sys_ioctl(self.master, TIOCSWINSZ, ^size)
+        }
+        on "windows" {
+            self.console.resize(columns, rows)
+        }
+    }
+
+}
+
+-- The editor's terminal pane state: one shell, its emulator and the rendered
+-- transcript (text plus one style per byte) shown by the terminal buffer.
+pub ShellSession :: plex {
+    pty     Pty
+    screen  Vt
+    open    bool
+    text    [..]u8
+    styles  [..]VtStyle
+    cursor  usize
+    columns usize
+    rows    usize
+    output  [..]u8
+    replies [..]u8
+}
+
+impl ShellSession {
+
+    pub release :: fn (self: ^Self) {
+        self.pty.release()
+        self.screen.release()
+        self.text.free()
+        self.styles.free()
+        self.output.free()
+        self.replies.free()
+        self.open = no
+    }
+
+    pub close :: fn (self: ^Self) {
+        self.pty.close()
+        self.open = no
+    }
+
+    pub start :: fn (self    : ^Self,
+                     scratch : ^arena,
+                     folder  : string,
+                     columns : usize,
+                     rows    : usize) -> void\string {
+        shell := choose_shell(scratch)?
+        self.start_with(scratch, shell, folder, columns, rows)?
+    }
+
+    pub start_with :: fn (self    : ^Self,
+                          scratch : ^arena,
+                          shell   : ShellChoice,
+                          folder  : string,
+                          columns : usize,
+                          rows    : usize) -> void\string {
+        self.columns = on columns > 0 {
+            yes   => columns
+            else  => 80
+        }
+        self.rows = on rows > 0 {
+            yes   => rows
+            else  => 24
+        }
+        self.screen.release()
+        self.screen = Vt { ... }
+        self.screen.start(self.columns, self.rows)
+        self.pty.start(scratch, shell, folder, self.columns, self.rows)?
+        self.open = yes
+        _ := self.render()
+    }
+
+    -- Panes request the terminal size they display; the shell is told on the
+    -- next poll.
+    pub request_size :: fn (self: ^Self, columns: usize, rows: usize) {
+        on columns > 0 &&
+            rows > 0 => {
+            self.columns = columns
+            self.rows = rows
+        }
+    }
+
+    -- Reads shell output and applies resizes. Returns no once the shell has
+    -- exited and its output has been drained.
+    pub poll :: fn (self: ^Self) -> bool {
+        on !self.open => return no
+        on self.columns != self.screen.columns ||
+            self.rows != self.screen.rows => {
+            self.screen.resize(self.columns, self.rows)
+            self.pty.resize(self.columns, self.rows)
+        }
+        self.output.clear()
+        running := self.pty.poll(^self.output)
+        self.screen.feed(self.output[..])
+        self.screen.take_replies(^self.replies)
+        on self.replies.count > 0 => {
+            self.pty.write(self.replies[..])
+            self.replies.clear()
+        }
+        on !running => self.open = no
+        return running
+    }
+
+    pub send :: fn (self: ^Self, bytes: []u8) {
+        self.pty.write(bytes)
+    }
+
+    -- Re-renders the transcript when the screen changed; returns whether it did.
+    pub render :: fn (self: ^Self) -> bool {
+        on !self.screen.changed => return no
+        self.cursor = self.screen.render(^self.text, ^self.styles)
+        self.screen.changed = no
+        return yes
+    }
+
+    pub style_at :: fn (self: ^Self, position: usize) -> VtStyle {
+        on position < self.styles.count => return self.styles[position]
+        return VtStyle { ink: VT_DEFAULT_INK paper: VT_DEFAULT_PAPER }
+    }
+
+}
+
+-- Bytes an xterm-compatible terminal sends for a key. Plain Escape is not here:
+-- it returns a terminal pane to Normal mode (docs/design.md).
+pub key_bytes :: fn (key                : TermKeyEvent,
+                     application_cursor : bool,
+                     output             : ^[..]u8) {
+    shift   := (key.modifiers & TERM_MOD_SHIFT) != 0
+    alt     := (key.modifiers & TERM_MOD_ALT) != 0
+    control := (key.modifiers & TERM_MOD_CONTROL) != 0
+    -- xterm modifier parameter: 1 + shift + 2·alt + 4·control.
+    modifier := 1 + (on shift { yes => 1 else => 0 }) + (on alt { yes => 2 else => 0 }) + (on control { yes => 4 else => 0 })
+    cursor := on key.scan_code {
+        ArrowUp     => 'A'
+        ArrowDown   => 'B'
+        ArrowRight  => 'C'
+        ArrowLeft   => 'D'
+        Home        => 'H'
+        End         => 'F'
+        F1          => 'P'
+        F2          => 'Q'
+        F3          => 'R'
+        F4          => 'S'
+        else        => 0.as(u8)
+    }
+
+    on cursor != 0 => {
+        on {
+            modifier > 1 => {
+                output.append($"\x1b[1;{modifier}".as([]u8))
+            }
+            cursor >= 'P' || application_cursor  => output.append("\x1bO".as([]u8))
+            else                                 => output.append("\x1b[".as([]u8))
+        }
+        output.push(cursor)
+        return
+    }
+    tilde := on key.scan_code {
+        Insert    => 2
+        Delete    => 3
+        PageUp    => 5
+        PageDown  => 6
+        F5        => 15
+        F6        => 17
+        F7        => 18
+        F8        => 19
+        F9        => 20
+        F10       => 21
+        F11       => 23
+        F12       => 24
+        else      => 0
+    }
+
+    -- Delete with character 127 is the Backspace key on some terminals.
+    on tilde != 0 &&
+        !(key.scan_code == TermScanCode.Delete && key.character == 127.as(u32)) => {
+        text := on modifier > 1 {
+            yes   => $"\x1b[{tilde};{modifier}~"
+            else  => $"\x1b[{tilde}~"
+        }
+        output.append(text.as([]u8))
+        return
+    }
+    on alt => output.push(0x1b)
+    on key.scan_code {
+        Enter, NumpadEnter => {
+            output.push('\r')
+            return
+        }
+
+        Tab => {
+            on shift {
+                yes   => output.append("\x1b[Z".as([]u8))
+                else  => output.push('\t')
+            }
+            return
+        }
+
+        Backspace => {
+            output.push(on control {
+                yes   => 0x08.as(u8)
+                else  => 0x7f
+            })
+            return
+        }
+
+        Escape => {
+            output.push(0x1b)
+            return
+        }
+
+        else => {
+        }
+    }
+    on key.scan_code == TermScanCode.Delete => {
+        output.push(0x7f)
+        return
+    }
+    rune := on key.character {
+        value  => value
+        else   => 0
+    }
+    on control => {
+        code := key.scan_code.as(u32)
+        on {
+            code >= 'A'.as(u32) && code <= 'Z'.as(u32)  => rune = code - 64
+            key.scan_code == TermScanCode.Space         => rune = 0
+            key.scan_code == TermScanCode.LeftBracket   => rune = 27
+            key.scan_code == TermScanCode.Backslash     => rune = 28
+            key.scan_code == TermScanCode.RightBracket  => rune = 29
+            key.scan_code == TermScanCode.Digit6        => rune = 30
+            key.scan_code == TermScanCode.Minus         => rune = 31
+            key.scan_code == TermScanCode.Slash         => rune = 31
+            else => {
+                on rune >= 'a'.as(u32) && rune <= 'z'.as(u32) => rune -= 96
+                on rune >= '@'.as(u32) && rune <= '_'.as(u32) => rune -= 64
+            }
+        }
+        output.push(rune.as(u8))
+        return
+    }
+    on key.character == nil => {
+        on alt => output.clear()
+        return
+    }
+    encoded : [4]u8
+    size            := rune.as(Rune).utf8_encode(encoded[..])
+
+    output.append(encoded[..size])
+}
+
+-- Wraps a paste for the shell. Bracketed paste mode keeps the text literal;
+-- Escape bytes are removed so pasted text cannot end the bracket early.
+pub paste_bytes :: fn (text: string, bracketed: bool, output: ^[..]u8) {
+    on bracketed => output.append("\x1b[200~".as([]u8))
+    for byte in text {
+        on {
+            byte^ == '\n'               => output.push('\r')
+            byte^ == 0x1b && bracketed  => again
+            else                        => output.push(byte^)
+        }
+    }
+    on bracketed => output.append("\x1b[201~".as([]u8))
+}
+
+test {
+
+    includes :: fn (text: string, part: string) -> bool {
+        for start in [0.as(usize) .. text.count] {
+            on start + part.count <= text.count &&
+                text[start..start + part.count] == part => return yes
+        }
+        return no
+    }
+
+    encode :: fn (scratch            : ^arena,
+                  scan_code          : TermScanCode,
+                  modifiers          : u32,
+                  character          : ?u32,
+                  application_cursor : bool = no) -> string {
+        bytes : [..]u8
+        defer bytes.free()
+        key_bytes(TermKeyEvent { scan_code modifiers character action: Press ... },
+                  application_cursor,
+                  ^bytes)
+        return scratch.pr(bytes[..].as(string))
+    }
+
+}
+
+test "terminal keys encode text, controls, Alt prefixes and xterm sequences" {
+    scratch : arena
+    defer scratch.done()
+    assert encode(^scratch, TermScanCode.A, 0, 'a'.as(u32)) == "a"
+    assert encode(^scratch, TermScanCode.Unknown, 0, 0xe9) == "é"
+    assert encode(^scratch, TermScanCode.C, TERM_MOD_CONTROL, 3) == "\x03"
+    assert encode(^scratch, TermScanCode.C, TERM_MOD_CONTROL, 'c'.as(u32)) == "\x03"
+    assert encode(^scratch, TermScanCode.W, TERM_MOD_CONTROL, nil) == "\x17"
+    assert encode(^scratch, TermScanCode.B, TERM_MOD_ALT, 'b'.as(u32)) == "\x1bb"
+    assert encode(^scratch, TermScanCode.Enter, 0, 13) == "\r"
+    assert encode(^scratch, TermScanCode.Backspace, 0, 127) == "\x7f"
+    assert encode(^scratch, TermScanCode.Delete, 0, 127) == "\x7f"
+    assert encode(^scratch, TermScanCode.Delete, 0, nil) == "\x1b[3~"
+    assert encode(^scratch, TermScanCode.Tab, TERM_MOD_SHIFT, nil) == "\x1b[Z"
+    assert encode(^scratch, TermScanCode.ArrowUp, 0, nil) == "\x1b[A"
+    assert encode(^scratch, TermScanCode.ArrowUp, 0, nil, application_cursor = yes) == "\x1bOA"
+    assert encode(^scratch, TermScanCode.ArrowLeft, TERM_MOD_CONTROL, nil) == "\x1b[1;5D"
+    assert encode(^scratch, TermScanCode.PageDown, TERM_MOD_SHIFT, nil) == "\x1b[6"
+        +";2~"
+    assert encode(^scratch, TermScanCode.F1, 0, nil) == "\x1bOP"
+    assert encode(^scratch, TermScanCode.F12, 0, nil) == "\x1b[24~"
+    assert encode(^scratch, TermScanCode.Escape, TERM_MOD_ALT, 27) == "\x1b\x1b"
+    assert encode(^scratch, TermScanCode.LeftShift, TERM_MOD_SHIFT, nil) == ""
+}
+
+test "terminal pastes are bracketed when requested and cannot end the bracket" {
+    bytes : [..]u8
+    defer bytes.free()
+    paste_bytes("a\nb\x1b[201~", yes, ^bytes)
+    assert bytes[..].as(string) == "\x1b[200~a\rb[201~\x1b[201~"
+    bytes.clear()
+    paste_bytes("x\ny", no, ^bytes)
+    assert bytes[..].as(string) == "x\ry"
+}
+
+test "Git Bash is found beside Git for Windows' git.exe" {
+    scratch : arena
+    defer scratch.done()
+    assert git_bash_for(^scratch, "C:\\Program Files\\Git\\cmd\\git.exe") == "C"
+        +":\\Program Files\\Git\\bin\\bash.exe"
+    assert git_bash_for(^scratch, "C:/Tools/Git/bin/git.exe") == "C:/Tools/Git/"
+        +"bin/bash.exe"
+    assert git_bash_for(^scratch, "C:\\Git\\mingw64\\bin\\git.exe") == "C:\\Git\\"
+        +"bin\\bash.exe"
+    assert git_bash_for(^scratch, "C:\\Users\\me\\scoop\\shims\\git.exe") == ""
+    assert git_bash_for(^scratch, "git.exe") == ""
+}
+
+on "linux" {
+
+    test "Linux shell selection uses bash from PATH" {
+        scratch : arena
+        defer scratch.done()
+        on choose_shell(^scratch) {
+            shell => {
+                assert shell.executable.ends_with("/bash") && shell.arguments[0] == "bash"
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+    }
+
+    test "a pseudo-terminal runs a shell command, sees its size and reports exit" {
+        use std.time
+        scratch : arena
+        defer scratch.done()
+        pty : Pty
+        defer pty.release()
+        arguments := ["sh", "-c", "stty size; printf 'tty:'; test -t 0 && echo yes; read line; echo got:$line; exit 3"]
+        on pty.start(^scratch, ShellChoice { executable: "/bin/sh" arguments: arguments[..] }, "/", 33, 7) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+                return
+            }
+        }
+        pty.write("hello\r".as([]u8))
+        output : [..]u8
+        defer output.free()
+        started := now()
+        running := yes
+
+        for running && elapsed(started, now()) < from_ms(10000) {
+            running = pty.poll(^output)
+            sleep_ms(5)
+        }
+        text := output[..].as(string)
+        assert !running && pty.code == 3
+        assert includes(text, "7 33") && includes(text, "tty:yes") && includes(text, "got:hello")
+    }
+
+}

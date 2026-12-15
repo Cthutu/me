@@ -31,6 +31,18 @@ Provisional (not yet agreed): Escape in a terminal's Insert mode returns to
 Normal, as in other buffers, so it is not sent to bash; Alt-modified keys still
 reach bash. Terminal buffers are special and refuse `:m`.
 
+Matt's update, 15 December 2026: on Windows use Git Bash when it is installed,
+otherwise PowerShell. Develop shell mode on its own branch (`shell-mode`) so it
+can be tested separately before merging.
+
+Implementation choices on `shell-mode` (not separately agreed): Git Bash is
+found beside `git.exe` on PATH or under the usual Program Files and local
+application folders; PowerShell means `pwsh.exe` when on PATH, otherwise
+`powershell.exe`. The shell starts in the editor's startup folder until a project
+root exists. Terminal panes have no line-number gutter, so the shell's width is
+the pane's. Normal `p` pastes ME's clipboard into the shell. Scrollback keeps
+3,000 lines; resizing does not reflow earlier output.
+
 ## Signature popup — agreed 8 December 2026
 
 Show only the function signature, without a title, argument index or help text.

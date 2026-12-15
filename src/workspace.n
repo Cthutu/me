@@ -43,6 +43,9 @@ pub SaveTarget :: plex {
 pub DocumentEntry :: plex {
     navigation_identity u64   -- Runtime-only identity for unnamed jump targets.
     report_mode         bool  -- Persisted Doctor presentation and save policy.
+    -- Runtime-only shell transcript (T63): read-only, never saved and never
+    -- written to continuation.
+    terminal_mode       bool
     -- Persisted :m choice; nil follows the filename.
     mode_override       ?FileMode
     text                Document
@@ -244,6 +247,7 @@ impl DocumentEntry {
     pub syntax_style :: fn (self   : ^Self,
                             line   : usize,
                             offset : usize) -> SyntaxStyle {
+        on self.terminal_mode => return SyntaxStyle.Text
         on self.report_mode => return doctor_style(self.text.text()[self.text.line_start(line)..self.text.line_end(line)])
         on self.language_syntax => [cache] return cache.line_style(line, offset)
         on self.python_syntax => [cache] return cache.line_style(line, offset)
@@ -261,13 +265,15 @@ impl DocumentEntry {
     }
 
     pub file_mode :: fn (self: ^Self) -> FileMode {
-        on self.report_mode => return FileMode.Doctor
+        on self.terminal_mode => return FileMode.Terminal
+        on self.report_mode   => return FileMode.Doctor
         on self.mode_override => [mode] return mode
         return recognise_mode(bytes_text(self.path))
     }
 
     pub display_name :: fn (self: ^Self) -> string {
-        on self.report_mode => return "*doctor*"
+        on self.terminal_mode => return "*terminal*"
+        on self.report_mode   => return "*doctor*"
         return on self.path.count == 0 {
             yes   => "[unnamed]"
             else  => bytes_text(self.path)
@@ -275,7 +281,7 @@ impl DocumentEntry {
     }
 
     pub modified :: fn (self: ^Self) -> bool {
-        on self.report_mode     => return no
+        on self.report_mode || self.terminal_mode => return no
         on self.path.count == 0 => return self.text.text().count > 0
         return !self.disk_exists || self.missing || self.text.text() != bytes_text(self.disk)
     }
@@ -663,64 +669,106 @@ impl Workspace {
         encoded : Encoder
         defer encoded.bytes.free()
         self.record_access()
+        -- Terminals are runtime-only: map the surviving documents and views
+        -- to the compact identities a restart will see.
+        dropped                := self.documents.count + self.views.count
+        documents              := scratch.alloc_array[usize](self.documents.count)
+        views                  := scratch.alloc_array[usize](self.views.count)
+        kept_documents : usize = 0
+        kept_views     : usize = 0
+
+        for id, entry in self.documents {
+            documents[id] = dropped
+            on !entry.terminal_mode => {
+                documents[id] = kept_documents
+                kept_documents += 1
+            }
+        }
+        for id, text_view in self.views {
+            views[id] = dropped
+            on documents[text_view.document_id] != dropped => {
+                views[id] = kept_views
+                kept_views += 1
+            }
+        }
         encoded.text("ME/MS1/7")
         encoded.text(bytes_text(self.folder))
-        encoded.number(self.documents.count.as(u64))
-        for entry in self.documents {
-            encoded.text(bytes_text(entry.path))
-            encoded.text(bytes_text(entry.disk))
-            encoded.number(on entry.disk_exists {
-                yes   => 1
-                else  => 0
-            })
-            encoded.number(on entry.missing {
-                yes   => 1
-                else  => 0
-            })
-            encoded.number(on entry.report_mode {
-                yes   => 1
-                else  => 0
-            })
-            encoded.number(mode_code(entry.mode_override))
-            encoded.document(^entry.text)
-        }
-        encoded.number(self.views.count.as(u64))
-        for text_view in self.views {
-            view := ^text_view.interaction
-            encoded.number(text_view.document_id.as(u64))
-            encoded.number(view.selection.anchor.as(u64))
-            encoded.number(view.selection.active.as(u64))
-            encoded.number(view.preferred.as(u64))
-            doc := ^self.documents[text_view.document_id].text
-            top := on view.top < doc.lines.count {
-                yes   => view.top
-                else  => doc.lines.count - 1
-            }
+        on kept_views == 0 => {
+            -- Only terminals are open: a restart begins with one empty buffer.
+            empty : DocumentEntry
+            defer empty.release()
+            on empty.text.load("") {
+                _success => {
+                }
 
-            encoded.number(top.as(u64))
-            encoded.number(view.horizontal.as(u64))
-            encoded.number(on view.state == Interaction.Insert {
-                yes   => 1
-                else  => 0
-            })
-            encoded.number(on view.linewise {
-                yes   => 1
-                else  => 0
-            })
-            encoded.number(on view.selection.unit {
-                None       => 0
-                Character  => 1
-                Word       => 2
-                Line       => 3
-            })
+                _error! => return "Cannot record an empty continuation"!
+            }
+            encoded.number(1)
+            self.encode_document(^encoded, ^empty)
+            encoded.number(1)
+            empty_view : TextView
+            self.encode_view(^encoded, ^empty_view, ^empty.text)
+            encoded.number(0)
+            encoded.number(1)
+            encoded.number(0)
+            encoded.number(0)
+            encoded.number(0)
+        } else {
+            encoded.number(kept_documents.as(u64))
+            for id, entry in self.documents {
+                on documents[id] != dropped => self.encode_document(^encoded, entry)
+            }
+            encoded.number(kept_views.as(u64))
+            for id, text_view in self.views {
+                on views[id] != dropped => {
+                    view := text_view^
+                    view.document_id = documents[text_view.document_id]
+                    self.encode_view(^encoded,
+                                     ^view,
+                                     ^self.documents[text_view.document_id].text)
+                }
+            }
+            self.panes.ensure(self.surface.view_id)
+            -- With only terminals in panes, one surviving view fills the layout.
+            mounted := self.first_kept_view(0, views, dropped) != dropped
+            focused := views[self.surface.view_id]
+
+            on focused == dropped => {
+                -- Resume in the most recently used surviving buffer's view.
+                for id in self.access_order {
+                    on documents[id^] != dropped &&
+                        focused == dropped => {
+                        for view_id, text_view in self.views {
+                            on text_view.document_id == id^ &&
+                                views[view_id] != dropped &&
+                                (!mounted || self.pane_shows(0, view_id)) => focused = views[view_id]
+                        }
+                    }
+                }
+                on focused == dropped => focused = self.first_kept_view(0,
+                                                                        views,
+                                                                        dropped)
+            }
+            encoded.number(focused.as(u64))
+            focused_document := dropped
+            for view_id, text_view in self.views {
+                on views[view_id] == focused => focused_document = documents[text_view.document_id]
+            }
+            encoded.number(kept_documents.as(u64))
+            encoded.number(focused_document.as(u64))
+            for id in self.access_order {
+                on documents[id^] != dropped &&
+                    documents[id^] != focused_document => encoded.number(documents[id^].as(u64))
+            }
+            on mounted {
+                yes => self.encode_pane(^encoded, 0, views, dropped)
+
+                else => {
+                    encoded.number(0)
+                    encoded.number(focused.as(u64))
+                }
+            }
         }
-        encoded.number(self.surface.view_id.as(u64))
-        encoded.number(self.access_order.count.as(u64))
-        for id in self.access_order {
-            encoded.number(id^.as(u64))
-        }
-        self.panes.ensure(self.surface.view_id)
-        self.encode_pane(^encoded, 0)
         encoded.number(fingerprint(bytes_text(encoded.bytes)))
         on atomic_write(scratch, bytes_text(self.session_path), bytes_text(encoded.bytes), yes) {
             _success => {
@@ -734,20 +782,112 @@ impl Workspace {
         }
     }
 
-    encode_pane :: fn (self: ^Self, encoded: ^Encoder, id: usize) {
-        node := self.panes.nodes[id]
-        encoded.number(on node.split {
-            yes => on node.vertical { yes => 2 else => 1 }
-
-            else => 0
+    encode_document :: fn (_self   : ^Self,
+                           encoded : ^Encoder,
+                           entry   : ^DocumentEntry) {
+        encoded.text(bytes_text(entry.path))
+        encoded.text(bytes_text(entry.disk))
+        encoded.number(on entry.disk_exists {
+            yes   => 1
+            else  => 0
         })
+        encoded.number(on entry.missing {
+            yes   => 1
+            else  => 0
+        })
+        encoded.number(on entry.report_mode {
+            yes   => 1
+            else  => 0
+        })
+        encoded.number(mode_code(entry.mode_override))
+        encoded.document(^entry.text)
+    }
+
+    encode_view :: fn (_self     : ^Self,
+                       encoded   : ^Encoder,
+                       text_view : ^TextView,
+                       doc       : ^Document) {
+        view := ^text_view.interaction
+        encoded.number(text_view.document_id.as(u64))
+        encoded.number(view.selection.anchor.as(u64))
+        encoded.number(view.selection.active.as(u64))
+        encoded.number(view.preferred.as(u64))
+        top := on view.top < doc.lines.count {
+            yes   => view.top
+            else  => doc.lines.count - 1
+        }
+
+        encoded.number(top.as(u64))
+        encoded.number(view.horizontal.as(u64))
+        encoded.number(on view.state == Interaction.Insert {
+            yes   => 1
+            else  => 0
+        })
+        encoded.number(on view.linewise {
+            yes   => 1
+            else  => 0
+        })
+        encoded.number(on view.selection.unit {
+            None       => 0
+            Character  => 1
+            Word       => 2
+            Line       => 3
+        })
+    }
+
+    -- Whether the pane subtree `id` mounts `view_id`.
+    pane_shows :: fn (self: ^Self, id: usize, view_id: usize) -> bool {
+        node := self.panes.nodes[id]
+        on node.split => return self.pane_shows(node.first, view_id) || self.pane_shows(node.second, view_id)
+        return node.view_id == view_id
+    }
+
+    -- The first surviving (remapped) view in pane order, or `dropped`.
+    first_kept_view :: fn (self    : ^Self,
+                           id      : usize,
+                           views   : []usize,
+                           dropped : usize) -> usize {
+        node := self.panes.nodes[id]
+        on node.split => {
+            first := self.first_kept_view(node.first, views, dropped)
+            on first != dropped => return first
+            return self.first_kept_view(node.second, views, dropped)
+        }
+        on node.view_id < views.count => return views[node.view_id]
+        return dropped
+    }
+
+    -- Panes showing terminals are left out; a split with one surviving side
+    -- collapses to that side.
+    encode_pane :: fn (self    : ^Self,
+                       encoded : ^Encoder,
+                       id      : usize,
+                       views   : []usize,
+                       dropped : usize) {
+        node := self.panes.nodes[id]
         on node.split {
             yes => {
-                self.encode_pane(encoded, node.first)
-                self.encode_pane(encoded, node.second)
+                first  := self.first_kept_view(node.first, views, dropped) != dropped
+                second := self.first_kept_view(node.second, views, dropped) != dropped
+
+                on {
+                    first && second => {
+                        encoded.number(on node.vertical {
+                            yes   => 2
+                            else  => 1
+                        })
+                        self.encode_pane(encoded, node.first, views, dropped)
+                        self.encode_pane(encoded, node.second, views, dropped)
+                    }
+                    first  => self.encode_pane(encoded, node.first, views, dropped)
+                    else   => self.encode_pane(encoded, node.second, views, dropped)
+                }
             }
 
-            else => encoded.number(node.view_id.as(u64))
+            else => {
+                encoded.number(0)
+                encoded.number(views[node.view_id].as(u64))
+            }
         }
     }
 
@@ -932,7 +1072,8 @@ impl Workspace {
                            document_id : usize,
                            filename    : string) -> SaveTarget\string {
         entry := ^self.documents[document_id]
-        on entry.report_mode => return "Doctor reports cannot be saved"!
+        on entry.terminal_mode => return "Terminals cannot be saved"!
+        on entry.report_mode   => return "Doctor reports cannot be saved"!
         path := on filename.count > 0 {
             yes   => absolute_path(scratch, bytes_text(self.folder), expand_home_path(scratch, filename)?)
             else  => bytes_text(entry.path)
@@ -1575,6 +1716,107 @@ test {
                 }
             }
             assert mounted == 3
+        }
+    }
+
+}
+
+test {
+
+    on "linux" {
+        add_text :: fn (state    : ^Workspace,
+                        text     : string,
+                        terminal : bool = no) -> usize\string {
+            entry : DocumentEntry
+            entry.terminal_mode = terminal
+            on entry.text.load(text) {
+                _success => {
+                }
+
+                _error! => return "Fixture load failed"!
+            }
+            state.documents.push(entry)
+            text_view : TextView
+            text_view.document_id = state.documents.count - 1
+            state.views.push(text_view)
+            return state.views.count - 1
+        }
+
+        checkpoint_round_trip :: fn (scratch  : ^arena,
+                                     state    : ^Workspace,
+                                     restored : ^Workspace,
+                                     name     : string) -> void\string {
+            assert make_directory(scratch, "_tmp")
+            path := scratch.pr($"_tmp/{name}-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
+            own(^state.folder, "/terminal-fixture")
+            own(^state.session_path, path)
+            state.persistent = yes
+            defer {
+                _ := syscall(SYS_UNLINK,
+                             path.c_string().as(usize).as(u64),
+                             0,
+                             0,
+                             0,
+                             0,
+                             0)
+            }
+            state.checkpoint(scratch)?
+            own(^restored.folder, "/terminal-fixture")
+            own(^restored.session_path, path)
+            restored.restore(scratch)?
+        }
+
+        exercise_terminal_continuation :: fn () -> void\string {
+            scratch : arena
+            defer scratch.done()
+            state : Workspace
+            state.lock_fd = -1
+            defer state.release()
+            state.add_empty()
+            on state.active_document().text.load("alpha") {
+                _success => {
+                }
+
+                _error! => return "Fixture load failed"!
+            }
+            terminal := add_text(^state, "$ ls", terminal = yes)?
+            _        := add_text(^state, "gamma")?
+
+            state.split_view(SplitAxis.Columns, terminal)?
+            assert state.active_document().terminal_mode
+            restored : Workspace
+            restored.lock_fd = -1
+            defer restored.release()
+            checkpoint_round_trip(^scratch, ^state, ^restored, "terminal-test")?
+            assert restored.documents.count == 2 && restored.views.count == 2
+            assert restored.documents[0].text.text() == "alpha" && restored.documents[1].text.text() == "gamma"
+            assert restored.panes.nodes.count == 1 && restored.active_view().document_id == 0
+            -- Only a terminal open: a restart begins with one empty buffer.
+            lone : Workspace
+            lone.lock_fd = -1
+            defer lone.release()
+            _ := add_text(^lone, "$", terminal = yes)?
+            lone.focus_view(0)
+            empty : Workspace
+            empty.lock_fd = -1
+            defer empty.release()
+            checkpoint_round_trip(^scratch, ^lone, ^empty, "terminal-lone-test")?
+            assert empty.documents.count == 1 && empty.documents[0].text.text() == "" && !empty.documents[0].terminal_mode
+        }
+    }
+
+}
+
+on "linux" {
+
+    test "continuation leaves terminals and their panes out" {
+        on exercise_terminal_continuation() {
+            _success => {
+            }
+
+            error! => {
+                assert no, error
+            }
         }
     }
 

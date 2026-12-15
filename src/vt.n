@@ -1,0 +1,1178 @@
+use characters
+use std.text
+
+-- Shell-first terminal emulation for terminal panes (T63). The emulator keeps a
+-- screen grid plus bounded scrollback and renders both into transcript text
+-- with one style per byte, so the editor can show and navigate the shell like
+-- any other read-only buffer. Full-screen programs may render imperfectly.
+
+-- Encoded colours: plain 0xRRGGBB values are truecolour; the flags below mark
+-- the default ink/paper and 256-colour palette indices, resolved at paint time.
+pub VT_DEFAULT_INK   :: 0x01000000.as(u32)
+pub VT_DEFAULT_PAPER :: 0x01000001.as(u32)
+pub VT_PALETTE       :: 0x02000000.as(u32)
+
+-- The second cell of a double-width character.
+VT_TAIL :: 0xffffffff.as(u32)
+
+VT_HISTORY_LIMIT :: 3000.as(usize)
+
+pub VtCell :: plex {
+    rune  u32  -- Zero is an empty cell, painted as a space.
+    mark  u32  -- One combining mark, or zero.
+    ink   u32
+    paper u32
+}
+
+pub VtStyle :: plex {
+    ink   u32
+    paper u32
+}
+
+pub VtState :: enum {
+    Ground
+    Escape
+    Charset
+    Csi
+    Text
+    TextEscape
+}
+
+pub Vt :: plex {
+    columns            usize
+    rows               usize
+    cells              [..]VtCell
+    saved_main         [..]VtCell
+    alternate          bool
+    -- Scrollback lines without trailing blanks: `history` holds the cells and
+    -- `history_starts` the first cell of each line.
+    history            [..]VtCell
+    history_starts     [..]usize
+    cursor_x           usize
+    cursor_y           usize
+    pending_wrap       bool
+    saved_x            usize
+    saved_y            usize
+    saved_pen          VtCell
+    saved_bold         bool
+    saved_inverse      bool
+    pen                VtCell
+    bold               bool
+    inverse            bool
+    top                usize
+    bottom             usize
+    autowrap           bool
+    application_cursor bool
+    bracketed_paste    bool
+    state              VtState
+    params             [16]u32
+    param_count        usize
+    param_started      bool
+    private            u8
+    intermediate       u8
+    utf8_value         u32
+    utf8_needed        usize
+    -- Device replies (status and attribute reports) awaiting the shell.
+    replies            [..]u8
+    changed            bool
+}
+
+-- Colours chosen to sit on ME's dark panes while keeping the ANSI meaning.
+VT_COLOURS :: [
+    0x3b4252.as(u32),
+    0xf07178,
+    0xa9cd91,
+    0xd6b35a,
+    0x82b9f0,
+    0xc792ea,
+    0x73c8ce,
+    0xd8dee9,
+    0x738299,
+    0xff8f95,
+    0xc3e88d,
+    0xf0d07a,
+    0xa8d0ff,
+    0xdcb0f5,
+    0x9ae3e8,
+    0xffffff,
+]
+
+-- Resolves an encoded colour to 0xRRGGBB, given the pane's default colours.
+pub vt_colour :: fn (value: u32, ink: u32, paper: u32) -> u32 {
+    on value == VT_DEFAULT_INK   => return ink
+    on value == VT_DEFAULT_PAPER => return paper
+    on (value & VT_PALETTE) == 0 => return value & 0xffffff
+    index := value & 255
+    on index < 16 => return VT_COLOURS[index.as(usize)]
+    on index >= 232 => {
+        level := 8 + (index - 232) * 10
+        return (level << 16) | (level << 8) | level
+    }
+    cube   := index - 16
+    levels := [0.as(u32), 95, 135, 175, 215, 255]
+    red    := levels[(cube / 36).as(usize)]
+    green  := levels[((cube / 6) % 6).as(usize)]
+    blue   := levels[(cube % 6).as(usize)]
+
+    return (red << 16) | (green << 8) | blue
+}
+
+blank_cell :: fn (paper: u32) => VtCell {
+    rune : 0
+    mark : 0
+    ink  : VT_DEFAULT_INK
+    paper
+}
+
+vt_emit :: fn (text: ^[..]u8, styles: ^[..]VtStyle, cell: VtCell) {
+    rune := on cell.rune == 0 {
+        yes   => ' '.as(u32)
+        else  => cell.rune
+    }
+    on rune < 32 => rune = 0xfffd
+    encoded : [8]u8
+    size            := rune.as(Rune).utf8_encode(encoded[..])
+
+    on cell.mark != 0 => size += cell.mark.as(Rune).utf8_encode(encoded[size..])
+    text.append(encoded[..size])
+    for _ in [0.as(usize) .. size] {
+        styles.push(VtStyle { ink: cell.ink paper: cell.paper })
+    }
+}
+
+impl Vt {
+
+    pub release :: fn (self: ^Self) {
+        self.cells.free()
+        self.saved_main.free()
+        self.history.free()
+        self.history_starts.free()
+        self.replies.free()
+    }
+
+    pub start :: fn (self: ^Self, columns: usize, rows: usize) {
+        self.columns = on columns > 0 {
+            yes   => columns
+            else  => 1
+        }
+        self.rows = on rows > 0 {
+            yes   => rows
+            else  => 1
+        }
+        self.cells.clear()
+        for _ in [0.as(usize) .. self.columns * self.rows] {
+            self.cells.push(blank_cell(VT_DEFAULT_PAPER))
+        }
+        self.reset_modes()
+        self.changed = yes
+    }
+
+    reset_modes :: fn (self: ^Self) {
+        self.pen = blank_cell(VT_DEFAULT_PAPER)
+        self.bold = no
+        self.inverse = no
+        self.top = 0
+        self.bottom = self.rows - 1
+        self.autowrap = yes
+        self.application_cursor = no
+        self.bracketed_paste = no
+        self.cursor_x = 0
+        self.cursor_y = 0
+        self.pending_wrap = no
+        self.saved_x = 0
+        self.saved_y = 0
+        self.saved_pen = self.pen
+        self.state = VtState.Ground
+    }
+
+    cell :: fn (self: ^Self, x: usize, y: usize) => ^self.cells[y * self.columns + x]
+
+    -- The pen's colours after inverse video and bold brightening.
+    ink :: fn (self: ^Self) -> u32 {
+        value := self.pen.ink
+        on self.bold &&
+            (value & VT_PALETTE) != 0 &&
+            value != VT_DEFAULT_INK &&
+            value != VT_DEFAULT_PAPER &&
+            (value & 255) < 8 => value += 8
+        return value
+    }
+
+    styled :: fn (self: ^Self, rune: u32) -> VtCell {
+        ink   := self.ink()
+        paper := self.pen.paper
+
+        on self.inverse => {
+            swapped := ink
+
+            ink   = on paper == VT_DEFAULT_PAPER { yes => VT_DEFAULT_PAPER else => paper }
+            paper = on swapped == VT_DEFAULT_INK { yes => VT_DEFAULT_INK else => swapped }
+        }
+        return VtCell { rune mark: 0 ink paper }
+    }
+
+    -- Erased cells take the current background, as in xterm.
+    blank :: fn (self: ^Self) => blank_cell(self.pen.paper)
+
+    clear_cells :: fn (self: ^Self, start: usize, end: usize) {
+        blank := self.blank()
+        for index in [start .. end] {
+            self.cells[index] = blank
+        }
+    }
+
+    push_history :: fn (self: ^Self, row: usize) {
+        start := row * self.columns
+        end   := start + self.columns
+
+        for end > start &&
+            self.cells[end - 1].rune == 0 &&
+            self.cells[end - 1].paper == VT_DEFAULT_PAPER {
+            end -= 1
+        }
+        self.history_starts.push(self.history.count)
+        self.history.append(self.cells[start..end])
+        on self.history_starts.count > VT_HISTORY_LIMIT + 256 => {
+            -- Drop the oldest lines in batches to keep trimming cheap.
+            drop  := self.history_starts.count - VT_HISTORY_LIMIT
+            first := self.history_starts[drop]
+            count := self.history.count - first
+
+            for index in [0.as(usize) .. count] {
+                self.history[index] = self.history[first + index]
+            }
+            self.history.resize_undefined_to(count)
+            lines := self.history_starts.count - drop
+            for index in [0.as(usize) .. lines] {
+                self.history_starts[index] = self.history_starts[drop + index] - first
+            }
+            self.history_starts.resize_undefined_to(lines)
+        }
+    }
+
+    scroll_up :: fn (self: ^Self, amount: usize) {
+        span  := self.bottom + 1 - self.top
+        count := on amount > span { yes => span else => amount }
+
+        for _ in [0.as(usize) .. count] {
+            on self.top == 0 && !self.alternate => self.push_history(0)
+            for row in [self.top .. self.bottom] {
+                for x in [0.as(usize) .. self.columns] {
+                    self.cell(x, row)^ = self.cell(x, row + 1)^
+                }
+            }
+            self.clear_cells(self.bottom * self.columns,
+                             (self.bottom + 1) * self.columns)
+        }
+    }
+
+    scroll_down :: fn (self: ^Self, amount: usize) {
+        span  := self.bottom + 1 - self.top
+        count := on amount > span { yes => span else => amount }
+
+        for _ in [0.as(usize) .. count] {
+            row := self.bottom
+            for row > self.top {
+                for x in [0.as(usize) .. self.columns] {
+                    self.cell(x, row)^ = self.cell(x, row - 1)^
+                }
+                row -= 1
+            }
+            self.clear_cells(self.top * self.columns,
+                             (self.top + 1) * self.columns)
+        }
+    }
+
+    line_feed :: fn (self: ^Self) {
+        self.pending_wrap = no
+        on self.cursor_y == self.bottom {
+            yes => self.scroll_up(1)
+
+            else => {
+                on self.cursor_y + 1 < self.rows => self.cursor_y += 1
+            }
+        }
+    }
+
+    reverse_index :: fn (self: ^Self) {
+        self.pending_wrap = no
+        on self.cursor_y == self.top {
+            yes => self.scroll_down(1)
+
+            else => {
+                on self.cursor_y > 0 => self.cursor_y -= 1
+            }
+        }
+    }
+
+    -- Clears the other half of a double-width character being overwritten.
+    split_wide :: fn (self: ^Self, x: usize, y: usize) {
+        target := self.cell(x, y)
+        on target.rune == VT_TAIL &&
+            x > 0 => self.cell(x - 1, y)^ = self.blank()
+        on target.rune != VT_TAIL &&
+            x + 1 < self.columns &&
+            self.cell(x + 1, y).rune == VT_TAIL => self.cell(x + 1, y)^ = self.blank()
+    }
+
+    put :: fn (self: ^Self, rune: u32) {
+        width := scalar_width(rune)
+        on width == 0 => {
+            -- Attach a combining mark to the preceding character.
+            x := self.cursor_x
+            on !self.pending_wrap && x > 0 => x -= 1
+            on self.cell(x, self.cursor_y).rune == VT_TAIL && x > 0 => x -= 1
+            target := self.cell(x, self.cursor_y)
+            on target.rune != 0 && target.mark == 0 => target.mark = rune
+            return
+        }
+        on width > self.columns => width = 1
+        on self.pending_wrap => {
+            on self.autowrap => {
+                self.cursor_x = 0
+                self.line_feed()
+            }
+            self.pending_wrap = no
+        }
+        on self.cursor_x + width > self.columns => {
+            on self.autowrap {
+                yes => {
+                    self.cursor_x = 0
+                    self.line_feed()
+                }
+
+                else => self.cursor_x = self.columns - width
+            }
+        }
+        x := self.cursor_x
+        y := self.cursor_y
+
+        self.split_wide(x, y)
+        self.cell(x, y)^ = self.styled(rune)
+        on width == 2 => {
+            self.split_wide(x + 1, y)
+            self.cell(x + 1, y)^ = self.styled(VT_TAIL)
+        }
+        on x + width >= self.columns {
+            yes => {
+                self.cursor_x = self.columns - 1
+                self.pending_wrap = yes
+            }
+
+            else => self.cursor_x = x + width
+        }
+    }
+
+    pub feed :: fn (self: ^Self, bytes: []u8) {
+        on bytes.count > 0 => self.changed = yes
+        for byte in bytes {
+            self.byte(byte^)
+        }
+    }
+
+    byte :: fn (self: ^Self, byte: u8) {
+        on self.state {
+            Ground   => self.ground(byte)
+            Escape   => self.escape(byte)
+            Charset  => self.state = VtState.Ground
+            Csi      => self.csi(byte)
+
+            Text => {
+                on byte == 7 => self.state = VtState.Ground
+                on byte == 0x1b => self.state = VtState.TextEscape
+            }
+
+            TextEscape => {
+                -- ESC \ ends the string; any other byte restarts escape parsing.
+                on byte == '\\' {
+                    yes => self.state = VtState.Ground
+
+                    else => {
+                        self.state = VtState.Escape
+                        self.escape(byte)
+                    }
+                }
+            }
+        }
+    }
+
+    ground :: fn (self: ^Self, byte: u8) {
+        on self.utf8_needed > 0 => {
+            on (byte & 0xc0) == 0x80 => {
+                self.utf8_value = (self.utf8_value << 6) | (byte & 0x3f).as(u32)
+                self.utf8_needed -= 1
+                on self.utf8_needed == 0 => {
+                    value := self.utf8_value
+                    on value > 0x10ffff ||
+                        (value >= 0xd800 && value <= 0xdfff) => value = 0xfffd
+                    self.put(value)
+                }
+                return
+            }
+            self.utf8_needed = 0
+            self.put(0xfffd)
+        }
+        on byte {
+            0x1b => {
+                self.state = VtState.Escape
+                return
+            }
+
+            0x08 => {
+                self.pending_wrap = no
+                on self.cursor_x > 0 => self.cursor_x -= 1
+                return
+            }
+
+            0x09 => {
+                self.pending_wrap = no
+                next := (self.cursor_x / 8 + 1) * 8
+                self.cursor_x = on next < self.columns {
+                    yes   => next
+                    else  => self.columns - 1
+                }
+                return
+            }
+
+            0x0a, 0x0b, 0x0c => {
+                self.line_feed()
+                return
+            }
+
+            0x0d => {
+                self.pending_wrap = no
+                self.cursor_x = 0
+                return
+            }
+
+            else => {
+            }
+        }
+        on byte < 0x20 || byte == 0x7f => return
+        on byte < 0x80 => {
+            self.put(byte.as(u32))
+            return
+        }
+        on {
+            (byte & 0xe0) == 0xc0 => {
+                self.utf8_value = (byte & 0x1f).as(u32)
+                self.utf8_needed = 1
+            }
+            (byte & 0xf0) == 0xe0 => {
+                self.utf8_value = (byte & 0x0f).as(u32)
+                self.utf8_needed = 2
+            }
+            (byte & 0xf8) == 0xf0 => {
+                self.utf8_value = (byte & 0x07).as(u32)
+                self.utf8_needed = 3
+            }
+            else => self.put(0xfffd)
+        }
+    }
+
+    escape :: fn (self: ^Self, byte: u8) {
+        self.state = VtState.Ground
+        on byte {
+            '[' => {
+                self.state = VtState.Csi
+                self.params = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                self.param_count = 0
+                self.param_started = no
+                self.private = 0
+                self.intermediate = 0
+            }
+
+            ']', 'P', 'X', '^', '_'  => self.state = VtState.Text
+            '(', ')', '*', '+'       => self.state = VtState.Charset
+            '7'                      => self.save_cursor()
+            '8'                      => self.restore_cursor()
+            'D'                      => self.line_feed()
+
+            'E' => {
+                self.cursor_x = 0
+                self.line_feed()
+            }
+
+            'M' => self.reverse_index()
+
+            'c' => {
+                self.history.clear()
+                self.history_starts.clear()
+                self.alternate = no
+                self.saved_main.clear()
+                self.reset_modes()
+                self.clear_cells(0, self.cells.count)
+            }
+
+            else => {
+            }
+        }
+    }
+
+    save_cursor :: fn (self: ^Self) {
+        self.saved_x = self.cursor_x
+        self.saved_y = self.cursor_y
+        self.saved_pen = self.pen
+        self.saved_bold = self.bold
+        self.saved_inverse = self.inverse
+    }
+
+    restore_cursor :: fn (self: ^Self) {
+        self.cursor_x = on self.saved_x < self.columns {
+            yes   => self.saved_x
+            else  => self.columns - 1
+        }
+        self.cursor_y = on self.saved_y < self.rows {
+            yes   => self.saved_y
+            else  => self.rows - 1
+        }
+        self.pen = self.saved_pen
+        self.bold = self.saved_bold
+        self.inverse = self.saved_inverse
+        self.pending_wrap = no
+    }
+
+    csi :: fn (self: ^Self, byte: u8) {
+        on byte >= '0' &&
+            byte <= '9' => {
+            on self.param_count == 0 => self.param_count = 1
+            index := self.param_count - 1
+            on self.params[index] < 100000 => self.params[index] = self.params[index] * 10 + (byte - '0').as(u32)
+            self.param_started = yes
+            return
+        }
+        on byte == ';' ||
+            byte == ':' => {
+            on self.param_count == 0 => self.param_count = 1
+            on self.param_count < 16 => self.param_count += 1
+            return
+        }
+        on byte >= 0x3c &&
+            byte <= 0x3f => {
+            self.private = byte
+            return
+        }
+        on byte >= 0x20 &&
+            byte <= 0x2f => {
+            self.intermediate = byte
+            return
+        }
+        on byte == 0x1b => {
+            self.state = VtState.Escape
+            return
+        }
+        on byte < 0x20 => return
+        self.state = VtState.Ground
+        on byte >= 0x40 && byte <= 0x7e => self.dispatch(byte)
+    }
+
+    -- Parameter `index`, with omitted or zero values replaced by `fallback`.
+    param :: fn (self: ^Self, index: usize, fallback: u32) -> usize {
+        on index >= self.param_count ||
+            self.params[index] == 0 => return fallback.as(usize)
+        return self.params[index].as(usize)
+    }
+
+    clamp_cursor :: fn (self: ^Self) {
+        on self.cursor_x >= self.columns => self.cursor_x = self.columns - 1
+        on self.cursor_y >= self.rows => self.cursor_y = self.rows - 1
+    }
+
+    dispatch :: fn (self: ^Self, final: u8) {
+        on self.private == '?' => {
+            on final == 'h' || final == 'l' => self.private_modes(final == 'h')
+            return
+        }
+        on self.private != 0 ||
+            self.intermediate != 0 => {
+            on self.private == '>' && final == 'c' => self.reply("\x1b[>0;0;0c")
+            return
+        }
+        amount := self.param(0, 1)
+        self.pending_wrap = no
+        on final {
+            'A' => self.cursor_y = on self.cursor_y > amount {
+                yes   => self.cursor_y - amount
+                else  => 0
+            }
+
+            'B', 'e'  => self.cursor_y += amount
+            'C', 'a'  => self.cursor_x += amount
+
+            'D' => self.cursor_x = on self.cursor_x > amount {
+                yes   => self.cursor_x - amount
+                else  => 0
+            }
+
+            'E' => {
+                self.cursor_y += amount
+                self.cursor_x = 0
+            }
+
+            'F' => {
+                self.cursor_y = on self.cursor_y > amount {
+                    yes   => self.cursor_y - amount
+                    else  => 0
+                }
+                self.cursor_x = 0
+            }
+
+            'G', '`'  => self.cursor_x = amount - 1
+            'd'       => self.cursor_y = amount - 1
+
+            'H', 'f' => {
+                self.cursor_y = self.param(0, 1) - 1
+                self.cursor_x = self.param(1, 1) - 1
+            }
+
+            'J'  => self.erase_display(self.param(0, 0))
+            'K'  => self.erase_line(self.param(0, 0))
+            'L'  => self.insert_lines(amount)
+            'M'  => self.delete_lines(amount)
+            '@'  => self.insert_characters(amount)
+            'P'  => self.delete_characters(amount)
+
+            'X' => {
+                end := self.cursor_x + amount
+                on end > self.columns => end = self.columns
+                row := self.cursor_y * self.columns
+                self.clear_cells(row + self.cursor_x, row + end)
+            }
+
+            'S'  => self.scroll_up(amount)
+            'T'  => self.scroll_down(amount)
+            'm'  => self.select_graphics()
+
+            'r' => {
+                top    := self.param(0, 1) - 1
+                bottom := self.param(1, self.rows.as(u32)) - 1
+
+                on bottom >= self.rows => bottom = self.rows - 1
+                on top < bottom => {
+                    self.top = top
+                    self.bottom = bottom
+                }
+                self.cursor_x = 0
+                self.cursor_y = 0
+            }
+
+            's'  => self.save_cursor()
+            'u'  => self.restore_cursor()
+
+            'n' => {
+                on self.param(0, 0) == 5 => self.reply("\x1b[0n")
+                on self.param(0, 0) == 6 => {
+                    text := $"\x1b[{self.cursor_y + 1};{self.cursor_x + 1}R"
+                    self.reply(text)
+                }
+            }
+
+            'c' => {
+                on self.param(0, 0) == 0 => self.reply("\x1b[?1;2c")
+            }
+
+            else => {
+            }
+        }
+        self.clamp_cursor()
+    }
+
+    reply :: fn (self: ^Self, text: string) {
+        self.replies.append(text.as([]u8))
+    }
+
+    private_modes :: fn (self: ^Self, enabled: bool) {
+        for index in [0.as(usize) .. self.param_count] {
+            on self.params[index] {
+                1     => self.application_cursor = enabled
+                7     => self.autowrap = enabled
+                2004  => self.bracketed_paste = enabled
+
+                47, 1047, 1049 => {
+                    on enabled != self.alternate => {
+                        on enabled => self.save_cursor()
+                        self.switch_screen(enabled)
+                        on !enabled => self.restore_cursor()
+                    }
+                }
+
+                else => {
+                }
+            }
+        }
+    }
+
+    switch_screen :: fn (self: ^Self, alternate: bool) {
+        on alternate {
+            yes => {
+                self.saved_main.clear()
+                self.saved_main.append(self.cells[..])
+                self.alternate = yes
+                self.pen = blank_cell(VT_DEFAULT_PAPER)
+                self.clear_cells(0, self.cells.count)
+            }
+
+            else => {
+                self.alternate = no
+                on self.saved_main.count == self.cells.count {
+                    yes => {
+                        for index in [0.as(usize) .. self.cells.count] {
+                            self.cells[index] = self.saved_main[index]
+                        }
+                    }
+
+                    else => self.clear_cells(0, self.cells.count)
+                }
+                self.saved_main.clear()
+            }
+        }
+        self.top = 0
+        self.bottom = self.rows - 1
+    }
+
+    erase_display :: fn (self: ^Self, mode: usize) {
+        position := self.cursor_y * self.columns + self.cursor_x
+        on mode {
+            0  => self.clear_cells(position, self.cells.count)
+            1  => self.clear_cells(0, position + 1)
+
+            2, 3 => {
+                self.clear_cells(0, self.cells.count)
+                on mode == 3 => {
+                    self.history.clear()
+                    self.history_starts.clear()
+                }
+            }
+
+            else => {
+            }
+        }
+    }
+
+    erase_line :: fn (self: ^Self, mode: usize) {
+        row := self.cursor_y * self.columns
+        on mode {
+            0  => self.clear_cells(row + self.cursor_x, row + self.columns)
+            1  => self.clear_cells(row, row + self.cursor_x + 1)
+            2  => self.clear_cells(row, row + self.columns)
+
+            else => {
+            }
+        }
+    }
+
+    insert_lines :: fn (self: ^Self, amount: usize) {
+        on self.cursor_y < self.top || self.cursor_y > self.bottom => return
+        top := self.top
+        self.top = self.cursor_y
+        self.scroll_down(amount)
+        self.top = top
+        self.cursor_x = 0
+    }
+
+    delete_lines :: fn (self: ^Self, amount: usize) {
+        on self.cursor_y < self.top || self.cursor_y > self.bottom => return
+        top       := self.top
+        alternate := self.alternate
+        -- Deleted lines never enter scrollback.
+        self.alternate = yes
+        self.top = self.cursor_y
+        self.scroll_up(amount)
+        self.top = top
+        self.alternate = alternate
+        self.cursor_x = 0
+    }
+
+    insert_characters :: fn (self: ^Self, amount: usize) {
+        row := self.cursor_y * self.columns
+        count := on amount > self.columns - self.cursor_x {
+            yes   => self.columns - self.cursor_x
+            else  => amount
+        }
+        x := self.columns
+
+        for x > self.cursor_x + count {
+            x -= 1
+            self.cells[row + x] = self.cells[row + x - count]
+        }
+        self.clear_cells(row + self.cursor_x, row + self.cursor_x + count)
+    }
+
+    delete_characters :: fn (self: ^Self, amount: usize) {
+        row := self.cursor_y * self.columns
+        count := on amount > self.columns - self.cursor_x {
+            yes   => self.columns - self.cursor_x
+            else  => amount
+        }
+
+        for x in [self.cursor_x .. self.columns - count] {
+            self.cells[row + x] = self.cells[row + x + count]
+        }
+        self.clear_cells(row + self.columns - count, row + self.columns)
+    }
+
+    -- Reads a 38/48 extended colour starting at parameter `index`; returns the
+    -- colour and the number of parameters consumed.
+    extended_colour :: fn (self: ^Self, index: usize) -> (u32, usize) {
+        on index + 1 >= self.param_count => return (0, self.param_count - index)
+        on self.params[index + 1] {
+            5 => {
+                on index + 2 >= self.param_count => return (0, self.param_count - index)
+                return (VT_PALETTE | (self.params[index + 2] & 255), 3)
+            }
+
+            2 => {
+                on index + 4 >= self.param_count => return (0, self.param_count - index)
+                red   := self.params[index + 2] & 255
+                green := self.params[index + 3] & 255
+                blue  := self.params[index + 4] & 255
+
+                return ((red << 16) | (green << 8) | blue, 5)
+            }
+
+            else => return (0, 2)
+        }
+    }
+
+    select_graphics :: fn (self: ^Self) {
+        on self.param_count == 0 => self.param_count = 1
+        index : usize = 0
+
+        for index < self.param_count {
+            value := self.params[index]
+
+            index += 1
+            on {
+                value == 0 => {
+                    self.pen = blank_cell(VT_DEFAULT_PAPER)
+                    self.bold = no
+                    self.inverse = no
+                }
+                value == 1                    => self.bold = yes
+                value == 22                   => self.bold = no
+                value == 7                    => self.inverse = yes
+                value == 27                   => self.inverse = no
+                value >= 30 && value <= 37    => self.pen.ink = VT_PALETTE | (value - 30)
+                value == 39                   => self.pen.ink = VT_DEFAULT_INK
+                value >= 40 && value <= 47    => self.pen.paper = VT_PALETTE | (value - 40)
+                value == 49                   => self.pen.paper = VT_DEFAULT_PAPER
+                value >= 90 && value <= 97    => self.pen.ink = VT_PALETTE | (value - 82)
+                value >= 100 && value <= 107  => self.pen.paper = VT_PALETTE | (value - 92)
+                value == 38 || value == 48 => {
+                    (colour, used) := self.extended_colour(index - 1)
+                    on used >= 3 => {
+                        on value == 38 {
+                            yes   => self.pen.ink = colour
+                            else  => self.pen.paper = colour
+                        }
+                    }
+                    index += used - 1
+                }
+                else => {
+                }
+            }
+        }
+    }
+
+    -- Resizes without reflow. Shrinking keeps the cursor row visible by moving
+    -- rows above it into scrollback.
+    pub resize :: fn (self: ^Self, columns: usize, rows: usize) {
+        width  := on columns > 0 { yes => columns else => 1 }
+        height := on rows > 0 { yes => rows else => 1 }
+
+        on width == self.columns && height == self.rows => return
+        shift : usize = 0
+        on self.cursor_y >= height => {
+            shift = self.cursor_y + 1 - height
+            on !self.alternate => {
+                for row in [0.as(usize) .. shift] {
+                    self.push_history(row)
+                }
+            }
+        }
+        resized : [..]VtCell
+        for y in [0.as(usize) .. height] {
+            for x in [0.as(usize) .. width] {
+                source := y + shift
+                resized.push(on source < self.rows && x < self.columns {
+                    yes   => self.cells[source * self.columns + x]
+                    else  => blank_cell(VT_DEFAULT_PAPER)
+                })
+            }
+        }
+        -- A split double-width character at the new edge becomes a space.
+        for y in [0.as(usize) .. height] {
+            on resized[y * width].rune == VT_TAIL => resized[y * width] = blank_cell(VT_DEFAULT_PAPER)
+            last := ^resized[y * width + width - 1]
+            on last.rune != VT_TAIL &&
+                last.rune != 0 &&
+                scalar_width(last.rune) == 2 &&
+                width < self.columns => last^ = blank_cell(VT_DEFAULT_PAPER)
+        }
+        on self.saved_main.count > 0 => {
+            main : [..]VtCell
+            for y in [0.as(usize) .. height] {
+                for x in [0.as(usize) .. width] {
+                    main.push(on y < self.rows && x < self.columns {
+                        yes   => self.saved_main[y * self.columns + x]
+                        else  => blank_cell(VT_DEFAULT_PAPER)
+                    })
+                }
+            }
+            self.saved_main.free()
+            self.saved_main = main
+        }
+        self.cells.free()
+        self.cells = resized
+        self.cursor_y -= shift
+        self.columns = width
+        self.rows = height
+        self.top = 0
+        self.bottom = height - 1
+        self.pending_wrap = no
+        self.clamp_cursor()
+        self.changed = yes
+    }
+
+    pub take_replies :: fn (self: ^Self, output: ^[..]u8) {
+        output.append(self.replies[..])
+        self.replies.clear()
+    }
+
+    -- Transcript line of the first screen row.
+    pub screen_line :: fn (self: ^Self) => self.history_starts.count
+
+    -- Renders scrollback and screen as transcript text with one style per
+    -- byte. Returns the byte offset of the live cursor.
+    pub render :: fn (self: ^Self, text: ^[..]u8, styles: ^[..]VtStyle) -> usize {
+        text.clear()
+        styles.clear()
+        for line, start in self.history_starts {
+            end := on line + 1 < self.history_starts.count {
+                yes   => self.history_starts[line + 1]
+                else  => self.history.count
+            }
+            for index in [start^ .. end] {
+                on self.history[index].rune != VT_TAIL => vt_emit(text, styles, self.history[index])
+            }
+            text.push('\n')
+            styles.push(VtStyle { ink: VT_DEFAULT_INK paper: VT_DEFAULT_PAPER })
+        }
+        last := self.cursor_y
+        for y in [0.as(usize) .. self.rows] {
+            for x in [0.as(usize) .. self.columns] {
+                cell := self.cell(x, y)
+                on cell.rune != 0 ||
+                    cell.paper != VT_DEFAULT_PAPER => {
+                    on y > last => last = y
+                    break
+                }
+            }
+        }
+        cursor := text.count
+        for y in [0.as(usize) .. last + 1] {
+            on y > 0 => {
+                text.push('\n')
+                styles.push(VtStyle { ink: VT_DEFAULT_INK paper: VT_DEFAULT_PAPER })
+            }
+            end  := self.content_end(y)
+            head := text.count
+
+            for x in [0.as(usize) .. end] {
+                cell := self.cell(x, y)
+                on cell.rune == VT_TAIL => {
+                    -- A cursor on a wide tail stays on the character's head.
+                    on y == self.cursor_y && x == self.cursor_x => cursor = head
+                    again
+                }
+                on y == self.cursor_y &&
+                    x == self.cursor_x => cursor = text.count
+                head = text.count
+                vt_emit(text, styles, cell^)
+            }
+            -- A cursor beyond the content is padded with spaces to its column.
+            on y == self.cursor_y &&
+                self.cursor_x >= end => {
+                for _ in [end .. self.cursor_x] {
+                    vt_emit(text, styles, blank_cell(VT_DEFAULT_PAPER))
+                }
+                cursor = text.count
+            }
+        }
+        on cursor > text.count => cursor = text.count
+        return cursor
+    }
+
+    content_end :: fn (self: ^Self, y: usize) -> usize {
+        end := self.columns
+        for end > 0 &&
+            self.cell(end - 1, y).rune == 0 &&
+            self.cell(end - 1, y).paper == VT_DEFAULT_PAPER {
+            end -= 1
+        }
+        return end
+    }
+
+}
+
+test {
+
+    -- Screen row `y` as plain text without trailing blanks.
+    row_text :: fn (scratch: ^arena, vt: ^Vt, y: usize) -> string {
+        text   : [..]u8
+        styles : [..]VtStyle
+
+        defer text.free()
+        defer styles.free()
+        for x in [0.as(usize) .. vt.content_end(y)] {
+            cell := vt.cell(x, y)
+            on cell.rune != VT_TAIL => vt_emit(^text, ^styles, cell^)
+        }
+        return scratch.pr(text[..].as(string))
+    }
+
+}
+
+test "terminal emulation writes text, wraps, and handles CR, LF, BS and TAB" {
+    scratch : arena
+    defer scratch.done()
+    vt : Vt
+    defer vt.release()
+    vt.start(10, 3)
+    vt.feed("ab\bc\r\nx\ty".as([]u8))
+    assert row_text(^scratch, ^vt, 0) == "ac"
+    assert row_text(^scratch, ^vt, 1) == "x       y"
+    vt.feed("\r\n0123456789AB".as([]u8))
+    assert row_text(^scratch, ^vt, 2) == "AB"
+    assert row_text(^scratch, ^vt, 1) == "0123456789"
+    assert vt.history_starts.count == 1
+    assert vt.cursor_x == 2 && vt.cursor_y == 2
+}
+
+test "terminal emulation decodes split UTF-8, wide characters and combining marks" {
+    scratch : arena
+    defer scratch.done()
+    vt : Vt
+    defer vt.release()
+    vt.start(8, 2)
+    bytes := "é界é".as([]u8)
+    for index in [0.as(usize) .. bytes.count] {
+        vt.feed(bytes[index..index + 1])
+    }
+    assert row_text(^scratch, ^vt, 0) == "é界é"
+    assert vt.cursor_x == 4
+    vt.feed("\xff".as([]u8))
+    assert vt.cell(4, 0).rune == 0xfffd
+}
+
+test "terminal emulation applies cursor movement and erase sequences" {
+    scratch : arena
+    defer scratch.done()
+    vt : Vt
+    defer vt.release()
+    vt.start(10, 4)
+    vt.feed("hello\x1b[2;3Hxy\x1b[1;2H\x1b[K".as([]u8))
+    assert row_text(^scratch, ^vt, 0) == "h"
+    assert row_text(^scratch, ^vt, 1) == "  xy"
+    vt.feed("\x1b[2;1H\x1b[2J".as([]u8))
+    assert row_text(^scratch, ^vt, 1) == ""
+    vt.feed("\x1b[3;1Habcdef\x1b[3;2H\x1b[2P\x1b[1@".as([]u8))
+    assert row_text(^scratch, ^vt, 2) == "a def"
+    vt.feed("\x1b[5D\x1b[3C\x1b[1X".as([]u8))
+    assert row_text(^scratch, ^vt, 2) == "a d f"
+}
+
+test "terminal emulation resolves SGR palette, bright, 256 and truecolour styles" {
+    vt : Vt
+    defer vt.release()
+    vt.start(10, 2)
+    vt.feed("\x1b[31ma\x1b[1mb\x1b[0;38;5;196mc\x1b[38;2;1;2;3;48;5;17md\x1b[7me\x1b[0mf".as([]u8))
+    assert vt.cell(0, 0).ink == (VT_PALETTE | 1)
+    assert vt.cell(1, 0).ink == (VT_PALETTE | 9)
+    assert vt_colour(vt.cell(2, 0).ink, 0, 0) == 0xff0000
+    assert vt.cell(3, 0).ink == 0x010203 && vt.cell(3, 0).paper == (VT_PALETTE | 17)
+    assert vt.cell(4, 0).ink == (VT_PALETTE | 17) && vt.cell(4, 0).paper == 0x010203
+    assert vt.cell(5, 0).ink == VT_DEFAULT_INK && vt.cell(5, 0).paper == VT_DEFAULT_PAPER
+    assert vt_colour(VT_DEFAULT_INK, 7, 9) == 7 && vt_colour(VT_DEFAULT_PAPER, 7, 9) == 9
+    assert vt_colour((VT_PALETTE | 232), 0, 0) == 0x080808
+}
+
+test "terminal emulation keeps bounded scrollback, scroll regions and the alternate screen" {
+    scratch : arena
+    defer scratch.done()
+    vt : Vt
+    defer vt.release()
+    vt.start(5, 3)
+    vt.feed("1\r\n2\r\n3\r\n4".as([]u8))
+    assert vt.history_starts.count == 1
+    vt.feed("\x1b[?1049h\x1b[Halt".as([]u8))
+    assert row_text(^scratch, ^vt, 0) == "alt"
+    vt.feed("\x1b[?1049l".as([]u8))
+    assert row_text(^scratch, ^vt, 0) == "2" && row_text(^scratch, ^vt, 2) == "4"
+    assert vt.cursor_y == 2 && vt.cursor_x == 1
+    vt.feed("""
+        \x1b[1;2r\x1b[2;1H
+        """.as([]u8))
+    assert row_text(^scratch, ^vt, 0) == "3" && row_text(^scratch, ^vt, 2) == "4"
+    assert vt.history_starts.count == 2
+    for _ in [0 .. 3500] {
+        vt.feed("\x1b[r\x1b[3;1Hline\r\n".as([]u8))
+    }
+    assert vt.history_starts.count <= VT_HISTORY_LIMIT + 256
+}
+
+test "terminal emulation ignores OSC titles, answers status reports and tracks modes" {
+    scratch : arena
+    defer scratch.done()
+    vt : Vt
+    defer vt.release()
+    vt.start(10, 2)
+    vt.feed("\x1b]0;title\aa\x1b]2;other\x1b\\b\x1b[?2004h\x1b[?1h\x1b[6n".as([]u8))
+    assert row_text(^scratch, ^vt, 0) == "ab"
+    assert vt.bracketed_paste && vt.application_cursor
+    replies : [..]u8
+    defer replies.free()
+    vt.take_replies(^replies)
+    assert replies[..].as(string) == "\x1b[1;3R"
+}
+
+test "terminal transcript renders scrollback, styles and the live cursor offset" {
+    vt : Vt
+    defer vt.release()
+    vt.start(6, 2)
+    text   : [..]u8
+    styles : [..]VtStyle
+
+    defer text.free()
+    defer styles.free()
+    vt.feed("one\r\ntwo\r\n$ ".as([]u8))
+    cursor := vt.render(^text, ^styles)
+    assert text[..].as(string) == "one\ntwo\n$ "
+    assert styles.count == text.count
+    assert cursor == text.count
+    assert vt.screen_line() == 1
+    vt.feed("\x1b[32mok".as([]u8))
+    cursor = vt.render(^text, ^styles)
+    assert text[..].as(string) == "one\ntwo\n$ ok"
+    assert styles[10].ink == (VT_PALETTE | 2) && cursor == text.count
+    vt.feed("\x1b[2D".as([]u8))
+    assert vt.render(^text, ^styles) == text.count - 2
+    vt.feed("\x1b[2;1H\x1b[Kab\x1b[3C".as([]u8))
+    cursor = vt.render(^text, ^styles)
+    assert text[..].as(string) == "one\ntwo\nab   " && cursor == text.count
+}
+
+test "terminal resize keeps the cursor row and clears split wide characters" {
+    scratch : arena
+    defer scratch.done()
+    vt : Vt
+    defer vt.release()
+    vt.start(4, 4)
+    vt.feed("a\r\nb\r\nc\r\nd界".as([]u8))
+    vt.resize(2, 2)
+    assert vt.cursor_y == 1 && row_text(^scratch, ^vt, 1) == "d"
+    assert row_text(^scratch, ^vt, 0) == "c"
+    assert vt.history_starts.count == 2
+    vt.resize(6, 3)
+    assert vt.columns == 6 && vt.rows == 3 && vt.cursor_y == 1
+}

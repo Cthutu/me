@@ -9,6 +9,7 @@ pub FileMode :: enum {
     Yaml
     CSharp
     Doctor
+    Terminal
 }
 
 pub recognise_mode :: fn (path: string) -> FileMode {
@@ -55,12 +56,13 @@ pub mode_label :: fn (mode: FileMode) -> string {
         Yaml       => "YAML"
         CSharp     => "C#"
         Doctor     => "Doctor"
+        Terminal   => "Terminal"
     }
 }
 
 -- Modes a text buffer may select explicitly with :m. Special presentation modes
--- such as Doctor are excluded.
--- :m completion candidates, sorted; "auto" returns to filename detection.
+-- such as Doctor are excluded. :m completion candidates, sorted; "auto" returns
+-- to filename detection.
 pub MODE_NAMES :: [
     "auto",
     "c",
@@ -116,6 +118,7 @@ pub mode_code :: fn (mode: ?FileMode) -> u64 {
             Yaml       => 7
             CSharp     => 8
             Doctor     => 0
+            Terminal   => 0
         }
 
         else => 0
@@ -199,6 +202,7 @@ pub default_indent :: fn (mode: FileMode) -> usize {
         Json, Yaml  => 2
         CSharp      => 4
         Doctor      => 4
+        Terminal    => 8
     }
 }
 

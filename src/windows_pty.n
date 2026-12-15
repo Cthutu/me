@@ -1,0 +1,169 @@
+on "windows" {
+
+    use os.windows
+    use windows_native
+    use windows_process
+
+    -- STARTUPINFOEXW: the ordinary startup information followed by the
+    -- process-thread attribute list that carries the pseudo console.
+    StartupExtended :: plex #c {
+        startup    STARTUPINFOA
+        attributes ^void
+    }
+    ffi "kernel32" {
+        -- COORD is passed by value as (rows << 16) | columns.
+        CreatePseudoConsole               (size    : u32,
+                                           input   : HANDLE,
+                                           output  : HANDLE,
+                                           flags   : u32,
+                                           console : ^HANDLE) -> i32
+        ResizePseudoConsole               (console: HANDLE, size: u32) -> i32
+        ClosePseudoConsole                (console: HANDLE)
+        InitializeProcThreadAttributeList (list  : ^void,
+                                           count : u32,
+                                           flags : u32,
+                                           size  : ^usize) -> i32
+        UpdateProcThreadAttribute         (list      : ^void,
+                                           flags     : u32,
+                                           attribute : usize,
+                                           value     : ^void,
+                                           size      : usize,
+                                           previous  : ^void,
+                                           returned  : ^usize) -> i32
+        DeleteProcThreadAttributeList     (list: ^void)
+    }
+    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE :: 0x00020016
+    EXTENDED_STARTUPINFO_PRESENT        :: 0x00080000
+
+    console_size :: fn (columns: usize, rows: usize) -> u32 {
+        width  := on columns > 0 && columns < 32768 { yes => columns else => 80 }
+        height := on rows > 0 && rows < 32768 { yes => rows else => 24 }
+
+        return (height.as(u32) << 16) | width.as(u32)
+    }
+
+    -- A ConPTY session: the shell reads `input` and writes `output` through
+    -- the pseudo console, which translates them to console semantics.
+    pub PseudoConsole :: plex {
+        console HANDLE
+        process HANDLE
+        input   HANDLE
+        output  HANDLE
+    }
+
+    impl PseudoConsole {
+
+        pub close :: fn (self: ^Self) {
+            on self.input != nil => {
+                _ := CloseHandle(self.input)
+            }
+            -- Close our output side first so a final frame cannot block the
+            -- pseudo console's shutdown on older Windows builds.
+            on self.output != nil => {
+                _ := CloseHandle(self.output)
+            }
+            on self.console != nil => ClosePseudoConsole(self.console)
+            on self.process != nil => {
+                on WaitForSingleObject(self.process, 0) != 0 => {
+                    _ := TerminateProcess(self.process, 1)
+                    _ := WaitForSingleObject(self.process, 5000)
+                }
+                _ := CloseHandle(self.process)
+            }
+            self.console = nil
+            self.process = nil
+            self.input = nil
+            self.output = nil
+        }
+
+        pub start :: fn (self       : ^Self,
+                         scratch    : ^arena,
+                         executable : string,
+                         arguments  : []string,
+                         folder     : string,
+                         columns    : usize,
+                         rows       : usize) -> void\string {
+            self.close()
+            success := no
+            defer on !success => self.close()
+            shell_input  : HANDLE
+            shell_output : HANDLE
+
+            on CreatePipe(^shell_input, ^self.input, nil, 65536) == 0 => return "Cannot create the shell input pipe"!
+            defer _ := CloseHandle(shell_input)
+            on CreatePipe(^self.output, ^shell_output, nil, 65536) == 0 => return "Cannot create the shell output pipe"!
+            defer _ := CloseHandle(shell_output)
+            on CreatePseudoConsole(console_size(columns, rows), shell_input, shell_output, 0, ^self.console) < 0 => {
+                self.console = nil
+                return "Cannot create a pseudo console (Windows 10 1809 or later is required)"!
+            }
+            size : usize = 0
+            _            := InitializeProcThreadAttributeList(nil, 1, 0, ^size)
+            list         := scratch.alloc_bytes(size)
+
+            on InitializeProcThreadAttributeList(list.data.as(^void), 1, 0, ^size) == 0 => return "Cannot prepare the shell's process attributes"!
+            defer DeleteProcThreadAttributeList(list.data.as(^void))
+            on UpdateProcThreadAttribute(list.data.as(^void), 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, self.console, HANDLE.size, nil, nil) == 0 => return "Cannot attach the shell to its pseudo console"!
+            extended : StartupExtended
+            extended.startup.cb = StartupExtended.size.as(u32)
+            extended.attributes = list.data.as(^void)
+            command := quote_argument(scratch, executable)
+            for argument in arguments {
+                command = scratch.pr($"{command} {quote_argument(scratch, argument^)}")
+            }
+            directory : ^u16 = nil
+            on folder.count > 0 => directory = wide(scratch, folder)
+            info : PROCESS_INFORMATION
+            on CreateProcessW(wide(scratch, executable), wide(scratch, command), nil, nil, 0, EXTENDED_STARTUPINFO_PRESENT, nil, directory, ^extended.startup, ^info) == 0 => return "Cannot start the shell"!
+            _ := CloseHandle(info.hThread)
+            self.process = info.hProcess
+            success = yes
+        }
+
+        pub read :: fn (self: ^Self, buffer: []u8) -> usize\string {
+            available : u32
+            on PeekNamedPipe(self.output, nil, 0, nil, ^available, nil) == 0 => return "Shell output closed"!
+            on available == 0 => return 0
+            count := on available.as(usize) < buffer.count {
+                yes   => available
+                else  => buffer.count.as(u32)
+            }
+            received : u32
+            on ReadFile(self.output, buffer.data.as(^void), count, ^received, nil) == 0 => return "Cannot read shell output"!
+            return received.as(usize)
+        }
+
+        pub write :: fn (self: ^Self, bytes: []u8) -> usize\string {
+            written : u32
+            on WriteFile(self.input, bytes.data.as(^void), bytes.count.as(u32), ^written, nil) == 0 => return "Shell input closed"!
+            return written.as(usize)
+        }
+
+        pub resize :: fn (self: ^Self, columns: usize, rows: usize) {
+            on self.console != nil => {
+                _ := ResizePseudoConsole(self.console,
+                                         console_size(columns, rows))
+            }
+        }
+
+        pub exited :: fn (self: ^Self) -> ?u32 {
+            on self.process == nil                       => return 0
+            on WaitForSingleObject(self.process, 0) != 0 => return nil
+            code : u32 = 0
+            _          := GetExitCodeProcess(self.process, ^code)
+
+            return code
+        }
+
+    }
+
+}
+
+-- Placeholder storage keeps the shared Pty type platform-independent.
+on "linux" {
+
+    pub PseudoConsole :: plex {
+        reserved u8
+    }
+
+}
