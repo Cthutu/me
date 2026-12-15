@@ -141,6 +141,9 @@ pub Keyboard :: plex {
     count            usize
     viewport_pending bool
     goto_pending     bool
+    -- Set alongside goto_pending by `G`: the go-to result opens in a new
+    -- automatic split instead of the current pane.
+    goto_split       bool
     delete_count     usize
     change_pending   bool
     suppress_text    bool
@@ -205,6 +208,7 @@ impl Keyboard {
         on key.scan_code == TermScanCode.Escape &&
             (self.goto_pending || self.viewport_pending) => {
             self.goto_pending = no
+            self.goto_split = no
             self.viewport_pending = no
             self.suppress_text = key.character != nil
             return nil
@@ -212,6 +216,7 @@ impl Keyboard {
         on key.character == nil ||
             (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) != 0 => {
             self.goto_pending = no
+            self.goto_split = no
             self.viewport_pending = no
         }
         ctrl  := (key.modifiers & TERM_MOD_CONTROL) != 0
@@ -219,13 +224,15 @@ impl Keyboard {
 
         on (key.scan_code == TermScanCode.F2 || key.scan_code == TermScanCode.F5 || key.scan_code == TermScanCode.F7 || key.scan_code == TermScanCode.F8 || key.scan_code == TermScanCode.F12) &&
             !ctrl &&
-            !shift &&
+            (!shift || key.scan_code == TermScanCode.F12) &&
             (key.modifiers & TERM_MOD_ALT) == 0 => {
             self.suppress_text = key.character != nil
             on self.count > 0 => {
                 self.count = 0
                 return Command.Error("Command does not accept a count")
             }
+            -- Shift+F12 mirrors `Gd`: the definition opens in a new split.
+            on shift => return Command.GotoDefinitionSplit
             return on key.scan_code {
                 F5    => Command.Run
                 F7    => Command.Build
@@ -435,18 +442,23 @@ impl Keyboard {
             return nil
         }
         on self.goto_pending => {
+            -- `g` targets the current pane; `G` opens the result in a new split.
+            split := self.goto_split
             self.goto_pending = no
-            return on rune {
-                'd'.as(u32)  => Command.GotoDefinition
-                else         => Command.Error("Unknown go-to command")
-            }
+            self.goto_split = no
+            on rune != 'd'.as(u32) => return Command.Error("Unknown go-to "
+                +"command")
+            on split => return Command.GotoDefinitionSplit
+            return Command.GotoDefinition
         }
-        on rune == 'g'.as(u32) => {
+        on rune == 'g'.as(u32) ||
+            rune == 'G'.as(u32) => {
             on self.count > 0 => {
                 self.count = 0
                 return Command.Error("Command does not accept a count")
             }
             self.goto_pending = yes
+            self.goto_split = rune == 'G'.as(u32)
             return nil
         }
         on self.change_pending &&
@@ -914,6 +926,65 @@ test "go-to prefix waits, cancels, rejects counts and leaves Insert text alone" 
     assert !keyboard.goto_pending && keyboard.count == 0
 }
 
+test "G prefix requests a split definition and shares g cancellation" {
+    keyboard : Keyboard
+    assert keyboard.character('G'.as(u32), Interaction.Insert) == nil
+    assert !keyboard.goto_pending && !keyboard.goto_split
+    assert keyboard.character('G'.as(u32), Interaction.Normal) == nil
+    assert keyboard.goto_pending && keyboard.goto_split
+    on keyboard.character('d'.as(u32), Interaction.Normal) {
+        command => on command {
+            GotoDefinitionSplit => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert !keyboard.goto_pending && !keyboard.goto_split
+    -- Escape cancels; a following `g` must not inherit the split.
+    assert keyboard.character('G'.as(u32), Interaction.Normal) == nil
+    assert keyboard.key({ scan_code: TermScanCode.Escape ... }) == nil
+    assert !keyboard.goto_pending && !keyboard.goto_split
+    assert keyboard.character('g'.as(u32), Interaction.Normal) == nil
+    assert !keyboard.goto_split
+    on keyboard.character('d'.as(u32), Interaction.Normal) {
+        command => on command {
+            GotoDefinition => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.character('3'.as(u32), Interaction.Normal) == nil
+    on keyboard.character('G'.as(u32), Interaction.Normal) {
+        command => on command {
+            Error(_) => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert !keyboard.goto_pending && !keyboard.goto_split
+}
+
 test "word movement and whole-word W selection keep counts and Insert literals" {
     runes      : [2]u32       = ['e'.as(u32), 'b'.as(u32)]
     directions : [2]Direction = [WordEnd, WordBack]
@@ -1067,7 +1138,7 @@ test "navigation follow-ups map Normal keys and leave Insert characters literal"
     assert keyboard.key({ scan_code: TermScanCode.F2 action: TermKeyAction.Release ... }) == nil
 }
 
-test "F5 F7 F8 and F12 aliases ignore modifiers and release actions" {
+test "F5 F7 F8 and F12 aliases ignore modifiers and release actions, Shift+F12 splits" {
     for scan_code in [TermScanCode.F5, TermScanCode.F7, TermScanCode.F8, TermScanCode.F12] {
         keyboard : Keyboard
         keyboard.goto_pending = yes
@@ -1100,7 +1171,29 @@ test "F5 F7 F8 and F12 aliases ignore modifiers and release actions" {
         }
         assert !keyboard.goto_pending
         for modifiers in [TERM_MOD_SHIFT.as(u32), TERM_MOD_CONTROL.as(u32), TERM_MOD_ALT.as(u32)] {
+            -- Shift+F12 is bound separately below.
+            on scan_code^ == TermScanCode.F12 &&
+                modifiers^ == TERM_MOD_SHIFT.as(u32) => again
             assert keyboard.key({ scan_code: scan_code^ modifiers: modifiers^ ... }) == nil
+        }
+        -- Shift+F12 is the key alias of `Gd`; Ctrl/Alt with Shift stay unbound.
+        on scan_code^ == TermScanCode.F12 => {
+            on keyboard.key({ scan_code: scan_code^ modifiers: TERM_MOD_SHIFT.as(u32) ... }) {
+                command => on command {
+                    GotoDefinitionSplit => {
+                    }
+
+                    else => {
+                        assert no
+                    }
+                }
+
+                else => {
+                    assert no
+                }
+            }
+            assert keyboard.key({ scan_code: scan_code^ modifiers: (TERM_MOD_SHIFT | TERM_MOD_CONTROL).as(u32) ... }) == nil
+            assert keyboard.key({ scan_code: scan_code^ modifiers: (TERM_MOD_SHIFT | TERM_MOD_ALT).as(u32) ... }) == nil
         }
         keyboard.count = 3
         assert keyboard.key({ scan_code: scan_code^ action: TermKeyAction.Release ... }) == nil

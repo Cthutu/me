@@ -68,6 +68,8 @@ pub Command :: enum {
     Replay
     Prompt(u32)
     GotoDefinition
+    -- `Gd`: go to the definition in a new automatic split.
+    GotoDefinitionSplit
     HoverSymbol
     PositionViewport(u32)
     NextDiagnostic

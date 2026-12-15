@@ -5,6 +5,21 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T73 — `G` opens go-to results in a new split — done
+
+Matt asked on 15 December 2026 for `G` to do the same as `g`, but open the
+result in a new window split in the default direction.
+
+- `Gd` goes to the definition like `gd`, but splits the focused pane
+  automatically (as Space w s) when the location arrives and shows it in the
+  new pane, leaving the origin pane untouched. A failed lookup or visit leaves
+  no extra pane. Escape and counts behave as for `g` (design §"`G` opens go-to
+  results in a new split — T73").
+- Shift+F12 does the same as `Gd`, as F12 does for `gd`.
+- Native: `G prefix requests a split definition and shares g cancellation`,
+  `F5 F7 F8 and F12 aliases ignore modifiers and release actions, Shift+F12 splits`.
+  PTY: `nerd_definition_split`.
+
 ## T72 — Ctrl+W closes the pane, not the buffer — done
 
 Matt reported on 15 December 2026 that Ctrl+W should close the panel rather

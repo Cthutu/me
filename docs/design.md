@@ -2437,6 +2437,23 @@ replaces the picker until answered.
 **Superseded by T72** (below): ordinary Ctrl+W closes the pane again.
 
 
+## `G` opens go-to results in a new split — T73, 15 December 2026
+
+Matt asked for `G` to behave like the `g` go-to prefix but open its result in a
+new window split in the default (automatic) direction. Normal `G` is a pending
+prefix sharing `g`'s Escape cancellation and count rejection; `Gd` requests the
+definition exactly as `gd` does. Only when the location arrives does the focused
+pane split automatically, and the definition is visited in the new, focused
+pane; the origin pane keeps its buffer and caret, including for a definition in
+the same buffer. A failed visit closes the new pane again, and a pane too small
+to split reports so without moving. The jump joins Alt+Left/Right history as
+for `gd`. `G` remains literal text in Insert and prompts.
+
+Matt then asked for Shift+F12 to do the same as `Gd`, mirroring F12 for `gd`:
+it has F12's count rejection and release handling, while Ctrl/Alt combinations
+with F12 and Shift with F2/F5/F7/F8 stay unbound.
+
+
 ## Ctrl+W closes the pane — T72, 15 December 2026
 
 Matt reported Ctrl+W closing the buffer as a bug: it should close the panel.

@@ -205,6 +205,8 @@ pub Editor :: plex {
     jump_identities           u64
     definition_origin         JumpLocation
     definition_pending        bool
+    -- The pending definition opens in a new automatic split (`Gd`).
+    definition_split          bool
     definition_view           usize
     definition_identity       u64
     definition_revision       u64
@@ -1295,7 +1297,11 @@ impl Editor {
         self.cancel_assistance()
     }
 
-    goto_definition :: fn (self: ^Self, scratch: ^arena) -> void\string {
+    -- `split` opens the definition in a new automatic split once it arrives,
+    -- leaving the origin pane and its caret untouched.
+    goto_definition :: fn (self    : ^Self,
+                           scratch : ^arena,
+                           split   : bool = no) -> void\string {
         on self.workspace.active_view().interaction.state != Interaction.Normal => return "Go-to-definition requires Normal mode"!
         self.cancel_definition()
         entry := self.workspace.active_document()
@@ -1311,6 +1317,7 @@ impl Editor {
         self.definition_caret = self.workspace.active_view().interaction.selection.active
         self.definition_anchor = self.workspace.active_view().interaction.selection.anchor
         self.definition_pending = yes
+        self.definition_split = split
         self.tell("Finding definition…")
     }
 
@@ -1429,6 +1436,21 @@ impl Editor {
         }
         defer target.release()
         own(^target.path, bytes_text(self.active_language().definition_path))
+        -- Split first so the visit lands in the new pane; the origin pane keeps
+        -- its caret, even for a definition in the same buffer.
+        split := self.definition_split
+        on split => {
+            on self.workspace.split_pane(SplitAxis.Automatic) {
+                _success => {
+                }
+
+                error! => {
+                    self.tell(error)
+                    self.cancel_definition()
+                    return
+                }
+            }
+        }
         on self.visit_location(scratch, ^target, strict = yes) {
             _success => {
                 self.workspace.active_view().interaction.position_viewport(^self.workspace.active_document().text,
@@ -1438,7 +1460,11 @@ impl Editor {
                 on !self.definition_origin.same(^actual) => self.jumps.record(^self.definition_origin, ^actual)
             }
 
-            error! => self.tell(error)
+            error! => {
+                -- Leave no empty-handed split behind when the target fails.
+                on split => self.workspace.close_pane()
+                self.tell(error)
+            }
         }
         self.cancel_definition()
     }
@@ -3715,6 +3741,11 @@ impl Editor {
 
             GotoDefinition => {
                 self.goto_definition(scratch)?
+                return
+            }
+
+            GotoDefinitionSplit => {
+                self.goto_definition(scratch, split = yes)?
                 return
             }
 

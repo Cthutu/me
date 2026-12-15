@@ -3634,6 +3634,49 @@ def nerd_definition_transport(binary, folder):
     assert_lsp_gone(folder)
 
 
+def nerd_definition_split(binary, folder):
+    """`Gd` and Shift+F12 open the definition in a new automatic split, keeping the origin pane."""
+    import json
+    main = folder / "main.n"
+    target = folder / "target.n"
+    main.write_text("source\nnext\n")
+    target.write_text("first\nTARGET\n")
+    environment = fake_nerd(folder, "definition-slow")
+    response = folder / "definition.json"
+    location = {"uri": target.as_uri(), "range": {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 3}}}
+    def result(value):
+        response.write_text(json.dumps({"result": value}))
+    # A failed lookup must not leave an empty-handed split behind.
+    result({"uri": (folder / "missing.n").as_uri(), "range": location["range"]})
+    with Session(binary, folder, "-r", main.name, environment=environment) as session:
+        await_screen(session, b"E:0")
+        session.send("lGd", 0.8)
+        await_screen(session, b"Navigation target no longer exists")
+        assert b"TARGET" not in screen(session) and screen(session).count(b"source") == 1, screen(session)
+        result([location])
+        session.send("Gd", 0.8)
+        await_screen(session, b"TARGET")
+        shown = screen(session)
+        assert b"source" in shown and b"2:3" in shown, shown  # Both panes; focus on target.
+        session.send(b"\x1b[1;3D")  # Alt+Left returns to the call site.
+        assert b"1:2" in screen(session), screen(session)
+        session.send(" wc")
+        assert b"TARGET" not in screen(session), screen(session)
+        session.send(b"\x1b[24;2~", 0.8)  # Shift+F12 is the key alias of `Gd`.
+        await_screen(session, b"TARGET")
+        shown = screen(session)
+        assert b"source" in shown and b"2:3" in shown, shown
+        session.send(" wc")
+        assert b"TARGET" not in screen(session), screen(session)
+        session.send("G")
+        session.send(b"\x1b", 0.15)
+        session.send("l")  # Cancelled `G` leaves ordinary movement intact.
+        assert b"1:3" in screen(session), screen(session)
+        session.quit()
+    assert main.read_text() == "source\nnext\n" and target.read_text() == "first\nTARGET\n"
+    assert_lsp_gone(folder)
+
+
 def normal_start_and_cut(binary, folder):
     for name, content in (("empty.txt", b""), ("bom.txt", b"\xef\xbb\xbf"), ("missing.txt", None)):
         path = folder / name
@@ -4318,7 +4361,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, viewport_controls, python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, viewport_controls, python_mode, mode_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

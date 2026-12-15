@@ -111,6 +111,7 @@ these letters remain literal text in Insert and prompts.
 | Normal Space d d | Open the scrolling Diagnostics panel |
 | Normal Space d n or F8 / Space d p | Jump to the next / previous diagnostic |
 | Normal `gd` / F12 | Go to definition through Nerd LSP; `g` waits for a suffix |
+| Normal `Gd` / Shift+F12 | As `gd`, but open the definition in a new automatic split, leaving this pane alone |
 | Alt+Left/Right or Alt+H/L | Backwards/forwards through jump cursor positions, including Home movements |
 | Ctrl+Left/Right or Ctrl+H/L | Word movement |
 | Home (also Normal `0`) / End | Successive Home presses: first non-whitespace, column 1, top of file / line end |
@@ -159,7 +160,8 @@ these letters remain literal text in Insert and prompts.
 
 In Normal mode, `gd` or F12 goes to the definition under the cursor in a named Nerd
 buffer. Alt+Left/Right move backwards/forwards through jump positions. Definitions
-reuse open buffers and appear in the current pane. Escape cancels a pending `g`.
+reuse open buffers and appear in the current pane; `Gd` instead opens them in a
+new automatic split, as does Shift+F12. Escape cancels a pending `g` or `G`.
 The compact status indicator shows `LSP…` while starting, `LSP~` while syncing,
 `LSP` when ready and `LSP!` after failure. Narrow panes use a shorter mode badge;
 wide panes also show diagnostic counts. Retry `gd` or F12 once `LSP` is ready.
