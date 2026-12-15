@@ -1,5 +1,15 @@
 # Test cadence
 
+## T74 — Git mode — 15 December 2026 (branch `git-mode`, broad run)
+
+`just check` passes and all 334 native tests pass, including nine new Git mode
+tests (one drives real git through stage, diff, unstage, discard, commit, log
+and show). Full PTY run on the debug binary: 106 passed, 1 skipped (real
+JSON/YAML/C# tools missing), 3 failed: `selection_units`, `undo_caret` and
+`nerd_format_history`. All three also fail on `main` at 6d5472d: the first two
+parse the continuation snapshot without the ME/MS1/7 mode field. New PTY check
+`git_mode` and the updated `leader_overlay` pass. Release build succeeds.
+
 ## T69c — Enter after a multi-line call — 14 December 2026
 
 All 321 native tests pass, including the new Enter test. PTY check
