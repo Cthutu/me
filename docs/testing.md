@@ -10,7 +10,7 @@ Bash location, Linux shell choice and a real pseudo-terminal round trip in
 `src/shell.n`; continuation exclusion in `src/workspace.n`; opening, typing,
 read-only Normal mode, refocusing, exit and buffer kill in `src/editor.n`. New
 PTY scenario `terminal_panes` passes. This is a broad run: the full Linux PTY
-suite gives 98 passed and the JSON/YAML/C# tooling scenario skipped (tools
+suite gives 106 passed and the JSON/YAML/C# tooling scenario skipped (tools
 absent). `selection_units`, `undo_caret` and `nerd_format_history` fail exactly
 as on main's installed build (outdated continuation layouts in those scripts),
 so `just test-terminal` stops at `selection_units`; the checks after it were run
