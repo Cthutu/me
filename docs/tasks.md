@@ -225,7 +225,7 @@ panel can be maintained from Claude Code as well as Codex.
   language-service statements in AGENTS.md and README.md.
 - Committed, pushed to origin/main and installed with `just install`.
 
-## T63 — Backtick bash terminal pane — implemented on branch `shell-mode`
+## T63 — Backtick bash terminal pane — done
 
 Backtick opens a bash terminal mode in a new split using Space w s placement.
 Windows uses Git Bash and Linux uses bash. Shell configuration comes later.
@@ -236,7 +236,8 @@ Exiting bash closes the pane; terminals are not restored by continuation.
 
 Matt asked on 15 December 2026 for Windows to use Git Bash when installed and
 PowerShell otherwise, and for shell mode to live on its own branch for separate
-testing before merging. It is on `shell-mode`, not `main`, and not installed.
+testing before merging. Matt approved merging `shell-mode` into `main` on
+15 December 2026; it is installed on Windows.
 
 - `src/vt.n` emulates the shell's screen (UTF-8, wide and combining characters,
   CR/LF/BS/TAB, CSI cursor movement, erase, insert/delete, scroll regions,
@@ -253,8 +254,10 @@ testing before merging. It is on `shell-mode`, not `main`, and not installed.
   a real pseudo-terminal round trip in `src/shell.n`, continuation exclusion in
   `src/workspace.n`, and editor tests for opening, typing, read-only Normal mode,
   refocusing, exit and buffer kill. PTY: `terminal_panes`.
-- Windows code (ConPTY, shell selection) is written but has not been compiled or
-  run: only the Linux build is checked so far.
+- Windows: the shell choice failed to type-check (a defaulted `second`
+  argument passed positionally); fixed in 9e10f6a. All 328 native tests pass
+  on Windows. The pseudo-terminal round trip and PTY `terminal_panes` check are
+  Linux-only, so ConPTY is exercised only by Matt's live Windows testing.
 
 ## T62 — `:m <mode>` buffer mode selection — done
 
