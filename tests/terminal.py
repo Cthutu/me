@@ -2165,18 +2165,19 @@ def mode_presentation(binary, folder):
     emoji = "👩‍💻".encode()
     original = b"a" + emoji + b"b"
     path.write_bytes(original)
-    green = b"48;2;123;216;143m"
-    red = b"48;2;240;113;120m"
+    # Normal is red ("stop typing"); Insert is green ("go and type").
+    normal = b"48;2;240;113;120m"
+    insert = b"48;2;123;216;143m"
     with Session(binary, folder, "-r", "readable.txt") as session:
-        assert green in session.output
-        assert b"48;2;33;76;56m" in session.output
+        assert normal in session.output
+        assert b"48;2;96;45;53m" in session.output
         assert "◆".encode() in session.output and "│".encode() in session.output
         assert b"NORMAL" in session.output
         changed = session.send(b"\x1b[C")
-        assert b"\x1b[" + green + emoji in changed, "composite cursor did not use the Normal palette"
+        assert b"\x1b[" + normal + emoji in changed, "composite cursor did not use the Normal palette"
         changed = session.send("i")
-        assert b"\x1b[" + red + emoji in changed, "composite cursor did not use the Insert palette"
-        assert red in changed and b"48;2;96;45;53m" in changed
+        assert b"\x1b[" + insert + emoji in changed, "composite cursor did not use the Insert palette"
+        assert insert in changed and b"48;2;33;76;56m" in changed
         assert "✎".encode() in changed and b"INSERT" in changed
         changed = session.send("x")
         assert "●".encode() in changed, "UTF-8 modified marker did not appear"
@@ -2185,7 +2186,7 @@ def mode_presentation(binary, folder):
         session.normal()
         fcntl.ioctl(session.master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
         changed = session.drain(0.25)
-        assert green in changed and b"NORMAL" in changed, "mode colours did not survive resize"
+        assert normal in changed and b"NORMAL" in changed, "mode colours did not survive resize"
         session.quit("q!")
     assert path.read_bytes() == original
 
