@@ -1,5 +1,15 @@
 # Test cadence
 
+## T83a — Markdown table alignment — 15 December 2026 (Linux, native)
+
+`just check` passes and all 365 native tests pass, including the new
+`src.reflow` table test. The terminal suite was not run. Nerd's daily full gate
+(on 7f812859 plus the formatter fix) passed 83 stages with two skipped; its only
+failures were a stale `tests/lsp/definition.lsp` fixture (std.term lines had
+moved), updated in Nerd 64156306. The `nerd format` fallback found while
+formatting `src/reflow.n` (`T { field ... }`) is fixed in Nerd 4e9e02e6 and
+installed.
+
 ## T74/T76 — Git mode merged into `main` — 15 December 2026 (Windows, native)
 
 `just check` passes and all 338 native tests pass on Windows (main's 328 plus
