@@ -1528,6 +1528,15 @@ impl Editor {
 
     pub complete_prompt :: fn (self: ^Self, scratch: ^arena) -> void\string {
         on self.completion.active => {
+            -- Filtering an open list down to a single candidate leaves nothing
+            -- to choose between, so Tab inserts it directly in every list
+            -- (command and mode names included) rather than cycling.
+            on self.completion.items.count == 1 => {
+                self.accept_completion(scratch)
+                on !self.completion.command_mode &&
+                    bytes_text(self.prompt).ends_with("/") => self.complete_prompt(scratch)?
+                return
+            }
             on self.completion.command_mode {
                 yes => {
                     on self.completion.items.count > 0 => self.completion.selected = (self.completion.selected + 1) % self.completion.items.count
@@ -2147,6 +2156,26 @@ impl Editor {
             self.dirty = no
         }
         self.tell("Buffer killed")
+    }
+
+    -- Ctrl+W: close the focused pane without killing or saving its buffer, so
+    -- unsaved work stays available in the buffer list. Like Space w c, the
+    -- final pane stays open and switches to a fresh unnamed buffer. It works
+    -- from Insert too, leaving the surviving view in Normal.
+    pub close_pane :: fn (self: ^Self) {
+        -- Associated control text from the key event must not reach the view
+        -- that takes focus after the close.
+        suppressed := self.workspace.active_view().keyboard.suppress_text
+        self.workspace.active_view().keyboard.suppress_text = no
+        self.suppress_character = self.suppress_character || suppressed
+        on self.prompt_kind != 0 => self.prompt_cancel()
+        self.picker.active = no
+        self.workspace.active_view().interaction.state = Interaction.Normal
+        self.workspace.close_pane()
+        self.workspace.active_view().interaction.state = Interaction.Normal
+        self.highlights = no
+        self.active_match = nil
+        self.changed()
     }
 
     show_close_confirmation :: fn (self: ^Self, scratch: ^arena) {
@@ -2904,12 +2933,12 @@ impl Editor {
         }
         -- After the end of a multi-line call, the new line takes the
         -- statement's indent rather than the argument alignment.
-        anchor       := on above {
+        anchor := on above {
             yes   => line
             else  => self.statement_line(line, limit)
         }
         anchor_start := doc.line_start(anchor)
-        base         := on anchor == line {
+        base := on anchor == line {
             yes   => leading(doc.text()[line_start..line_end], limit - line_start)
             else  => leading(doc.text()[anchor_start..doc.line_end(anchor)], doc.line_end(anchor) - anchor_start)
         }
@@ -3053,7 +3082,8 @@ impl Editor {
         for scan in [0.as(usize) .. 1000] {
             here  := line - scan
             first := doc.line_start(here)
-            last  := on here == line {
+
+            last := on here == line {
                 yes   => stop
                 else  => doc.line_end(here)
             }
@@ -3072,7 +3102,7 @@ impl Editor {
             }
             -- Balanced here: this line starts the statement. A bracket left
             -- open means `line` sits inside it, so it keeps its own indent.
-            on depth == 0 => return here
+            on depth == 0             => return here
             on depth < 0 || here == 0 => return line
         }
         return line
@@ -3110,7 +3140,7 @@ impl Editor {
         -- When the previous line closes brackets opened on earlier lines (the
         -- end of a multi-line call, for example), the indent comes from the
         -- line that opened them, not the argument alignment.
-        anchor := self.statement_line(previous, end)
+        anchor       := self.statement_line(previous, end)
         anchor_start := doc.line_start(anchor)
         anchor_end   := doc.line_end(anchor)
         base         := leading(doc.text()[anchor_start..anchor_end], anchor_end - anchor_start)
@@ -3732,6 +3762,11 @@ impl Editor {
 
             CloseBuffer => {
                 self.close_buffer(scratch, force = no, normalise = yes)?
+                return
+            }
+
+            ClosePane => {
+                self.close_pane()
                 return
             }
 
@@ -5606,6 +5641,12 @@ test {
         assert bytes_text(editor.prompt) == "buffer" && editor.completion.items.count == 2
         editor.prompt_insert("s")
         assert editor.completion.active && editor.completion.items.count == 1
+        -- A list filtered to one name: Tab inserts it instead of cycling.
+        editor.execute(^scratch, Command.Tab)?
+        assert bytes_text(editor.prompt) == "buffers" && !editor.completion.active
+        editor.prompt_open(':'.as(u32), initial = "buf")
+        editor.execute(^scratch, Command.Tab)?
+        editor.prompt_insert("s")
         editor.execute(^scratch, Command.InsertText("\n"))?
         assert editor.prompt_kind == ':'.as(u32)
         editor.execute(^scratch, Command.InsertText("\n"))?
@@ -6843,7 +6884,7 @@ test "Space leader waits for help, cancels and leaves Insert and prompts literal
     assert !editor.leader && bytes_text(editor.prompt) == "e "
 }
 
-test "Ctrl W removes empty unnamed buffers and creates a fallback only after the last close" {
+test "Ctrl W closes the focused pane and keeps its buffer open" {
     scratch : arena
     defer scratch.done()
     editor : Editor
@@ -6854,23 +6895,6 @@ test "Ctrl W removes empty unnamed buffers and creates a fallback only after the
         own(^editor.workspace.active_document().path, name^)
         editor.workspace.active_document().disk_exists = yes
     }
-    editor.workspace.add_empty()
-    editor.character(^scratch, 23)
-    assert editor.workspace.documents.count == 2
-    assert bytes_text(editor.workspace.active_document().path) == "/beta.txt"
-    editor.workspace.add_empty()
-    editor.workspace.active_view().interaction.state = Interaction.Insert
-    editor.key(^scratch, TermKeyEvent {
-        scan_code : W
-        action    : Press
-        modifiers : TERM_MOD_CONTROL
-        character : 23.as(u32)
-        ...
-    })
-    editor.character(^scratch, 23)
-    assert editor.workspace.documents.count == 2
-    assert bytes_text(editor.workspace.active_document().path) == "/beta.txt"
-    assert editor.workspace.active_view().interaction.state == Interaction.Normal
     on editor.pane_operation(LeaderOperation.SplitHorizontal) {
         _success => {
         }
@@ -6879,38 +6903,43 @@ test "Ctrl W removes empty unnamed buffers and creates a fallback only after the
             assert no
         }
     }
-    editor.character(^scratch, 23)
-    assert editor.workspace.documents.count == 1
-    assert bytes_text(editor.workspace.active_document().path) == "/alpha.txt"
-    for node in editor.workspace.panes.nodes {
-        on node.used &&
-            !node.split => {
-            assert editor.workspace.views[node.view_id].document_id == 0
-        }
-    }
+    assert pane_count(^editor) == 2
+    -- Unsaved work in the closing pane: no confirmation, nothing discarded.
     editor.character(^scratch, 'i'.as(u32))
-    editor.character(^scratch, 'A'.as(u32))
+    editor.character(^scratch, 'B'.as(u32))
+    editor.key(^scratch, TermKeyEvent {
+        scan_code : W
+        action    : Press
+        modifiers : TERM_MOD_CONTROL
+        character : 23.as(u32)
+        ...
+    })
     editor.character(^scratch, 23)
-    assert editor.workspace.documents.count == 1
-    assert editor.workspace.active_document().text.text() == "A"
-    assert editor.message.count > 0
-    assert editor.close_pending
-    editor.character(^scratch, 'n'.as(u32))
-    editor.character(^scratch, 26)
-    editor.character(^scratch, 23)
-    assert editor.workspace.documents.count == 1
-    assert editor.workspace.active_document().path.count == 0
-    assert editor.workspace.active_document().text.text() == ""
-    editor.workspace.add_empty()
-    editor.workspace.add_empty()
-    editor.character(^scratch, 23)
+    assert pane_count(^editor) == 1 && !editor.close_pending
     assert editor.workspace.documents.count == 2
+    assert bytes_text(editor.workspace.active_document().path) == "/beta.txt"
+    assert editor.workspace.active_document().text.text() == "B"
+    assert editor.workspace.active_view().interaction.state == Interaction.Normal
+    -- The final pane stays open on a fresh unnamed buffer; the others remain.
     editor.character(^scratch, 23)
-    assert editor.workspace.documents.count == 1
-    editor.character(^scratch, 23)
-    assert editor.workspace.documents.count == 1
+    assert pane_count(^editor) == 1 && !editor.close_pending
+    assert editor.workspace.documents.count == 3
     assert editor.workspace.active_document().path.count == 0
-    assert editor.workspace.active_document().text.text() == ""
+    assert editor.workspace.documents[1].text.text() == "B"
+    -- Closing an already fresh, empty unnamed final pane does nothing.
+    editor.character(^scratch, 23)
+    assert pane_count(^editor) == 1 && editor.workspace.documents.count == 3
+}
+
+test {
+    -- Leaf panes currently shown in the layout.
+    pane_count :: fn (editor: ^Editor) -> usize {
+        count : usize = 0
+        for node in editor.workspace.panes.nodes {
+            on node.used && !node.split => count += 1
+        }
+        return count
+    }
 }
 
 test "Ctrl N creates distinct unnamed Normal buffers in the focused pane without losing work" {
@@ -8864,29 +8893,53 @@ test "doctor report preserves source and uses dedicated buffer colours" {
 
 test "Backspace in leading whitespace returns to the language's logical indent" {
     editor : Editor
-    editor.workspace.lock_fd = -1
+    editor.workspace.lock_fd = - 1
     defer editor.release()
     scratch : arena
     defer scratch.done()
     editor.workspace.add_empty()
     -- Each case: file name, text, caret, text after one Backspace.
     Case :: plex {
-        path     string
-        text     string
-        caret    usize
+        path string
+        text string
+        caret usize
         expected string
     }
     cases := [
-        Case { path : "/main.n"      text : "main :: fn () {\n          "                                                caret : 26 expected : "main :: fn () {\n    " },
-        Case { path : "/main.n"      text : "main :: fn () {\n        }"                                                 caret : 24 expected : "main :: fn () {\n}" },
-        Case { path : "/main.n"      text : "    x := 1\n        }"                                                      caret : 19 expected : "    x := 1\n}" },
-        Case { path : "/data.json"   text : "{\n      "                                                                  caret : 8  expected : "{\n  " },
+        Case {
+            path : "/main.n" text : "main :: fn () {\n          " caret : 26 expected : "main :: fn () {\n    "
+        }
+        ,
+        Case {
+            path : "/main.n" text : "main :: fn () {\n        }" caret : 24 expected : "main :: fn () {\n}"
+        }
+        ,
+        Case {
+            path : "/main.n" text : "    x := 1\n        }" caret : 19 expected : "    x := 1\n}"
+        }
+        ,
+        Case {
+            path : "/data.json" text : "{\n      " caret : 8 expected : "{\n  "
+        }
+        ,
         -- After a multi-line call the indent is the statement's, not the
         -- argument alignment; brackets in strings do not count.
-        Case { path : "/main.n"      text : "    w := make(d,\n              r,\n              f(d, s))\n              " caret : 71 expected : "    w := make(d,\n              r,\n              f(d, s))\n    " },
-        Case { path : "/main.n"      text : "  x = f(a,\n        \")\",\n        b)\n        "                           caret : 43 expected : "  x = f(a,\n        \")\",\n        b)\n  " },
-        Case { path : "/tool.py"     text : "def f():  # start\n          "                                              caret : 28 expected : "def f():  # start\n    " },
-        Case { path : "/config.yaml" text : "items:\n      "                                                             caret : 13 expected : "items:\n  " },
+        Case {
+            path : "/main.n" text : "    w := make(d,\n              r,\n              f(d, s))\n              " caret : 71 expected : "    w := make(d,\n              r,\n              f(d, s))\n    "
+        }
+        ,
+        Case {
+            path : "/main.n" text : "  x = f(a,\n        \")\",\n        b)\n        " caret : 43 expected : "  x = f(a,\n        \")\",\n        b)\n  "
+        }
+        ,
+        Case {
+            path : "/tool.py" text : "def f():  # start\n          " caret : 28 expected : "def f():  # start\n    "
+        }
+        ,
+        Case {
+            path : "/config.yaml" text : "items:\n      " caret : 13 expected : "items:\n  "
+        }
+        ,
     ]
     for sample in cases {
         entry := editor.workspace.active_document()
@@ -8917,23 +8970,32 @@ test "Backspace in leading whitespace returns to the language's logical indent" 
 
 test "Enter after a multi-line call takes the statement's indent" {
     editor : Editor
-    editor.workspace.lock_fd = -1
+    editor.workspace.lock_fd = - 1
     defer editor.release()
     scratch : arena
     defer scratch.done()
     editor.workspace.add_empty()
     -- Each case: file name, text, and the text after Enter at its end.
     Case :: plex {
-        path     string
-        text     string
+        path string
+        text string
         expected string
     }
     cases := [
         -- The call closes on this line: back to the statement's indent.
-        Case { path: "/main.n" text: "    w := make(d,\n              f(d, s))" expected: "    w := make(d,\n              f(d, s))\n    " },
-        Case { path: "/notes.txt" text: "  x = f(a,\n        b)" expected: "  x = f(a,\n        b)\n  " },
+        Case {
+            path: "/main.n" text: "    w := make(d,\n              f(d, s))" expected: "    w := make(d,\n              f(d, s))\n    "
+        }
+        ,
+        Case {
+            path: "/notes.txt" text: "  x = f(a,\n        b)" expected: "  x = f(a,\n        b)\n  "
+        }
+        ,
         -- Still inside the call: keep the argument alignment.
-        Case { path: "/main.n" text: "    w := make(d,\n              r," expected: "    w := make(d,\n              r,\n              " },
+        Case {
+            path: "/main.n" text: "    w := make(d,\n              r," expected: "    w := make(d,\n              r,\n              "
+        }
+        ,
     ]
     for sample in cases {
         entry := editor.workspace.active_document()
@@ -9323,6 +9385,13 @@ test ":m completes mode names case-insensitively and cycles them with Tab" {
     assert editor.completion.selected == 1
     editor.accept_completion(^scratch)
     assert bytes_text(editor.prompt) == "m c" && !editor.completion.active
+    -- Typing narrows the open list; with one mode left, Tab inserts it.
+    editor.prompt_open(':'.as(u32), initial = "m ")
+    _ := editor.complete_prompt(^scratch)
+    editor.prompt_insert("ne")
+    assert editor.completion.active && editor.completion.items.count == 1
+    _ := editor.complete_prompt(^scratch)
+    assert bytes_text(editor.prompt) == "m nerd" && !editor.completion.active
     editor.prompt_open(':'.as(u32), initial = "m PY")
     _ := editor.complete_prompt(^scratch)
     assert bytes_text(editor.prompt) == "m python" && !editor.completion.active

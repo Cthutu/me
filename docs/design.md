@@ -2235,6 +2235,14 @@ remains delivered.
   components. Empty candidate lists are harmless. Command-name Tab cycling and
   Enter behaviour remain unchanged. This supersedes filename Tab cycling in §25.
 
+## 49a. Tab inserts a sole remaining candidate — agreed (T70)
+
+- Matt asked on 15 December 2026 for Tab to complete directly when there is
+  only one option. A first Tab with one match already completed immediately;
+  now an open list (filename, command or mode) that typing has filtered to a
+  single candidate also inserts it on Tab rather than cycling. Lists with
+  several candidates keep their existing Tab behaviour.
+
 ## 50. Change complete lines with indentation — agreed (T31)
 
 - Unselected Normal c becomes a pending command; cc empties the current line's

@@ -15,6 +15,17 @@ the pointer is over, not only the focused one.
   back to the focused pane, as before.
 - Native: `PaneLayout.pane_at` lookup test and a two-pane wheel routing test.
 
+## T70 — Tab completes a sole candidate directly — done
+
+Matt asked on 15 December 2026 for Tab completion to insert the candidate
+directly when there is only one option, rather than showing the list.
+
+- A first Tab with one match already completed immediately. An open list that
+  typing narrows to one candidate now also inserts it on Tab, including command
+  and `:m` mode lists, which previously only cycled. Several candidates keep the
+  existing list behaviour.
+- Native: new cases in the command-name and `:m` completion tests.
+
 ## T69 — Backspace returns to the logical indent — done
 
 Matt asked on 13 December 2026 for Backspace in whitespace-only leading text to

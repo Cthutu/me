@@ -624,7 +624,9 @@ prompt to open/save. **Escape** dismisses only the list, retaining your
 path; another Escape cancels the prompt. While the list is open, typing and
 Backspace keep filtering it, even with one or zero matches. Filtering does not
 silently expand your typed query; Tab/Enter accepts a valid filename match,
-and with no matches either does nothing. Deletion can widen results again. Moving the prompt caret closes
+and with no matches either does nothing. Once filtering leaves a single
+candidate in any list (filename, command or mode), Tab inserts it directly
+instead of cycling. Deletion can widen results again. Moving the prompt caret closes
 the list. Entering non-file arguments (such as the number in `:buffer N`) also
 ends command-name completion. No-match/directory errors leave files intact.
 
