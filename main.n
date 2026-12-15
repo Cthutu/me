@@ -22,6 +22,8 @@ main :: fn (args: []string) -> i32 {
     on "windows" {
         on args.count == 3 &&
             args[1] == "--internal-discover" => return discovery_worker(args[2])
+        on args.count == 3 &&
+            args[1] == "--internal-discover-all" => return discovery_worker(args[2], hide = no)
     }
 
     reset           := no

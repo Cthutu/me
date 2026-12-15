@@ -5,6 +5,25 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T78 — Hide ignored files from the file picker — done
+
+From Matt's feature backlog (`features.md`), agreed 15 December 2026
+(design §26):
+
+- Discovery never lists `.git`, and skips paths excluded by the root and nested
+  `.gitignore` files and `.git/info/exclude`. ME parses these itself (`src/ignore.n`):
+  comments, escapes, trailing spaces, `!` negation, trailing `/` for directories,
+  leading/inner `/` anchoring, `*`, `?`, `[...]` and `**`. The global excludes
+  file is not read. Ignored directories are not entered, so, as in git, nothing
+  inside one can be re-included.
+- **Ctrl+G** in the file picker toggles ignored files and rescans, keeping the
+  query; the title reads "Files + ignored" while they show. The choice lasts
+  until ME exits. (Ctrl+H was proposed first, but pickers already use it for
+  Ctrl+HJKL navigation.)
+- Native: the `gitignore …` matcher tests and `discovery hides .git always and
+  .gitignore'd paths unless asked to show them`, which walks a real tree on
+  Linux and Windows.
+
 ## T77 — Backtick toggles the terminal — done
 
 From Matt's feature backlog (`features.md`), agreed 15 December 2026

@@ -1,0 +1,273 @@
+-- Git ignore rules for file discovery (T78). Each directory's .gitignore
+-- applies to the paths beneath it; later and deeper patterns take precedence,
+-- and a negated pattern (`!`) re-includes a path. Discovery never descends into
+-- an ignored directory, so, as in git, nothing inside one can be re-included.
+
+use native
+use std.text
+
+pub IgnorePattern :: plex {
+    -- Directory holding the rule, relative to the root: "" or "src/".
+    base     string
+    glob     string
+    negated  bool
+    dir_only bool
+    -- A slash before the end matches from the base, not any path component.
+    anchored bool
+}
+
+pub IgnoreRules :: plex {
+    patterns [..]IgnorePattern
+    storage  arena
+}
+
+impl IgnoreRules {
+
+    pub release :: fn (self: ^Self) {
+        self.patterns.free()
+        self.storage.done()
+    }
+
+    -- Patterns added after a mark are dropped again on leaving their directory.
+    pub mark :: fn (self: ^Self) => self.patterns.count
+
+    pub restore :: fn (self: ^Self, mark: usize) {
+        on mark < self.patterns.count => self.patterns.resize_undefined_to(mark)
+    }
+
+    -- Adds a rules file's patterns; a missing or unreadable file adds none.
+    pub add_file :: fn (self    : ^Self,
+                        scratch : ^arena,
+                        path    : string,
+                        base    : string) {
+        on read_file(scratch, path) {
+            text => self.add_text(base, text)
+
+            _error! => {
+            }
+        }
+    }
+
+    pub add_text :: fn (self: ^Self, base: string, text: string) {
+        start : usize = 0
+        for start < text.count {
+            end := start
+            for end < text.count &&
+                text[end] != '\n' {
+                end += 1
+            }
+            self.add_line(base, text[start..end])
+            start = end + 1
+        }
+    }
+
+    add_line :: fn (self: ^Self, base: string, raw: string) {
+        line := raw
+        on line.count > 0 &&
+            line[line.count - 1] == '\r' => line = line[..line.count - 1]
+        -- Trailing spaces are dropped unless escaped with a backslash.
+        for line.count > 0 &&
+            line[line.count - 1] == ' ' &&
+            !(line.count > 1 && line[line.count - 2] == '\\') {
+            line = line[..line.count - 1]
+        }
+        on line.count == 0 || line[0] == '#' => return
+        negated := no
+        on line[0] == '!' {
+            yes => {
+                negated = yes
+                line    = line[1..]
+            }
+
+            else => on line.count > 1 &&
+                line[0] == '\\' &&
+                (line[1] == '!' || line[1] == '#') => line = line[1..]
+        }
+        dir_only := no
+        on line.count > 0 &&
+            line[line.count - 1] == '/' => {
+            dir_only = yes
+            line     = line[..line.count - 1]
+        }
+        anchored := no
+        for byte in line {
+            on byte^ == '/' => anchored = yes
+        }
+        on line.count > 0 && line[0] == '/' => line = line[1..]
+        on line.count == 0 => return
+        self.patterns.push(IgnorePattern {
+            base : self.storage.pr(base)
+            glob : self.storage.pr(line)
+            negated
+            dir_only
+            anchored
+        })
+    }
+
+    -- Whether a root-relative path (no trailing slash) is ignored.
+    pub ignored :: fn (self: ^Self, path: string, directory: bool) -> bool {
+        result := no
+        for pattern in self.patterns {
+            on pattern.dir_only && !directory => again
+            on !path.starts_with(pattern.base) => again
+            target := path[pattern.base.count..]
+            on !pattern.anchored => {
+                start := target.count
+                for start > 0 &&
+                    target[start - 1] != '/' {
+                    start -= 1
+                }
+                target = target[start..]
+            }
+            on glob_match(pattern.glob, target) => result = !pattern.negated
+        }
+        return result
+    }
+
+}
+
+-- Matches a gitignore glob against a slash-separated path: `*` and `?` stay
+-- within one component, `[...]` is a character class (`!` or `^` negates), `**`
+-- crosses components (`**/` also matches no directories) and `\` escapes.
+pub glob_match :: fn (pattern: string, text: string) => glob_from(pattern, 0, text, 0)
+
+glob_from :: fn (pattern : string,
+                 first   : usize,
+                 text    : string,
+                 start   : usize) -> bool {
+    p := first
+    t := start
+
+    for p < pattern.count {
+        byte := pattern[p]
+        on byte == '*' => {
+            on p + 1 < pattern.count &&
+                pattern[p + 1] == '*' => {
+                rest := p + 2
+                on rest < pattern.count &&
+                    pattern[rest] == '/' => {
+                    for next in [t .. text.count + 1] {
+                        on (next == t || text[next - 1] == '/') &&
+                            glob_from(pattern, rest + 1, text, next) => return yes
+                    }
+                    return no
+                }
+                for next in [t .. text.count + 1] {
+                    on glob_from(pattern, rest, text, next) => return yes
+                }
+                return no
+            }
+            for next in [t .. text.count + 1] {
+                on glob_from(pattern, p + 1, text, next)  => return yes
+                on next < text.count && text[next] == '/' => return no
+            }
+            return no
+        }
+        on t >= text.count => return no
+        on byte {
+            '?' => {
+                on text[t] == '/' => return no
+            }
+
+            '[' => {
+                close := p + 1
+                on close < pattern.count &&
+                    (pattern[close] == '!' || pattern[close] == '^') => close += 1
+                on close < pattern.count && pattern[close] == ']' => close += 1
+                for close < pattern.count &&
+                    pattern[close] != ']' {
+                    close += 1
+                }
+                on close >= pattern.count {
+                    -- An unclosed class is a literal bracket.
+                    yes => {
+                        on text[t] != '[' => return no
+                    }
+
+                    else => {
+                        on !class_match(pattern[p + 1..close], text[t]) => return no
+                        p = close
+                    }
+                }
+            }
+
+            '\\' => {
+                on p + 1 < pattern.count => p += 1
+                on text[t] != pattern[p] => return no
+            }
+
+            else => {
+                on text[t] != byte => return no
+            }
+        }
+        p += 1
+        t += 1
+    }
+    return t == text.count
+}
+
+class_match :: fn (body: string, byte: u8) -> bool {
+    on byte == '/' => return no
+    index   : usize = 0
+    negated         := no
+
+    on body.count > 0 &&
+        (body[0] == '!' || body[0] == '^') => {
+        negated = yes
+        index   = 1
+    }
+    matched := no
+    for index < body.count {
+        on index + 2 < body.count && body[index + 1] == '-' {
+            yes => {
+                on body[index] <= byte &&
+                    byte <= body[index + 2] => matched = yes
+                index += 3
+            }
+
+            else => {
+                on body[index] == byte => matched = yes
+                index += 1
+            }
+        }
+    }
+    return matched != negated
+}
+
+test "gitignore globs follow git's component and double-star rules" {
+    assert glob_match("*.o", "main.o") && !glob_match("*.o", "main.c")
+    assert !glob_match("*.o", "dir/main.o")
+    assert glob_match("a?c", "abc") && !glob_match("a?c", "a/c")
+    assert glob_match("[ab]x", "bx") && !glob_match("[!ab]x", "ax") && glob_match("[a-c]1", "b1")
+    assert glob_match("**/build", "build") && glob_match("**/build", "a/b/build")
+    assert glob_match("doc/**", "doc/a/b") && !glob_match("doc/**", "doc")
+    assert glob_match("a/**/b", "a/b") && glob_match("a/**/b", "a/x/y/b") && !glob_match("a/**/b", "ab")
+    assert glob_match("\\*literal", "*literal") && !glob_match("\\*literal", "x"
+        +"literal")
+
+    assert glob_match("[x", "[x")
+}
+
+test "gitignore rules anchor, negate, match directories and scope to their folder" {
+    rules : IgnoreRules
+    defer rules.release()
+    rules.add_text("", "# Comment\n*.log\n!keep.log\n/_bin\nbuild/\r\ndocs/*.tmp\n"
+        +"trailing\\ \nspaced   \n\\#hash\n")
+    assert rules.ignored("a.log", no) && rules.ignored("deep/b.log", no)
+    assert !rules.ignored("keep.log", no) && !rules.ignored("x/keep.log", no)
+    assert rules.ignored("_bin", yes) && !rules.ignored("src/_bin", yes)
+    assert rules.ignored("build", yes) && rules.ignored("src/build", yes) && !rules.ignored("build", no)
+    assert rules.ignored("docs/a.tmp", no) && !rules.ignored("other/docs/a.tmp", no)
+    assert rules.ignored("trailing ", no) && rules.ignored("#hash", no)
+    assert rules.ignored("spaced", no) && !rules.ignored("spaced ", no)
+    assert !rules.ignored("Comment", no) && !rules.ignored("src/main.n", no)
+    mark := rules.mark()
+    rules.add_text("src/", """
+        *.gen
+        /local
+        """)
+    assert rules.ignored("src/a.gen", no) && rules.ignored("src/deep/a.gen", no) && !rules.ignored("a.gen", no)
+    assert rules.ignored("src/local", no) && !rules.ignored("src/deep/local", no)
+    rules.restore(mark)
+    assert !rules.ignored("src/a.gen", no)
+}

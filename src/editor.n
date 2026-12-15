@@ -287,6 +287,8 @@ pub Editor :: plex {
     lsp_issues_maximum        usize
     lsp_issues_page           usize
     picking_files             bool
+    -- Ctrl+G in the file picker includes .gitignore'd files until exit (T78).
+    show_ignored              bool
     splitting_file            bool
     split_origin              usize
     suppress_character        bool
@@ -2363,20 +2365,61 @@ impl Editor {
         self.files.cancel()
         self.splitting_file = no
         self.picking_files = yes
-        self.picker.start("Files · scanning")
+        self.picker.start(self.file_picker_title("scanning"))
         self.picker.rank_files = yes
         self.picker.incremental = yes
         self.message.clear()
-        on self.files.start(bytes_text(self.workspace.folder)) {
+        on self.files.start(bytes_text(self.workspace.folder), hide = !self.show_ignored) {
             _success => {
             }
 
             error! => {
                 self.files.failed = yes
-                self.picker.title = "Files · discovery failed"
+                self.picker.title = self.file_picker_title("discovery failed")
                 return error!
             }
         }
+    }
+
+    -- File picker titles name the scan state and whether ignored files show.
+    file_picker_title :: fn (self: ^Self, state: string) -> string {
+        on self.show_ignored {
+            yes => on state {
+                "scanning" => return "Files + ignored · scanning"
+
+                "discovery failed" => return "Files + ignored · discovery "
+                    +"failed"
+
+                "incomplete"  => return "Files + ignored · incomplete"
+                "filtering"   => return "Files + ignored · filtering"
+                else          => return "Files + ignored"
+            }
+
+            else => on state {
+                "scanning"          => return "Files · scanning"
+                "discovery failed"  => return "Files · discovery failed"
+                "incomplete"        => return "Files · incomplete"
+                "filtering"         => return "Files · filtering"
+                else                => return "Files"
+            }
+        }
+    }
+
+    -- Ctrl+G flips ignored files and rescans, keeping the typed query.
+    toggle_ignored_files :: fn (self: ^Self) -> void\string {
+        query : [..]u8
+        defer query.free()
+        for byte in self.picker.query {
+            query.push(byte^)
+        }
+        caret := self.picker.caret
+        self.show_ignored = !self.show_ignored
+        self.open_file_picker()?
+        for byte in query {
+            self.picker.query.push(byte^)
+        }
+        self.picker.caret = caret
+        self.picker.filter()
     }
 
     pub poll_file_picker :: fn (self: ^Self) {
@@ -2395,11 +2438,10 @@ impl Editor {
         }
         self.picker.filter_step(512)
         self.picker.title = on {
-            self.files.failed   => "Files · incomplete"
-            self.files.running  => "Files · scanning"
-            self.picker.scanned < self.picker.entries.count => "Files · "
-                +"filtering"
-            else => "Files"
+            self.files.failed                                => self.file_picker_title("incomplete")
+            self.files.running                               => self.file_picker_title("scanning")
+            self.picker.scanned < self.picker.entries.count  => self.file_picker_title("filtering")
+            else                                             => self.file_picker_title("")
         }
     }
 
@@ -2572,6 +2614,19 @@ impl Editor {
     }
 
     pub picker_key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
+        -- Ctrl+G (BEL in legacy terminals) toggles ignored files (T78).
+        on self.picking_files &&
+            key.action != TermKeyAction.Release &&
+            (key.character == 7 || (key.scan_code == TermScanCode.G && (key.modifiers & TERM_MOD_CONTROL) != 0)) => {
+            self.suppress_character = key.character != nil
+            on self.toggle_ignored_files() {
+                _success => {
+                }
+
+                error! => self.tell(error)
+            }
+            return
+        }
         handled := yes
         on navigation_scan_code(key) {
             ArrowUp    => self.picker.move_selection(yes)

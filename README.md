@@ -441,6 +441,14 @@ edit the query. Newly discovered results are ranked too; a deliberately selected
 file stays selected while discovery continues. Changing the query selects its
 best match again.
 
+Discovery skips `.git` and anything your `.gitignore` files exclude: the root and
+nested `.gitignore` files plus `.git/info/exclude`, with git's patterns (`*`, `?`,
+`[...]`, `**`, `!` negation, a trailing `/` for directories, a leading or inner
+`/` to anchor). Your global git excludes file is not read. **Ctrl+G** in the
+picker switches ignored files on or off and rescans, keeping the query; the
+title reads "Files + ignored" while they show, and the choice lasts until ME
+exits. `.git` stays hidden either way.
+
 **Enter** opens the selected existing regular file or focuses its existing buffer,
 including inode aliases, without discarding other work. It dismisses the picker
 on success; a disappeared/non-regular/unreadable/invalid-content candidate reports

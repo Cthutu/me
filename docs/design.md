@@ -1457,7 +1457,11 @@ are implemented separately in §28. An overlay stack remains future work.
   releases and Space repeats do not advance the sequence.
 - Search includes relative directory components. Results retain traversal/source
   order; there is no fuzzy score sorting, index, external Git process or library.
-- Include hidden and ignored files, as explicitly requested. Follow both file
+- Include hidden files, as explicitly requested. Ignored files were included
+  until T78 (Matt, 15 December 2026): discovery now skips `.git` and paths
+  excluded by the root and nested `.gitignore` files and `.git/info/exclude`,
+  parsed by ME itself (not the global excludes file). Ctrl+G in the picker
+  toggles ignored files for the rest of the session; `.git` is never listed. Follow both file
   and directory symlinks, including targets outside the startup folder. Compare
   device/inode identities of opened directories against the current ancestry
   to stop cycles; distinct non-cyclic aliases are retained. Broken links and

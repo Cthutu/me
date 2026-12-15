@@ -1,5 +1,6 @@
 on "linux" {
 
+    use ignore
     use native
     use os.linux
     use picker
@@ -40,6 +41,13 @@ on "linux" {
         candidates usize
         path_bytes usize
         ancestors  [..]DirectoryIdentity
+        -- Skip .gitignore'd paths (T78); .git itself is always skipped.
+        hide       bool
+        rules      IgnoreRules
+        -- discover_paths collects paths here instead of sending frames.
+        collect    bool
+        found      [..]string
+        storage    arena
     }
 
     impl Walker {
@@ -74,6 +82,14 @@ on "linux" {
                 inode  : identity.ino
             })
             defer self.ancestors.resize_undefined_to(self.ancestors.count - 1)
+            mark := self.rules.mark()
+            defer self.rules.restore(mark)
+            on self.hide => {
+                on depth == 0 => self.rules.add_file(^storage, storage.pr($"{root}/.git/info/exclude"), "")
+                self.rules.add_file(^storage,
+                                    storage.pr($"{directory}.gitignore"),
+                                    relative)
+            }
             entry_storage : arena
             defer entry_storage.done()
             buffer : [32768]u8
@@ -105,7 +121,10 @@ on "linux" {
                     on self.visited > 1000000 => return "File discovery "
                         +"exceeds "
                         +"one million entries"!
-                    on name.count == 0 || name == "." || name == ".." => again
+                    on name.count == 0 ||
+                        name == "." ||
+                        name == ".." ||
+                        name == ".git" => again
                     entry_storage.reset()
                     path := entry_storage.pr($"{relative}{name}")
                     on root.count + path.count + 1 > MAX_FILE_PATH => return "F"
@@ -120,26 +139,52 @@ on "linux" {
                     }
                     on info.mode & S_IFMT {
                         S_IFDIR => {
+                            on self.hide &&
+                                self.rules.ignored(path, yes) => again
                             self.directory(root, entry_storage.pr($"{path}/"), depth + 1)?
                             again
                         }
 
                         S_IFREG => {
+                            on self.hide &&
+                                self.rules.ignored(path, no) => again
                         }
 
                         else => again
                     }
                     on self.candidates >= MAX_FILE_CANDIDATES ||
                         self.path_bytes + path.count > 64 * 1024 * 1024 => return "File discovery limit reached; results are incomplete"!
-                    on !send_frame(self.output, 'F'.as(u8), path) => return "Fi"
-                        +"le "
-                        +"discovery cancelled"!
+                    on self.collect {
+                        yes => self.found.push(self.storage.pr(path))
+
+                        else => {
+                            on !send_frame(self.output, 'F'.as(u8), path) => return "File discovery cancelled"!
+                        }
+                    }
                     self.candidates += 1
                     self.path_bytes += path.count
                 }
             }
         }
 
+    }
+
+    -- Walks root synchronously, returning the paths the picker would list.
+    pub discover_paths :: fn (root    : string,
+                              hide    : bool,
+                              output  : ^[..]string,
+                              storage : ^arena) -> void\string {
+        worker := Walker { hide collect: yes ... }
+        defer {
+            worker.ancestors.free()
+            worker.rules.release()
+            worker.found.free()
+            worker.storage.done()
+        }
+        worker.directory(root, "", 0)?
+        for path in worker.found {
+            output.push(storage.pr(path^))
+        }
     }
 
     pub FileDiscovery :: plex {
@@ -193,7 +238,9 @@ on "linux" {
             self.retired.free()
         }
 
-        pub start :: fn (self: ^Self, root: string) -> void\string {
+        pub start :: fn (self : ^Self,
+                         root : string,
+                         hide : bool = yes) -> void\string {
             self.cancel()
             self.paths.clear()
             self.storage.reset()
@@ -216,7 +263,7 @@ on "linux" {
                     sys_exit(0)
                     return
                 }
-                worker := Walker { output: descriptors[1] ... }
+                worker := Walker { output: descriptors[1] hide ... }
                 on worker.directory(root, "", 0) {
                     _success => {
                         _ := send_frame(worker.output, 'D'.as(u8), "")
@@ -389,4 +436,105 @@ on "windows" {
 
     pub use windows_file_picker
 
+}
+
+test {
+
+    use native
+    use std.files
+    use std.text
+    use std.time
+
+    listed :: fn (paths: [..]string, wanted: string) -> bool {
+        for path in paths {
+            on path^ == wanted => return yes
+        }
+        return no
+    }
+
+}
+
+test "discovery hides .git always and .gitignore'd paths unless asked to show them" {
+    scratch : arena
+    defer scratch.done()
+    startup := on cwd(^scratch) {
+        folder   => folder
+        _error!  => ""
+    }
+    root := scratch.pr($"{startup}/_tmp/ignore-walk-{now().as(u64)}")
+
+    assert make_directory(^scratch, scratch.pr($"{startup}/_tmp"))
+    for folder in ["", "/.git", "/.git/info", "/build", "/src"] {
+        assert make_directory(^scratch, scratch.pr($"{root}{folder^}"))
+    }
+    for file in [
+    [
+        ".gitignore",
+        """
+            *.log
+            build/
+            !keep.log
+            """,
+    ],
+    [".git/config", ""],
+    [
+        ".git/info/exclude",
+        """
+            secret.txt
+            """,
+    ],
+    ["a.n", ""],
+    ["b.log", ""],
+    ["keep.log", ""],
+    ["secret.txt", ""],
+    ["build/x.n", ""],
+    [
+        "src/.gitignore",
+        """
+            gen.n
+            """,
+    ],
+    ["src/gen.n", ""],
+    ["src/main.n", ""],
+] {
+        on write_text(scratch.pr($"{root}/{file^[0]}"), file^[1]) {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+    }
+    hidden : [..]string
+    defer hidden.free()
+    shown : [..]string
+    defer shown.free()
+    on discover_paths(root, yes, ^hidden, ^scratch) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on discover_paths(root, no, ^shown, ^scratch) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert hidden.count == 5, $"{hidden.count}"
+    for path in [".gitignore", "a.n", "keep.log", "src/.gitignore", "src/main.n"] {
+        assert listed(hidden, path^), path^
+    }
+    assert shown.count == 9, $"{shown.count}"
+    for path in ["b.log", "secret.txt", "build/x.n", "src/gen.n"] {
+        assert listed(shown, path^) && !listed(hidden, path^), path^
+    }
+    for path in shown {
+        assert !path^.starts_with(".git/"), path^
+    }
 }
