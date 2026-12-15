@@ -16,6 +16,16 @@ must be running locally before its tools are available. Do not recreate the remo
 panels. Track explicitly agreed work, not optional proposals; keep detailed design
 and verification evidence in repository documents.
 
+## Feature backlog
+
+`features.md` is Matt's running list of ideas noted while using the editor. Use
+it as the basis for new features (Matt, 15 December 2026). Each item still
+becomes an agreed task in `docs/tasks.md` before implementation; settle open
+details with Matt first rather than guessing. When an item is implemented,
+remove it from `features.md` in the same commit (and remove a parent heading or
+checkbox group once it is empty). Matt adds items himself; do not add your own
+ideas to it.
+
 ## Nerd implementation
 
 - Use Nerd's standard library, especially `std.term`, rather than another
