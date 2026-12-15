@@ -935,7 +935,8 @@ MS1; persist the layout actually supported by each milestone.
 - Distinguish the current line number using a brighter colour and a highlighted
   gutter background; other numbers remain muted. This applies in both states.
 - No mouse support for MS1. The user has further keyboard-navigation plans;
-  do not assume click/drag/wheel support is required yet.
+  do not assume click/drag/wheel support is required yet. (Later: wheel
+  scrolling, then left click to place the caret — T86, 15 December 2026.)
 - `/` starts forward search; `?` starts backward search.
 - `n` always navigates forward to the next match; `p` always navigates backward,
   independent of whether `/` or `?` initiated the search.
@@ -2671,6 +2672,18 @@ moving the selection, in either editing mode. Modal panels retain input ownershi
 With split panes (15 December 2026) the wheel scrolls the pane under the pointer
 without moving focus; over a divider or the message area it scrolls the focused
 pane.
+
+Left click (T86, 15 December 2026): a click focuses the pane under the pointer,
+switches it to Normal (from Insert, including a terminal pane) and collapses the
+selection at the clicked character. Pending counts and prefixes, completion and
+diagnostic popups are dropped as Escape would. The cell is mapped through the
+pane's gutter and whole-pane horizontal scroll; either half of a wide character
+and every cell of a tab select that character, cells past the line end give the
+line end, the gutter gives the line start and rows below the text give the end
+of the file. A clicked character is already visible, so the pane does not scroll
+for the caret margin. The status line only focuses; dividers, the message area
+and clicks while a modal prompt, picker, menu or panel is open are ignored.
+Other buttons, drags and Shift+click are not handled yet.
 Normal zz centres the cursor line, zt places it one row below the top, and zb one
 row above the bottom. Go-to-definition places its target one-quarter down the
 viewport, clamped at the start of the file. Two focused viewport tests pass,

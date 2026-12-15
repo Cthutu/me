@@ -837,8 +837,8 @@ messages without changing caret/selection. `!C` marks checkpoint failure, `~` a
 non-persisting session, `!conflict` and `?missing` backing-file conditions.
 
 MS1 originally omitted the file picker, pane controls and language services
-delivered above. Mouse input beyond wheel scrolling, Linux desktop clipboard
-integration and general configuration remain unimplemented.
+delivered above. Mouse input beyond wheel scrolling and left clicks, Linux
+desktop clipboard integration and general configuration remain unimplemented.
 Terminal pastes use bracketed paste: `std.term` enables it on start and
 disables it on exit, and ME inserts the pasted text literally, in any mode, as
 one undo operation. Pasted keys are never commands and receive no intelligent
@@ -962,6 +962,12 @@ error. Empty/no-newline buffers display LF as their default.
   longest visible line's end is in view; the next caret movement or edit
   brings the caret back into view; Normal `zz` centres it, `zt` places it near the top, and `zb` near the
   bottom. Definition jumps use quarter-height placement.
+- A left click focuses the pane under the pointer, switches it to Normal and
+  moves the caret to the clicked character, clearing any selection. Clicking
+  either half of a wide character, or anywhere in a tab, lands on it; past the
+  end of a line lands at its end, in the gutter at the line's start, and below
+  the text at the end of the file. A click on a pane's status line only focuses
+  it. Clicks are ignored while a prompt, picker, menu or panel is open.
 - In Nerd Insert mode, `.`/server triggers or Ctrl+Space open completion.
   Up/Down selects, Tab/Enter accepts, Escape closes.
 - Function calls show a compact signature popup with the active argument highlighted.

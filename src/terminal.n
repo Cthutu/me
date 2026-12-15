@@ -1329,6 +1329,7 @@ impl Terminal {
         old_columns := view.columns
 
         view.columns = width - gutter
+        view.gutter = gutter
         -- The shell's size follows the focused pane showing it.
         on terminal &&
             (active || !editor.workspace.active_document().terminal_mode) => editor.shell.request_size(view.columns, view.rows)
@@ -2035,6 +2036,11 @@ pub input_hook :: fn (input: TermInput) {
                 terminal.pasting = yes
                 terminal.paste.clear()
             }
+
+            -- A left click focuses the pane under the pointer, returns to
+            -- Normal and moves the caret to the clicked character (T86).
+            -- Other buttons, drags and releases are ignored for now.
+            MouseDown(x, y, buttons) => on (buttons & TERM_MOUSE_LEFT) != 0 => terminal.editor.click(x.as(usize), y.as(usize))
 
             -- std.term reports a vertical notch as dy (positive is up) and a
             -- horizontal one as dx (positive is right): xterm's buttons 66/67
@@ -3157,6 +3163,97 @@ test "the mouse wheel scrolls the pane under the pointer without moving focus" {
     input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
     assert workspace.views[focused].interaction.top == 0
     assert workspace.views[other].interaction.top == 3
+}
+
+test "a left click focuses the pane under the pointer, enters Normal and moves the caret" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    lines : [..]u8
+    defer lines.free()
+    for _ in [0 .. 30] {
+        for _ in [0 .. 100] {
+            lines.push('x')
+        }
+        lines.push('\n')
+    }
+    on terminal.editor.workspace.active_document().text.load(bytes_text(lines)) {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 24)
+    on terminal.editor.workspace.split_pane(SplitAxis.Columns) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    terminal.paint(80, 24)
+    workspace := ^terminal.editor.workspace
+    focused   := workspace.surface.view_id
+    focus     := workspace.panes.focused
+    other     := on focused == 0 { yes => 1.as(usize) else => 0 }
+    doc       := ^workspace.documents[0].text
+
+    -- Typing in the focused right pane; click the left one, scrolled sideways.
+    workspace.views[focused].interaction.state = Interaction.Insert
+    workspace.views[other].interaction.horizontal = 10
+    gutter := workspace.views[other].interaction.gutter
+    assert gutter > 0
+
+    events := [TermInputEvent.MouseDown(gutter.as(i32) + 5, 3, TERM_MOUSE_LEFT)]
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    assert workspace.surface.view_id == other && workspace.panes.focused != focus
+    view := ^workspace.views[other].interaction
+    assert view.state == Interaction.Normal
+    assert view.selection.active == doc.line_start(3) + 15 && view.selection.empty()
+    -- The pane stays where it was rather than following the caret.
+    terminal.paint(80, 24)
+    assert view.horizontal == 10
+
+    -- Back in the right pane, a click in Insert returns to Normal there too.
+    right := workspace.panes.nodes[focus].rect
+
+    view = ^workspace.views[focused].interaction
+    view.state = Interaction.Insert
+    events[0] = TermInputEvent.MouseDown((right.x + view.gutter + 2).as(i32),
+                                         5,
+                                         TERM_MOUSE_LEFT)
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    assert workspace.surface.view_id == focused && workspace.panes.focused == focus
+    assert view.state == Interaction.Normal
+    assert view.selection.active == doc.line_start(5) + 2
+
+    -- The divider, the message line and other buttons change nothing.
+    events[0] = TermInputEvent.MouseDown(39, 3, TERM_MOUSE_LEFT)
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    events[0] = TermInputEvent.MouseDown(5, 23, TERM_MOUSE_LEFT)
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    events[0] = TermInputEvent.MouseDown(5, 3, TERM_MOUSE_RIGHT)
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    assert workspace.surface.view_id == focused && workspace.panes.focused == focus
+    assert view.selection.active == doc.line_start(5) + 2
+
+    -- A click on a pane's status line focuses it without moving its caret.
+    caret := workspace.views[other].interaction.selection.active
+    left  := right
+
+    for node in workspace.panes.nodes {
+        on node.used && !node.split && node.view_id == other => left = node.rect
+    }
+    events[0] = TermInputEvent.MouseDown(5,
+                                         (left.y + left.height - 1).as(i32),
+                                         TERM_MOUSE_LEFT)
+    input_hook({ user_data: (^terminal).as(^void) events: events[..] ... })
+    assert workspace.surface.view_id == other
+    assert workspace.views[other].interaction.selection.active == caret
 }
 
 test "a horizontal wheel scrolls the pane under the pointer sideways without moving the caret" {

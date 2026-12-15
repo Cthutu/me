@@ -1,5 +1,13 @@
 # Test cadence
 
+## T86 — Click to move the caret — 15 December 2026 (Linux, native)
+
+`just check` passes and all 371 native tests pass, including the new
+`src.view` test `a clicked cell maps to the character drawn there, allowing for
+scroll, gutter and wide characters` and the `src.terminal` test `a left click
+focuses the pane under the pointer, enters Normal and moves the caret`. The
+terminal suite was not run.
+
 ## T85 — PTY continuation parsers — 15 December 2026 (Linux, full PTY run)
 
 Only `tests/` changed, so the native suite was not repeated (369 passed under

@@ -5,6 +5,20 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T86 — Click to move the cursor — done
+
+Matt asked on 15 December 2026 for mouse control: a click puts ME into Normal
+and moves the cursor (design §"Viewport controls").
+
+- A left click focuses the pane under the pointer, enters Normal, clears pending
+  keys and popups and places the caret on the clicked character, through the
+  gutter, horizontal scroll and wide characters; the pane does not scroll.
+- A status-line click only focuses; dividers, the message area and modal UI
+  ignore clicks.
+- Native: `a clicked cell maps to the character drawn there, allowing for
+  scroll, gutter and wide characters` and `a left click focuses the pane under
+  the pointer, enters Normal and moves the caret`.
+
 ## T85 — Stale continuation parsers in PTY checks — done
 
 Matt agreed on 15 December 2026 to fix the three PTY checks that had failed on

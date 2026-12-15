@@ -120,6 +120,9 @@ pub View :: plex {
     horizontal         usize
     rows               usize
     columns            usize
+    -- Width of the line-number gutter at the last paint, so a mouse click
+    -- can be mapped back to a text column (T86).
+    gutter             usize
     reveal             bool
     linewise           bool
 }
@@ -344,6 +347,45 @@ impl View {
         on self.horizontal >= limit => return
         self.horizontal += amount.as(usize)
         on self.horizontal > limit => self.horizontal = limit
+    }
+
+    -- The document position shown at cell (`x`, `y`) of this pane, counted
+    -- from its top-left corner, using the layout of the last paint: `top`,
+    -- `horizontal` and the gutter width (T86). A cell covered by a wide
+    -- character or a tab gives that character, so clicking either half of
+    -- one lands on it. A cell past the end of its line gives the line's end,
+    -- and a cell in the gutter gives the line's start. Rows below the last
+    -- line give the end of the last line.
+    pub position_at_cell :: fn (self : ^Self,
+                                doc  : ^Document,
+                                x    : usize,
+                                y    : usize) -> usize {
+        on doc.lines.count == 0 => return doc.line_start(0)
+        line     := self.top + y
+        past_end := line >= doc.lines.count
+
+        on past_end => line = doc.lines.count - 1
+        offset := doc.line_start(line)
+        end    := doc.line_end(line)
+
+        on past_end        => return end
+        on x < self.gutter => return offset
+        -- The display column under the pointer, allowing for the whole pane's
+        -- horizontal scroll (T84).
+        target         := self.horizontal + (x - self.gutter)
+        column : usize = 0
+
+        for offset < end {
+            next  := next_character(doc.text(), offset)
+            width := character_width(doc.text(), offset, column)
+
+            -- Painting gives zero-width characters one cell; match it.
+            on width == 0 => width = 1
+            on column + width > target => return offset
+            column += width
+            offset = next
+        }
+        return end
     }
 
     pub repair :: fn (self: ^Self, doc: ^Document) {
@@ -943,6 +985,50 @@ test "horizontal wheel scrolling stops at the first column and the longest visib
     view.horizontal = 30
     view.scroll_sideways(^doc, 8)
     assert view.horizontal == 30
+}
+
+test "a clicked cell maps to the character drawn there, allowing for scroll, gutter and wide characters" {
+    doc : Document
+    defer doc.release()
+    -- Line 2 holds a two-cell emoji at columns 1-2 and a tab from column 3
+    -- to the tab stop at column 4.
+    on doc.load("alpha\na👩‍💻\tb\n0123456789\nend") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view : View
+    view.rows = 3
+    view.columns = 10
+    view.gutter = 3
+    second := doc.line_start(1)
+    emoji  := second + 1
+    tab    := next_character(doc.text(), emoji)
+
+    -- The gutter gives the line's start; text cells follow it.
+    assert view.position_at_cell(^doc, 0, 0) == 0
+    assert view.position_at_cell(^doc, 2, 1) == second
+    assert view.position_at_cell(^doc, 3, 0) == 0
+    assert view.position_at_cell(^doc, 5, 0) == 2
+    -- Either half of the wide character lands on it, as does the tab's cell.
+    assert view.position_at_cell(^doc, 4, 1) == emoji
+    assert view.position_at_cell(^doc, 5, 1) == emoji
+    assert view.position_at_cell(^doc, 6, 1) == tab
+    assert view.position_at_cell(^doc, 7, 1) == tab + 1
+    -- Past the end of a line gives its end.
+    assert view.position_at_cell(^doc, 9, 0) == doc.line_end(0)
+    -- Horizontal scroll shifts every row by the same number of columns.
+    view.horizontal = 4
+    assert view.position_at_cell(^doc, 3, 2) == doc.line_start(2) + 4
+    assert view.position_at_cell(^doc, 8, 2) == doc.line_start(2) + 9
+    -- Vertical scroll picks the line; rows below the text give its end.
+    view.horizontal = 0
+    view.top = 2
+    assert view.position_at_cell(^doc, 4, 1) == doc.line_start(3) + 1
+    assert view.position_at_cell(^doc, 4, 2) == doc.text().count
 }
 
 test "view widths handle emoji presentation, flags, tabs and isolated combining characters" {

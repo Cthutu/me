@@ -624,6 +624,89 @@ impl Editor {
         self.workspace.active_view().interaction.state = Interaction.Normal
     }
 
+    -- A left click at screen cell (`x`, `y`), counted from zero (T86). It
+    -- focuses the pane under the pointer, returns that pane to Normal and
+    -- moves the caret to the clicked character, collapsing any selection.
+    -- A click on a pane's status line only focuses the pane. Clicks on a
+    -- divider or the message area, and every click while a prompt, picker,
+    -- menu or panel owns the keyboard, are ignored, as the wheel's are.
+    pub click :: fn (self: ^Self, x: usize, y: usize) {
+        on self.prompt_kind != 0 ||
+            self.picker.active ||
+            self.leader ||
+            self.lsp_issues ||
+            self.output_visible ||
+            self.confirmation.active ||
+            self.overwrite.active ||
+            self.diagnostics.active ||
+            self.find.active ||
+            self.renaming.previewing ||
+            self.renaming.pending ||
+            self.close_pending ||
+            self.git_help ||
+            self.workspace.views.count == 0 => return
+        workspace := ^self.workspace
+        workspace.panes.ensure(workspace.surface.view_id)
+        -- Compact layouts paint only the focused view, from the top-left
+        -- corner; otherwise find the pane under the pointer and focus it.
+        origin_x : usize = 0
+        origin_y : usize = 0
+
+        on !workspace.panes.compact => {
+            on workspace.panes.pane_at(x, y) {
+                id => {
+                    rect := workspace.panes.nodes[id].rect
+
+                    origin_x = rect.x
+                    origin_y = rect.y
+                    on id != workspace.panes.focused => {
+                        workspace.panes.focused = id
+                        workspace.surface.view_id = workspace.panes.nodes[id].view_id
+                        workspace.record_access()
+                    }
+                }
+
+                else => return
+            }
+        }
+        text_view := workspace.active_view()
+        view      := ^text_view.interaction
+        doc       := ^workspace.documents[text_view.document_id].text
+
+        on x < origin_x || y < origin_y => return
+        row := y - origin_y
+
+        -- Below a compact pane's status line lies the message area.
+        on workspace.panes.compact && row > view.rows => return
+        -- Leave any half-typed command, popup or pending request behind, as
+        -- Escape would.
+        self.cancel_assistance()
+        self.cancel_definition()
+        self.diagnostic_popup.clear()
+        text_view.keyboard = Keyboard { ... }
+        view.state = Interaction.Normal
+
+        -- The last row of a pane is its status line: focus only.
+        on row < view.rows => {
+            position := view.position_at_cell(doc, x - origin_x, row)
+            line     := doc.line_at(position)
+            column   := display_column(doc.text(), doc.line_start(line), position)
+
+            view.place(doc, position, extend = no)
+            -- The clicked character is already on screen, so keep the pane
+            -- still rather than letting the next paint nudge it to make room
+            -- for the caret's margin. A gutter click on a line scrolled
+            -- sideways lands off screen and is revealed as usual.
+            on column >= view.horizontal &&
+                column < view.horizontal + view.columns => {
+                view.reveal = no
+                text_view.previous_caret_line = line
+                text_view.previous_caret_column = column
+            }
+        }
+        self.changed()
+    }
+
     -- A view following the shell shows its screen as the pane does.
     follow_terminal :: fn (self: ^Self, view: ^View, doc: ^Document) {
         line := self.shell.screen.screen_line()
@@ -11982,6 +12065,7 @@ test "Alt+Q rewraps the paragraph or comment at the caret as one undoable edit" 
         
         three
         """
+
     -- Code modes wrap comments only; a code line is refused.
     editor.workspace.active_document().mode_override = FileMode.Nerd
     on doc.load("""
@@ -12002,6 +12086,7 @@ test "Alt+Q rewraps the paragraph or comment at the caret as one undoable edit" 
         -- a b
         x := 1
         """
+
     view.place(doc, 7, no)
     editor.key(^scratch, { scan_code: Q modifiers: TERM_MOD_ALT ... })
     assert doc.text() == """
