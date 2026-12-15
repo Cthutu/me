@@ -1,5 +1,13 @@
 # Test cadence
 
+## T74/T76 — Git mode merged into `main` — 15 December 2026 (Windows, native)
+
+`just check` passes and all 338 native tests pass on Windows (main's 328 plus
+Git mode's), including the real-git test with T76's `s` toggle and automatic
+refresh. The Linux PTY suite (`git_mode`, `terminal_panes`) was not run here.
+Two earlier focussed runs stalled inside `nerd test` (once idle, once at full
+CPU) and could not be reproduced in seven later runs.
+
 ## T74 — Git mode — 15 December 2026 (branch `git-mode`, broad run)
 
 `just check` passes and all 334 native tests pass, including nine new Git mode

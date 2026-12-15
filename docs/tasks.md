@@ -5,7 +5,7 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
-## T76 — Git status letters, one stage key and automatic refresh — in progress (branch `git-mode`)
+## T76 — Git status letters, one stage key and automatic refresh — done
 
 Matt reviewed Git mode on 15 December 2026 and asked for fewer keys and terser,
 coloured statuses (design §"Git mode — agreed 15 December 2026").
@@ -16,7 +16,9 @@ coloured statuses (design §"Git mode — agreed 15 December 2026").
 - `*git*` refreshes itself when it becomes the active buffer and after every
   save; `r` stays as a fallback at Matt's request. Other keys are unchanged.
 - Native: Git mode render/style tests and the real-git Git mode test (toggle,
-  auto-refresh after a save and on returning to `*git*`).
+  auto-refresh after a save and on returning to `*git*`). Merged into `main`
+  with T74 on 15 December 2026 at Matt's approval; all 338 native tests pass
+  on Windows.
 
 ## T75 — Red Normal, green Insert — done
 
@@ -28,7 +30,7 @@ now use their own `ACCENT`/`ALERT` colours in `src/terminal.n`.
 - Native: `mode presentation uses contrasting red Normal/green Insert cursors…`.
 - Linux PTY `mode_presentation` expectations swapped; not run on Windows.
 
-## T74 — Git mode: a Magit-style status buffer — in progress (branch `git-mode`)
+## T74 — Git mode: a Magit-style status buffer — done
 
 Matt asked on 15 December 2026 for a Git mode in ME and chose a Magit-style
 status buffer (design §"Git mode — agreed 15 December 2026").
@@ -45,7 +47,8 @@ status buffer (design §"Git mode — agreed 15 December 2026").
 - Git runs asynchronously as an argument vector (no shell) through
   `ToolProcess`; failures show git's output in the message area.
 - Out of scope this round: push/pull, branches, stash, hunk staging, gutter
-  markers. Not merged or installed until Matt approves the branch.
+  markers. Matt approved merging `git-mode` into `main` on 15 December 2026
+  (with T76); installed on Windows.
 
 ## T73 — `G` opens go-to results in a new split — done
 
