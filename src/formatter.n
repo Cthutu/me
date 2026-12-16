@@ -36,7 +36,7 @@ on "linux" {
             self.process = 0
             on self.input.count > 0 => {
                 _ := syscall(SYS_UNLINK,
-                             bytes_text(self.input).c_string().as(usize).as(u64),
+                             bytes_text(self.input).cstr().as(usize).as(u64),
                              0,
                              0,
                              0,
@@ -46,7 +46,7 @@ on "linux" {
             }
             on self.path.count > 0 => {
                 _ := syscall(SYS_UNLINK,
-                             bytes_text(self.path).c_string().as(usize).as(u64),
+                             bytes_text(self.path).cstr().as(usize).as(u64),
                              0,
                              0,
                              0,
@@ -56,7 +56,7 @@ on "linux" {
             }
             on self.directory.count > 0 => {
                 _ := syscall(SYS_RMDIR,
-                             bytes_text(self.directory).c_string().as(usize).as(u64),
+                             bytes_text(self.directory).cstr().as(usize).as(u64),
                              0,
                              0,
                              0,
@@ -88,7 +88,7 @@ on "linux" {
 
             for attempt in [0 .. 32] {
                 directory = scratch.pr($"/tmp/me-format-{pid}-{attempt}")
-                on syscall(SYS_MKDIR, directory.c_string().as(usize).as(u64), 0x1c0, 0, 0, 0, 0).as(i64) == 0 => {
+                on syscall(SYS_MKDIR, directory.cstr().as(usize).as(u64), 0x1c0, 0, 0, 0, 0).as(i64) == 0 => {
                     created = yes
                     break
                 }
@@ -123,17 +123,17 @@ on "linux" {
             env.push(nil)
             arguments : [..]^i8
             defer arguments.free()
-            arguments.push(executable.c_string())
+            arguments.push(executable.cstr())
             for argument in formatter_arguments(scratch, mode, filename, path) {
-                arguments.push(argument.c_string())
+                arguments.push(argument.cstr())
             }
             arguments.push(nil)
             source      : i32 = -1
             destination : i32 = -1
 
             on self.python => {
-                source      = sys_open(bytes_text(self.input).c_string(), O_RDONLY | O_CLOEXEC, 0)
-                destination = sys_open(path.c_string(), O_WRONLY | O_TRUNC | O_CLOEXEC, 0)
+                source      = sys_open(bytes_text(self.input).cstr(), O_RDONLY | O_CLOEXEC, 0)
+                destination = sys_open(path.cstr(), O_WRONLY | O_TRUNC | O_CLOEXEC, 0)
                 on source < 0 ||
                     destination < 0 => {
                     on source >= 0 => {
@@ -151,7 +151,7 @@ on "linux" {
             defer on destination >= 0 => {
                 _ := sys_close(destination)
             }
-            quiet := sys_open("/dev/null".c_string(), O_RDWR | O_CLOEXEC, 0)
+            quiet := sys_open("/dev/null".cstr(), O_RDWR | O_CLOEXEC, 0)
 
             on quiet < 0 => return "Cannot isolate formatter from terminal"!
             defer _ := sys_close(quiet)

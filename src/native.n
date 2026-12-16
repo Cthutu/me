@@ -501,13 +501,13 @@ on "linux" {
             atomic_write(^scratch, reserved, "not a temporary", no)?
             assert read_file(^scratch, reserved)? == "not a temporary"
             _ := syscall(SYS_CHMOD,
-                         target.c_string().as(usize).as(u64),
+                         target.cstr().as(usize).as(u64),
                          0x1a0,
                          0,
                          0,
                          0,
                          0)
-            assert syscall(SYS_SYMLINK, "target".c_string().as(usize).as(u64), link.c_string().as(usize).as(u64), 0, 0, 0, 0).as(i64) == 0
+            assert syscall(SYS_SYMLINK, "target".cstr().as(usize).as(u64), link.cstr().as(usize).as(u64), 0, 0, 0, 0).as(i64) == 0
             atomic_write(^scratch, link, "replacement\r\n", yes)?
             assert read_file(^scratch, target)? == "replacement\r\n"
             on metadata(^scratch, target) {
@@ -520,12 +520,12 @@ on "linux" {
                 }
             }
             info : Stat
-            assert sys_newfstatat(AT_FDCWD, link.c_string(), ^info, AT_SYMLINK_NOFOLLOW) == 0
+            assert sys_newfstatat(AT_FDCWD, link.cstr(), ^info, AT_SYMLINK_NOFOLLOW) == 0
             assert (info.mode & 0xf000) == 0xa000
-            _ := syscall(SYS_UNLINK, reserved.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
-            _ := syscall(SYS_UNLINK, link.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
-            _ := syscall(SYS_UNLINK, target.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
-            _ := syscall(SYS_RMDIR, folder.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+            _ := syscall(SYS_UNLINK, reserved.cstr().as(usize).as(u64), 0, 0, 0, 0, 0)
+            _ := syscall(SYS_UNLINK, link.cstr().as(usize).as(u64), 0, 0, 0, 0, 0)
+            _ := syscall(SYS_UNLINK, target.cstr().as(usize).as(u64), 0, 0, 0, 0, 0)
+            _ := syscall(SYS_RMDIR, folder.cstr().as(usize).as(u64), 0, 0, 0, 0, 0)
         }
 
     }

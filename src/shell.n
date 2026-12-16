@@ -188,7 +188,7 @@ impl Pty {
         self.pending.clear()
         self.code = 0
         on "linux" {
-            master := sys_open("/dev/ptmx".c_string(),
+            master := sys_open("/dev/ptmx".cstr(),
                                O_RDWR | O_NOCTTY | O_CLOEXEC | O_NONBLOCK,
                                0)
             on master < 0 => return "Cannot open a pseudo-terminal"!
@@ -226,8 +226,8 @@ impl Pty {
                     !entry.starts_with("LINES=") => env.push(environment.data.as(^i8) + offset)
                 offset = end + 1
             }
-            env.push("TERM=xterm-256color".c_string())
-            env.push("COLORTERM=truecolor".c_string())
+            env.push("TERM=xterm-256color".cstr())
+            env.push("COLORTERM=truecolor".cstr())
             env.push(nil)
             args : [..]^i8
             defer args.free()

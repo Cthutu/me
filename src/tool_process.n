@@ -73,7 +73,7 @@ impl ToolProcess {
         on "linux" {
             sockets : [2]i32
             on syscall(SYS_SOCKETPAIR, 1, 0x80001, 0, sockets.data.as(usize).as(u64), 0, 0).as(i64) < 0 => return "Cannot create command output pipe"!
-            quiet := sys_open("/dev/null".c_string(), O_RDONLY | O_CLOEXEC, 0)
+            quiet := sys_open("/dev/null".cstr(), O_RDONLY | O_CLOEXEC, 0)
             on quiet < 0 => {
                 _ := sys_close(sockets[0])
                 _ := sys_close(sockets[1])
@@ -96,9 +96,9 @@ impl ToolProcess {
             env.push(nil)
             args : [..]^i8
             defer args.free()
-            args.push(executable.c_string())
+            args.push(executable.cstr())
             for argument in arguments[1..] {
-                args.push(argument.c_string())
+                args.push(argument.cstr())
             }
             args.push(nil)
             parent := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)

@@ -582,9 +582,9 @@ impl NerdLsp {
             env.push(nil)
             arguments : [..]^i8
             defer arguments.free()
-            arguments.push(executable.c_string())
+            arguments.push(executable.cstr())
             for argument in args {
-                arguments.push(argument.c_string())
+                arguments.push(argument.cstr())
             }
             arguments.push(nil)
             sockets : [2]i32
@@ -607,7 +607,7 @@ impl NerdLsp {
                 _           := sys_dup2(sockets[1], 0)
                 _           := sys_dup2(sockets[1], 1)
                 _           := sys_close(sockets[1])
-                quiet       := sys_open("/dev/null".c_string(), O_WRONLY, 0)
+                quiet       := sys_open("/dev/null".cstr(), O_WRONLY, 0)
 
                 on quiet >= 0 => {
                     _ := sys_dup2(quiet, 2)

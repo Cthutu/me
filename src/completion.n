@@ -422,21 +422,21 @@ test {
             atomic_write(^scratch, file, "literal", no)?
             defer {
                 _ := syscall(SYS_UNLINK,
-                             file.c_string().as(usize).as(u64),
+                             file.cstr().as(usize).as(u64),
                              0,
                              0,
                              0,
                              0,
                              0)
                 _ := syscall(SYS_RMDIR,
-                             directory.c_string().as(usize).as(u64),
+                             directory.cstr().as(usize).as(u64),
                              0,
                              0,
                              0,
                              0,
                              0)
                 _ := syscall(SYS_RMDIR,
-                             folder.c_string().as(usize).as(u64),
+                             folder.cstr().as(usize).as(u64),
                              0,
                              0,
                              0,
@@ -475,7 +475,7 @@ test {
             atomic_write(^scratch, file, "main :: fn () {}", no)?
             defer {
                 _ := syscall(SYS_UNLINK,
-                             file.c_string().as(usize).as(u64),
+                             file.cstr().as(usize).as(u64),
                              0,
                              0,
                              0,
@@ -483,7 +483,7 @@ test {
                              0)
                 for folder in [at, startup, source, project] {
                     _ := syscall(SYS_RMDIR,
-                                 folder^.c_string().as(usize).as(u64),
+                                 folder^.cstr().as(usize).as(u64),
                                  0,
                                  0,
                                  0,

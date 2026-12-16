@@ -6951,18 +6951,18 @@ test {
             defer {
                 for name in names {
                     path := scratch.pr($"{folder}/{name^}")
-                    _    := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+                    _    := syscall(SYS_UNLINK, path.cstr().as(usize).as(u64), 0, 0, 0, 0, 0)
                 }
-                _ := syscall(SYS_UNLINK, scratch.pr($"{folder}/linked").c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
-                _ := syscall(SYS_RMDIR, scratch.pr($"{folder}/nested").c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
-                _ := syscall(SYS_RMDIR, folder.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+                _ := syscall(SYS_UNLINK, scratch.pr($"{folder}/linked").cstr().as(usize).as(u64), 0, 0, 0, 0, 0)
+                _ := syscall(SYS_RMDIR, scratch.pr($"{folder}/nested").cstr().as(usize).as(u64), 0, 0, 0, 0, 0)
+                _ := syscall(SYS_RMDIR, folder.cstr().as(usize).as(u64), 0, 0, 0, 0, 0)
             }
             for name in names {
                 atomic_write(^scratch, scratch.pr($"{folder}/{name^}"), "origin"
                     +"al", no)?
             }
             assert make_directory(^scratch, scratch.pr($"{folder}/nested"))
-            assert syscall(SYS_SYMLINK, "nested".c_string().as(usize).as(u64), scratch.pr($"{folder}/linked").c_string().as(usize).as(u64), 0, 0, 0, 0) == 0
+            assert syscall(SYS_SYMLINK, "nested".cstr().as(usize).as(u64), scratch.pr($"{folder}/linked").cstr().as(usize).as(u64), 0, 0, 0, 0) == 0
             state : PromptCompletion
             defer state.release()
             state.scan(folder, folder, "al")?
@@ -6996,7 +6996,7 @@ test {
             atomic_write(^scratch, cached, "cached", no)?
             state.scan(folder, folder, "cached")?
             assert state.items.count == 1
-            assert syscall(SYS_UNLINK, cached.c_string().as(usize).as(u64), 0, 0, 0, 0, 0) == 0
+            assert syscall(SYS_UNLINK, cached.cstr().as(usize).as(u64), 0, 0, 0, 0, 0) == 0
             state.filter_files(folder, folder, "cache")?
             assert state.items.count == 1
             -- Filtering uses the directory snapshot, not more I/O.
@@ -7075,7 +7075,7 @@ test {
             editor.execute(^scratch, Command.Tab)?
             assert editor.message.count == 0
             -- A fresh Tab after no matches refreshes discovery.
-            assert syscall(SYS_UNLINK, appeared.c_string().as(usize).as(u64), 0, 0, 0, 0, 0) == 0
+            assert syscall(SYS_UNLINK, appeared.cstr().as(usize).as(u64), 0, 0, 0, 0, 0) == 0
             editor.prompt_open(':'.as(u32), initial = "e al")
             editor.execute(^scratch, Command.Tab)?
             editor.execute(^scratch, Command.Tab)?

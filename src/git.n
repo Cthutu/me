@@ -37,7 +37,7 @@ pub remove_file :: fn (scratch: ^arena, path: string) {
     on path.count == 0 => return
     on "linux" {
         _ := scratch
-        _ := syscall(SYS_UNLINK, path.c_string().as(usize).as(u64), 0, 0, 0, 0, 0)
+        _ := syscall(SYS_UNLINK, path.cstr().as(usize).as(u64), 0, 0, 0, 0, 0)
     }
     on "windows" {
         _ := DeleteFileW(wide(scratch, path))
