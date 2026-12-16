@@ -1,28 +1,30 @@
 # ME — Matt's Editor
 
-Space b opens the buffer menu: b picker, k kill, i information, d diagnostics,
-n new and s save. Killing a modified buffer asks Y/N; Escape also cancels.
-Ctrl+W closes the focused pane and keeps its buffer open. Special reports use
-reusable names such as `*doctor*`. Tool discovery uses the editor's inherited PATH, including mise shims.
+Space b opens the buffer menu: b picker, k kill, i information, d diagnostics, n
+new and s save. Killing a modified buffer asks Y/N; Escape also cancels. Ctrl+W
+closes the focused pane and keeps its buffer open. Special reports use reusable
+names such as `*doctor*`. Tool discovery uses the editor's inherited PATH,
+including mise shims.
 
-See [Language tools and doctor](docs/languages.md) for JSON, YAML and C# support,
-tool installation and `:doctor` reports.
+See [Language tools and doctor](docs/languages.md) for JSON, YAML and C#
+support, tool installation and `:doctor` reports.
 
-ME is a modal Linux and Windows terminal editor written in **Nerd**, using `std.term`.
-MS1 is implemented and debug/release regression-tested, providing precise,
-Notepad-level text editing with persistent continuation,
-shared buffer history, and independent view state. MS2 adds split panes and a
-file picker with cancellable discovery under the project folder. Nerd, JSON,
-YAML and C# have language-server diagnostics, definitions, completion, hover
-and signatures, with rename and formatting where their tools support them;
-Space a offers the server's code actions (quick fixes and refactorings);
-C, Python and Markdown have highlighting modes. Facets remain future work.
+ME is a modal Linux and Windows terminal editor written in **Nerd**, using
+`std.term`. MS1 is implemented and debug/release regression-tested, providing
+precise, Notepad-level text editing with persistent continuation, shared buffer
+history, and independent view state. MS2 adds split panes and a file picker with
+cancellable discovery under the project folder. Nerd, JSON, YAML and C# have
+language-server diagnostics, definitions, completion, hover and signatures, with
+rename and formatting where their tools support them; Space a offers the
+server's code actions (quick fixes and refactorings); C, Python and Markdown
+have highlighting modes. Facets remain future work.
 
 ## Build and run
 
-Requires Linux with procfs mounted or a Windows console, Nerd with the fixes listed in [MS1 progress](docs/ms1-progress.md),
-`just`, and an interactive terminal. Python 3 is needed for developer tooling,
-not for the editor at runtime. No external terminal library is used.
+Requires Linux with procfs mounted or a Windows console, Nerd with the fixes
+listed in [MS1 progress](docs/ms1-progress.md), `just`, and an interactive
+terminal. Python 3 is needed for developer tooling, not for the editor at
+runtime. No external terminal library is used.
 
 ```sh
 just build
@@ -38,18 +40,19 @@ just clean
 ```
 
 `just install` creates `~/.local/bin` if needed and installs the release binary
-as `me` (`me.exe` on Windows). Ensure `~/.local/bin` is on your `PATH`; no root privileges are needed.
+as `me` (`me.exe` on Windows). Ensure `~/.local/bin` is on your `PATH`; no root
+privileges are needed.
 
-Recipe aliases: `b` → build, `r` → run, `rel` → release, `c` → check,
-`t` → test, `tt` → test-terminal, `ta` → test-all, and `f` → format.
-Aliases accept the same arguments as their full names, e.g. `just r README.md`.
+Recipe aliases: `b` → build, `r` → run, `rel` → release, `c` → check, `t` →
+test, `tt` → test-terminal, `ta` → test-all, and `f` → format. Aliases accept
+the same arguments as their full names, e.g. `just r README.md`.
 
-Native tests live beside their implementations in `src/*.n` as named
-`test "description" { ... }` sections. Helpers and test-only imports live in
-bare `test { ... }` sections; normal editor builds exclude them. `just test`
-runs `nerd test main.n`, discovering imported-module tests once. A focused run,
-for example `nerd test main.n --filter src.editor`, selects the editor tests.
-The 1,093 generated Unicode conformance vectors occupy a marked test section in
+Native tests live beside their implementations in `src/*.n` as named `test
+"description" { ... }` sections. Helpers and test-only imports live in bare
+`test { ... }` sections; normal editor builds exclude them. `just test` runs
+`nerd test main.n`, discovering imported-module tests once. A focused run, for
+example `nerd test main.n --filter src.editor`, selects the editor tests. The
+1,093 generated Unicode conformance vectors occupy a marked test section in
 `src/characters.n`; `just unicode` regenerates it without changing handwritten
 code or tests. The separate `tests/terminal.py` runner exercises real processes
 and terminal input on debug/release executables.
@@ -66,12 +69,12 @@ _bin/me [-r] [filename ...]
 _bin/me [+filename ...]
 ```
 
-| Invocation | Startup behaviour |
-| --- | --- |
-| `me` | Restore this folder's snapshot, or open one empty buffer if none exists |
-| `me file1 file2` | Erase the old snapshot, load only those files, display `file1` |
-| `me +file1 +file2` | Restore the snapshot, add/reuse those files, display `file1` |
-| `me -r` | Erase the snapshot and open one fresh empty buffer |
+| Invocation         | Startup behaviour                                                       |
+| ------------------ | ----------------------------------------------------------------------- |
+| `me`               | Restore this folder's snapshot, or open one empty buffer if none exists |
+| `me file1 file2`   | Erase the old snapshot, load only those files, display `file1`          |
+| `me +file1 +file2` | Restore the snapshot, add/reuse those files, display `file1`            |
+| `me -r`            | Erase the snapshot and open one fresh empty buffer                      |
 
 **Plain filenames and `-r` discard the previous continuation without confirmation,
 including unsaved recovered work.** The snapshot is erased after taking the
@@ -104,96 +107,97 @@ unit. Shift movement starts character selection or fine-tunes an existing range
 without changing its unit. Normal `h`/`j`/`k`/`l` also move left/down/up/right;
 these letters remain literal text in Insert and prompts.
 
-| Keys | Action |
-| --- | --- |
-| Cursor keys | Grapheme/line navigation |
-| `h` / `j` / `k` / `l` | Normal-only left / down / up / right; same movement as arrows |
-| Normal Space d d | Open the scrolling Diagnostics panel |
-| Normal Space d n or F8 / Space d p | Jump to the next / previous diagnostic |
-| Normal `gd` / F12 | Go to definition through Nerd LSP; `g` waits for a suffix |
-| Normal `Gd` / Shift+F12 | As `gd`, but open the definition in a new automatic split, leaving this pane alone |
-| Alt+Left/Right or Alt+H/L | Backwards/forwards through jump cursor positions, including Home movements |
-| Ctrl+Left/Right or Ctrl+H/L | Word movement |
-| Home (also Normal `0`) / End | Successive Home presses: first non-whitespace, column 1, top of file / line end |
-| Alt+Up/Down | Move the current line (Normal or Insert) or a line selection up/down; one undoable edit |
-| Alt+Q | Rewrap the comment or paragraph at the caret (or every one a selection touches) to 80 columns; one undoable edit |
-| Ctrl+Home/End | Document edges |
-| Page Up/Down | Visible-page movement |
-| Ctrl+Page Up/Down | Paragraph movement |
-| Ctrl+Up/Down or Ctrl+K/J | Scroll without moving the caret |
-| `i` | Insert, preserving selection |
-| `a` / `A` | Insert after character / at line end |
-| `I` | Insert at first non-whitespace |
-| `o` / `O` | New line below / above with intelligent indentation |
-| `w` (also `W`) | Select the current word; repeat to extend; switch an existing selection to word units |
-| `e` / `b` | Current or next word end / previous word start |
-| Shift+HJKL / Shift+arrows | Start character selection, or fine-tune the active end by character |
-| `Z` | Symbol hover |
-| `*` | Next case-sensitive whole-word instance, wrapping at EOF; counts supported |
-| `%` | Matching nested `()`, `[]` or `{}` under the cursor, with mode-aware exclusions |
-| `f` then a character | Label visible matches in the focused pane, then type a label to jump |
-| F2 | Prompt for a Nerd symbol rename and apply on Enter |
-| Normal Space a | Code actions at the caret or selection: pick one to apply its fix or refactoring |
-| F5 / F7 | `just run` / `just build` when the project folder has a Justfile; otherwise run / build or lint the saved current file using its mode |
-| `v` | Select the current line; repeat to extend; switch an existing selection to line units |
-| `y` / `x` / `p` | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme |
-| `c` / `cc` | Change a selection / current line and enter Insert; line changes retain indentation and the line ending |
-| `r` then a character / `3rx` | Replace the grapheme under the cursor / three graphemes, as one undoable, recordable edit; Enter splits the line, Escape cancels, and a count past the line end changes nothing |
-| `r` with a selection | Replace every grapheme in the selection, keeping its line breaks; Enter replaces the selection with one line break |
-| `d` | Delete an existing selection immediately; otherwise begin pending `dd` |
-| `dd` / `3dd` | Delete the current line / three lines; retain Normal and clipboard |
-| Backspace | Insert: delete backwards or delete selection; Normal: delete selection only |
-| Ctrl+Backspace | Insert: delete selection or previous word; Normal: delete selection only; preserve mode |
-| Ctrl+D | Duplicate selected lines below (keeping the copy selected), or the current line at the same display column; clear character selections; one undo |
-| Ctrl+Z / Ctrl+R | Undo / redo |
-| Ctrl+S | Save active document; unnamed opens `:w ` |
-| Normal `q` | Quit like `:q`, preserving unsaved work in the continuation snapshot; Ctrl+Q is unbound |
-| Ctrl+N | New unnamed buffer in the current pane; start in Normal |
-| Normal `[` / `]` / `.` | Start recording / finish recording / replay |
-| Ctrl+G | Cancel recording or pending playback; preserve completed edits and the previous macro |
-| `,` | Normal-only buffer picker; Enter switches, Escape cancels |
-| Normal Space Space / `:files` | Open files; hold after the first Space for the key menu |
-| Space w h / v / s | Split side by side / above/below / automatically |
-| Space w c | Close the pane, keeping its buffer; the last pane shows an empty unnamed buffer |
-| Space w w | Pick a file, then open it in a new automatic split |
-| Space h/j/k/l or Space + cursor key | Focus the neighbouring pane without wrapping |
-| Normal Space g g / `:git` | Open or refresh the `*git*` status buffer (see [Git mode](#git-mode)) |
-| Ctrl+W | Close the pane, keeping its buffer (as Space w c); in the buffer picker, remove the highlighted saved buffer |
+| Keys                                | Action                                                                                                                                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cursor keys                         | Grapheme/line navigation                                                                                                                                                        |
+| `h` / `j` / `k` / `l`               | Normal-only left / down / up / right; same movement as arrows                                                                                                                   |
+| Normal Space d d                    | Open the scrolling Diagnostics panel                                                                                                                                            |
+| Normal Space d n or F8 / Space d p  | Jump to the next / previous diagnostic                                                                                                                                          |
+| Normal `gd` / F12                   | Go to definition through Nerd LSP; `g` waits for a suffix                                                                                                                       |
+| Normal `Gd` / Shift+F12             | As `gd`, but open the definition in a new automatic split, leaving this pane alone                                                                                              |
+| Alt+Left/Right or Alt+H/L           | Backwards/forwards through jump cursor positions, including Home movements                                                                                                      |
+| Ctrl+Left/Right or Ctrl+H/L         | Word movement                                                                                                                                                                   |
+| Home (also Normal `0`) / End        | Successive Home presses: first non-whitespace, column 1, top of file / line end                                                                                                 |
+| Alt+Up/Down                         | Move the current line (Normal or Insert) or a line selection up/down; one undoable edit                                                                                         |
+| Alt+Q                               | Rewrap the comment or paragraph at the caret (or every one a selection touches) to 80 columns; one undoable edit                                                                |
+| Ctrl+Home/End                       | Document edges                                                                                                                                                                  |
+| Page Up/Down                        | Visible-page movement                                                                                                                                                           |
+| Ctrl+Page Up/Down                   | Paragraph movement                                                                                                                                                              |
+| Ctrl+Up/Down or Ctrl+K/J            | Scroll without moving the caret                                                                                                                                                 |
+| `i`                                 | Insert, preserving selection                                                                                                                                                    |
+| `a` / `A`                           | Insert after character / at line end                                                                                                                                            |
+| `I`                                 | Insert at first non-whitespace                                                                                                                                                  |
+| `o` / `O`                           | New line below / above with intelligent indentation                                                                                                                             |
+| `w` (also `W`)                      | Select the current word; repeat to extend; switch an existing selection to word units                                                                                           |
+| `e` / `b`                           | Current or next word end / previous word start                                                                                                                                  |
+| Shift+HJKL / Shift+arrows           | Start character selection, or fine-tune the active end by character                                                                                                             |
+| `Z`                                 | Symbol hover                                                                                                                                                                    |
+| `*`                                 | Next case-sensitive whole-word instance, wrapping at EOF; counts supported                                                                                                      |
+| `%`                                 | Matching nested `()`, `[]` or `{}` under the cursor, with mode-aware exclusions                                                                                                 |
+| `f` then a character                | Label visible matches in the focused pane, then type a label to jump                                                                                                            |
+| F2                                  | Prompt for a Nerd symbol rename and apply on Enter                                                                                                                              |
+| Normal Space a                      | Code actions at the caret or selection: pick one to apply its fix or refactoring                                                                                                |
+| F5 / F7                             | `just run` / `just build` when the project folder has a Justfile; otherwise run / build or lint the saved current file using its mode                                           |
+| `v`                                 | Select the current line; repeat to extend; switch an existing selection to line units                                                                                           |
+| `y` / `x` / `p`                     | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme                                                                                  |
+| `c` / `cc`                          | Change a selection / current line and enter Insert; line changes retain indentation and the line ending                                                                         |
+| `r` then a character / `3rx`        | Replace the grapheme under the cursor / three graphemes, as one undoable, recordable edit; Enter splits the line, Escape cancels, and a count past the line end changes nothing |
+| `r` with a selection                | Replace every grapheme in the selection, keeping its line breaks; Enter replaces the selection with one line break                                                              |
+| `d`                                 | Delete an existing selection immediately; otherwise begin pending `dd`                                                                                                          |
+| `dd` / `3dd`                        | Delete the current line / three lines; retain Normal and clipboard                                                                                                              |
+| Backspace                           | Insert: delete backwards or delete selection; Normal: delete selection only                                                                                                     |
+| Ctrl+Backspace                      | Insert: delete selection or previous word; Normal: delete selection only; preserve mode                                                                                         |
+| Ctrl+D                              | Duplicate selected lines below (keeping the copy selected), or the current line at the same display column; clear character selections; one undo                                |
+| Ctrl+Z / Ctrl+R                     | Undo / redo                                                                                                                                                                     |
+| Ctrl+S                              | Save active document; unnamed opens `:w `                                                                                                                                       |
+| Normal `q`                          | Quit like `:q`, preserving unsaved work in the continuation snapshot; Ctrl+Q is unbound                                                                                         |
+| Ctrl+N                              | New unnamed buffer in the current pane; start in Normal                                                                                                                         |
+| Normal `[` / `]` / `.`              | Start recording / finish recording / replay                                                                                                                                     |
+| Ctrl+G                              | Cancel recording or pending playback; preserve completed edits and the previous macro                                                                                           |
+| `,`                                 | Normal-only buffer picker; Enter switches, Escape cancels                                                                                                                       |
+| Normal Space Space / `:files`       | Open files; hold after the first Space for the key menu                                                                                                                         |
+| Space w h / v / s                   | Split side by side / above/below / automatically                                                                                                                                |
+| Space w c                           | Close the pane, keeping its buffer; the last pane shows an empty unnamed buffer                                                                                                 |
+| Space w w                           | Pick a file, then open it in a new automatic split                                                                                                                              |
+| Space h/j/k/l or Space + cursor key | Focus the neighbouring pane without wrapping                                                                                                                                    |
+| Normal Space g g / `:git`           | Open or refresh the `*git*` status buffer (see [Git mode](#git-mode))                                                                                                           |
+| Ctrl+W                              | Close the pane, keeping its buffer (as Space w c); in the buffer picker, remove the highlighted saved buffer                                                                    |
 
-In Normal mode, `gd` or F12 goes to the definition under the cursor in a named Nerd
-buffer. Alt+Left/Right move backwards/forwards through jump positions. Definitions
-reuse open buffers and appear in the current pane; `Gd` instead opens them in a
-new automatic split, as does Shift+F12. Escape cancels a pending `g` or `G`.
-The compact status indicator shows `LSP…` while starting, `LSP~` while syncing,
-`LSP` when ready and `LSP!` after failure. Narrow panes use a shorter mode badge;
-wide panes also show diagnostic counts. Retry `gd` or F12 once `LSP` is ready.
-Use `Space d d` or `:diagnostics` to open the Diagnostics panel. It slides up from
-the bottom and shows server state, failure details or current diagnostics.
-Up/Down, PageUp/PageDown and Home/End scroll; Escape closes it. Long messages
-wrap, and the panel updates as diagnostics arrive. Opening is manual.
-Diagnostic location labels use decoded local filenames. `Space d n` (also F8) / `Space d p`
-jump through current diagnostics in filename/position order, wrapping at the
-ends. These jumps join Alt+Left/Right cursor history; stale diagnostics wait for
-fresh analysis. Each jump also shows a temporary coloured popup with the full
-diagnostic, including excerpts and related notes. It opens below lines in the
-upper half of the screen and above lines in the lower half, within the focused
-pane. Any keypress dismisses it and still performs its normal action; cycling
-opens the next diagnostic. If the details exceed the available space, use
-Space d d for the full scrolling panel. `Space d` opens the Diagnostics submenu.
-Startup and analysis stay pending while the server works; the panel shows elapsed
-time instead of failing after ten seconds. Definition and rename requests retain
-a ten-second response timeout; delayed replies cannot overwrite an expired result.
+In Normal mode, `gd` or F12 goes to the definition under the cursor in a named
+Nerd buffer. Alt+Left/Right move backwards/forwards through jump positions.
+Definitions reuse open buffers and appear in the current pane; `Gd` instead
+opens them in a new automatic split, as does Shift+F12. Escape cancels a pending
+`g` or `G`. The compact status indicator shows `LSP…` while starting, `LSP~`
+while syncing, `LSP` when ready and `LSP!` after failure. Narrow panes use a
+shorter mode badge; wide panes also show diagnostic counts. Retry `gd` or F12
+once `LSP` is ready. Use `Space d d` or `:diagnostics` to open the Diagnostics
+panel. It slides up from the bottom and shows server state, failure details or
+current diagnostics. Up/Down, PageUp/PageDown and Home/End scroll; Escape closes
+it. Long messages wrap, and the panel updates as diagnostics arrive. Opening is
+manual. Diagnostic location labels use decoded local filenames. `Space d n`
+(also F8) / `Space d p` jump through current diagnostics in filename/position
+order, wrapping at the ends. These jumps join Alt+Left/Right cursor history;
+stale diagnostics wait for fresh analysis. Each jump also shows a temporary
+coloured popup with the full diagnostic, including excerpts and related notes.
+It opens below lines in the upper half of the screen and above lines in the
+lower half, within the focused pane. Any keypress dismisses it and still
+performs its normal action; cycling opens the next diagnostic. If the details
+exceed the available space, use Space d d for the full scrolling panel. `Space
+d` opens the Diagnostics submenu. Startup and analysis stay pending while the
+server works; the panel shows elapsed time instead of failing after ten seconds.
+Definition and rename requests retain a ten-second response timeout; delayed
+replies cannot overwrite an expired result.
 
 Jump history is retained for the current session; revisiting edited files clamps
 saved line/character coordinates to valid cursor positions.
 
 Only `i` preserves selection on Insert entry; other entry commands clear it.
-Ctrl-bound editing commands enter Normal even on failure/no-op; Ctrl+N starts
-a fresh unnamed buffer in Normal, retaining all existing work. Ctrl navigation
-preserves state. Each terminal character event, deletion, paste and duplicate is its own
-undo operation. Undo/redo clears selection and restores the operation's before/after
-caret, rather than replaying subsequent navigation. Older history without caret
-hints falls back to the start of the affected edit.
+Ctrl-bound editing commands enter Normal even on failure/no-op; Ctrl+N starts a
+fresh unnamed buffer in Normal, retaining all existing work. Ctrl navigation
+preserves state. Each terminal character event, deletion, paste and duplicate is
+its own undo operation. Undo/redo clears selection and restores the operation's
+before/after caret, rather than replaying subsequent navigation. Older history
+without caret hints falls back to the start of the affected edit.
 
 Normal `[` starts a repeat recording; perform edits/navigation, leave Insert with
 Escape, then `]` finishes. The active pane shows `REC`. `.` runs the completed
@@ -257,23 +261,24 @@ Legacy Ctrl+H/Ctrl+Backspace remappings cannot be distinguished from ordinary
 Backspace without configuration or enhanced keyboard reporting.
 
 Positive Normal counts prefix arrows, `h`/`j`/`k`/`l`, word/paragraph/page
-movement, `w`/`e`/`b`, `W`, `*` and `v`. For example, `3j` moves down three lines and `3v` selects
-three lines; `vjj` or `vvv` also selects three lines. Repeating the current
-starter extends forwards by its unit: `www` selects three words, as does `w2w`.
-Changing to a different starter preserves the exact range and anchor and changes
-only its movement unit. Repeats after Shift fine-tuning first restore the boundary.
-Word ends are caret boundaries after the final whole grapheme. `w` initially
-selects the entire word containing the caret, including text before it; on
-whitespace it selects the next word. `wl` extends through the next word,
-including intervening separators; `3w` initially selects three runs. Word j/k
-targets the word nearest the preferred column on the adjacent logical line.
-Words include letters/digits/underscores, with punctuation forming separate runs.
-In line selection, h/k move towards the previous line and l/j towards the next.
-Shift H/L fine-tunes by grapheme; Shift J/K uses the adjacent line and preferred
-column. The original unit survives fine-tuning: `wlH` selects `one tw`, the next
-`l` restores `one two`, and another `l` includes `three`. Fine-tuned line ranges
-use characterwise clipboard operations until they cover complete lines again.
-`E` and `B` have no Normal-mode binding. Letters remain literal in Insert/prompts.
+movement, `w`/`e`/`b`, `W`, `*` and `v`. For example, `3j` moves down three
+lines and `3v` selects three lines; `vjj` or `vvv` also selects three lines.
+Repeating the current starter extends forwards by its unit: `www` selects three
+words, as does `w2w`. Changing to a different starter preserves the exact range
+and anchor and changes only its movement unit. Repeats after Shift fine-tuning
+first restore the boundary. Word ends are caret boundaries after the final whole
+grapheme. `w` initially selects the entire word containing the caret, including
+text before it; on whitespace it selects the next word. `wl` extends through the
+next word, including intervening separators; `3w` initially selects three runs.
+Word j/k targets the word nearest the preferred column on the adjacent logical
+line. Words include letters/digits/underscores, with punctuation forming
+separate runs. In line selection, h/k move towards the previous line and l/j
+towards the next. Shift H/L fine-tunes by grapheme; Shift J/K uses the adjacent
+line and preferred column. The original unit survives fine-tuning: `wlH` selects
+`one tw`, the next `l` restores `one two`, and another `l` includes `three`.
+Fine-tuned line ranges use characterwise clipboard operations until they cover
+complete lines again. `E` and `B` have no Normal-mode binding. Letters remain
+literal in Insert/prompts.
 
 Home and Normal `0` share a three-stage sequence, even when two destinations
 coincide. Other navigation restarts it; after the third stage, Home stays at the
@@ -383,12 +388,13 @@ Each generated newline and its indentation form one undo operation.
 Python adds one indentation step after a suite's trailing colon, ignoring
 colons in strings and comments. Its fallback indentation is four spaces.
 
-In document text, Tab inserts four spaces by default, with a small existing-indentation heuristic.
-At leading/trailing whitespace, Backspace removes a matching Tab-sized run of
-spaces; elsewhere it removes one grapheme. Existing tabs are never converted.
-Words are Unicode letters/decimal digits/underscore; punctuation forms separate
-runs. Line selections include their existing ending. Linewise paste without a
-selection inserts below; with a selection, paste replaces precisely that range.
+In document text, Tab inserts four spaces by default, with a small
+existing-indentation heuristic. At leading/trailing whitespace, Backspace
+removes a matching Tab-sized run of spaces; elsewhere it removes one grapheme.
+Existing tabs are never converted. Words are Unicode letters/decimal
+digits/underscore; punctuation forms separate runs. Line selections include
+their existing ending. Linewise paste without a selection inserts below; with a
+selection, paste replaces precisely that range.
 
 ## Buffer picker
 
@@ -400,17 +406,20 @@ current buffer first, then previously accessed buffers. The **second row starts
 selected**, so `,<Enter>` switches straight to the previous buffer. With only one
 buffer, that row is selected instead.
 
-- **Up/Down** selects; **Page Up/Down** moves by a page. Releases do not move it.
-- **Enter** chooses immediately; **Escape** cancels without switching or changing
-  the originating buffer's caret/selection. Enter with no matches does nothing.
-- Typing edits the query, including Normal-command letters and commas. Backspace,
-  Delete, Left/Right and Home/End edit/navigate it; the query is bounded at 4,096
-  bytes. The list stays open with one or zero matches.
+- **Up/Down** selects; **Page Up/Down** moves by a page. Releases do not move
+  it.
+- **Enter** chooses immediately; **Escape** cancels without switching or
+  changing the originating buffer's caret/selection. Enter with no matches does
+  nothing.
+- Typing edits the query, including Normal-command letters and commas.
+  Backspace, Delete, Left/Right and Home/End edit/navigate it; the query is
+  bounded at 4,096 bytes. The list stays open with one or zero matches.
 - `>` marks the current buffer and `*` unsaved work. Startup-folder paths are
   shown relative to it; other paths remain absolute. Display sanitisation never
   changes the underlying filename/identity, including non-UTF-8/control bytes.
 - Access order survives continuation; accepting a buffer updates it. Cancelling
-  or merely moving the selection does not. Each buffer keeps its own view/history.
+  or merely moving the selection does not. Each buffer keeps its own
+  view/history.
 
 **Ctrl+W closes the focused pane**, like Space w c, without killing or saving
 its buffer: unsaved work stays in the buffer list. The final pane stays open
@@ -521,17 +530,17 @@ untracked (grey), and git's two-letter code such as `UU` for unmerged files
 (bright red). Git runs in the background without a shell; failures show git's
 own message.
 
-| Key in `*git*` (Normal) | Action |
-| --- | --- |
-| `s` | Stage the file under the caret, a whole section from its heading, or every file a selection touches; on staged files it unstages them instead |
-| `x` | Discard changes (or delete untracked files) after a Y/N question; unmerged files are refused |
-| Tab | Show or hide the file's diff inline; Tab on a diff line hides it |
-| Enter | Visit the file; on a diff line, visit that line |
-| `r` | Refresh (`*git*` also refreshes itself whenever it is shown and after each save) |
-| `c` / `a` | Write a commit / amend the last one in `*commit*` |
-| `l` | Show the last 200 commits in `*git-log*`; Enter there shows one in `*git-show*` |
-| `q` | Close the Git buffer (also `*git-log*` and `*git-show*`) |
-| `?` | Show a popup listing these keys (also in `*git-log*` and `*git-show*`); any key closes it |
+| Key in `*git*` (Normal) | Action                                                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `s`                     | Stage the file under the caret, a whole section from its heading, or every file a selection touches; on staged files it unstages them instead |
+| `x`                     | Discard changes (or delete untracked files) after a Y/N question; unmerged files are refused                                                  |
+| Tab                     | Show or hide the file's diff inline; Tab on a diff line hides it                                                                              |
+| Enter                   | Visit the file; on a diff line, visit that line                                                                                               |
+| `r`                     | Refresh (`*git*` also refreshes itself whenever it is shown and after each save)                                                              |
+| `c` / `a`               | Write a commit / amend the last one in `*commit*`                                                                                             |
+| `l`                     | Show the last 200 commits in `*git-log*`; Enter there shows one in `*git-show*`                                                               |
+| `q`                     | Close the Git buffer (also `*git-log*` and `*git-show*`)                                                                                      |
+| `?`                     | Show a popup listing these keys (also in `*git-log*` and `*git-show*`); any key closes it                                                     |
 
 Other movement keys work as usual (`l` opens the log instead of moving right).
 `*commit*` is ordinary text and starts in Insert, with `#` comment lines listing
@@ -560,16 +569,17 @@ an automatic split for that file; Escape or an open failure preserves the layout
 Space Space opens a file in the current pane. Buffer switching also affects only
 the current pane, with an independent view when that buffer is visible elsewhere.
 
-Splits divide available space equally, allowing one cell for a divider. Panes have
-a status row and require at least 12 columns by 4 rows; at most 16 panes are open.
-A split that cannot fit is refused. Automatic splits try the other orientation
-when needed. When resizing leaves too little space, only the focused pane is
-shown; enlarging the terminal restores the retained tree. Directional focus uses
-that retained geometry. Layout, focus and each view's positions survive continuation.
-Status paths inside the startup folder are shown relative to it, keeping filenames
-visible in narrow panes. The focused pane has a slightly brighter background
-across its text and blank space; other panes keep the darker background. The status bars, shared bottom
-messages and popups stay distinct.
+Splits divide available space equally, allowing one cell for a divider. Panes
+have a status row and require at least 12 columns by 4 rows; at most 16 panes
+are open. A split that cannot fit is refused. Automatic splits try the other
+orientation when needed. When resizing leaves too little space, only the focused
+pane is shown; enlarging the terminal restores the retained tree. Directional
+focus uses that retained geometry. Layout, focus and each view's positions
+survive continuation. Status paths inside the startup folder are shown relative
+to it, keeping filenames visible in narrow panes. The focused pane has a
+slightly brighter background across its text and blank space; other panes keep
+the darker background. The status bars, shared bottom messages and popups stay
+distinct.
 
 ## Terminal panes
 
@@ -650,28 +660,28 @@ capability reporting, not detection of every terminal-specific protocol.
 
 ## Files and continuation
 
-| Command | Behaviour |
-| --- | --- |
-| `:diagnostics` | Show live diagnostics for the current mode |
-| `:lsp-restart` | Restart the current mode's language server after failure |
-| `:run` / `:build` | Same as F5 / F7 |
-| `:output` | Reopen the latest command output |
-| `:keys` | Inspect keyboard protocol/capabilities and decoded key events; Escape closes |
-| `:files` | Discover/filter files below the startup folder and open a selection |
-| `:e path` | Open/create a file-backed buffer, or focus its existing buffer without discarding other work |
-| `:w` | Save active document; unchanged existing files are not written |
-| `:ww` | Force a write, but do not bypass external conflicts |
-| `:rename [name]` | Apply a Nerd symbol rename; prompt for the new name if omitted |
-| `:w!` | Force writing including conflict overwrite |
-| `:w filename` | Write and reassociate; confirm an existing different target with Y/N |
-| `:wq` | Save all modified documents and quit only on success |
-| `:q` | Quit, checkpointing unsaved/unnamed work and undo history |
-| `:q!` | Remove every unsaved buffer, including recovered work, and quit |
-| `:buffers` | List retained workspace documents |
-| `:buffer N` | Focus a retained document's view in the single pane |
-| `:kill` | Kill active buffer and all its views; refuse unsaved work |
-| `:kill!` | Kill active buffer and all its views, discarding unsaved work |
-| `:m [mode]` | Show the active buffer's mode, or select `text`, `markdown`, `nerd`, `c`, `python`, `json`, `yaml` or `csharp`; `auto` follows the filename again |
+| Command           | Behaviour                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `:diagnostics`    | Show live diagnostics for the current mode                                                                                                        |
+| `:lsp-restart`    | Restart the current mode's language server after failure                                                                                          |
+| `:run` / `:build` | Same as F5 / F7                                                                                                                                   |
+| `:output`         | Reopen the latest command output                                                                                                                  |
+| `:keys`           | Inspect keyboard protocol/capabilities and decoded key events; Escape closes                                                                      |
+| `:files`          | Discover/filter files below the startup folder and open a selection                                                                               |
+| `:e path`         | Open/create a file-backed buffer, or focus its existing buffer without discarding other work                                                      |
+| `:w`              | Save active document; unchanged existing files are not written                                                                                    |
+| `:ww`             | Force a write, but do not bypass external conflicts                                                                                               |
+| `:rename [name]`  | Apply a Nerd symbol rename; prompt for the new name if omitted                                                                                    |
+| `:w!`             | Force writing including conflict overwrite                                                                                                        |
+| `:w filename`     | Write and reassociate; confirm an existing different target with Y/N                                                                              |
+| `:wq`             | Save all modified documents and quit only on success                                                                                              |
+| `:q`              | Quit, checkpointing unsaved/unnamed work and undo history                                                                                         |
+| `:q!`             | Remove every unsaved buffer, including recovered work, and quit                                                                                   |
+| `:buffers`        | List retained workspace documents                                                                                                                 |
+| `:buffer N`       | Focus a retained document's view in the single pane                                                                                               |
+| `:kill`           | Kill active buffer and all its views; refuse unsaved work                                                                                         |
+| `:kill!`          | Kill active buffer and all its views, discarding unsaved work                                                                                     |
+| `:m [mode]`       | Show the active buffer's mode, or select `text`, `markdown`, `nerd`, `c`, `python`, `json`, `yaml` or `csharp`; `auto` follows the filename again |
 
 `:m` names are case-insensitive, with short forms `md`, `py`, `yml`, `cs` and
 `c#`. The selection replaces filename recognition for highlighting, indentation,
@@ -781,11 +791,12 @@ produces a conflict. Deletion retains text/path and marks missing; only an
 explicit save recreates it. Reappearance uses the same reload/conflict policy.
 
 Continuation lives in `~/.config/me/<folder-hash>/`, keyed by the startup folder
-and verified against its full path. Checkpoints include document content/history,
-paths, view positions/scroll/preferred columns and active surface. Startup
-normalises interaction state as above; prompts are not resumed. Typing is debounced by 400 ms, with an attempted
-maximum two-second interval during continuous edits; normal quit checkpoints
-synchronously. Prompts, messages, search and clipboard are transient.
+and verified against its full path. Checkpoints include document
+content/history, paths, view positions/scroll/preferred columns and active
+surface. Startup normalises interaction state as above; prompts are not resumed.
+Typing is debounced by 400 ms, with an attempted maximum two-second interval
+during continuous edits; normal quit checkpoints synchronously. Prompts,
+messages, search and clipboard are transient.
 
 Snapshots now use format **v3**, retaining v2 undo/redo caret hints and adding
 validated buffer access order. Existing v1/v2 snapshots are imported without
@@ -818,14 +829,15 @@ reports before restoring the terminal to the shell.
 
 The gutter is absolute in Insert and while the `:` command prompt is open in all
 panes. Normal otherwise uses relative numbers with an absolute current line;
-closing the command prompt restores that numbering. Search prompts retain relative
-numbers in Normal. The current line number is gold on a highlighted gutter background;
-other numbers remain muted. Normal uses a **red cursor and status bar**
-("stop typing"); Insert uses **green** ("go and type"). The status has contrasting `◆ NORMAL` / `✎ INSERT` badges,
-`│`-separated details and a `●` modified marker, using ordinary Unicode rather
-than special-font glyphs. Narrow terminals use compact `N` / `I` badges to leave
-room for warnings. Cursor text stays dark and legible on either accent colour.
-Complex graphemes use the same RGB palette as ordinary cells.
+closing the command prompt restores that numbering. Search prompts retain
+relative numbers in Normal. The current line number is gold on a highlighted
+gutter background; other numbers remain muted. Normal uses a **red cursor and
+status bar** ("stop typing"); Insert uses **green** ("go and type"). The status
+has contrasting `◆ NORMAL` / `✎ INSERT` badges, `│`-separated details and a `●`
+modified marker, using ordinary Unicode rather than special-font glyphs. Narrow
+terminals use compact `N` / `I` badges to leave room for warnings. Cursor text
+stays dark and legible on either accent colour. Complex graphemes use the same
+RGB palette as ordinary cells.
 
 Long lines are not wrapped: the whole pane scrolls sideways together, so every
 visible line, selection and search highlight stays aligned (T84). The pane
@@ -839,16 +851,17 @@ non-persisting session, `!conflict` and `?missing` backing-file conditions.
 MS1 originally omitted the file picker, pane controls and language services
 delivered above. Mouse input beyond wheel scrolling and left clicks, Linux
 desktop clipboard integration and general configuration remain unimplemented.
-Terminal pastes use bracketed paste: `std.term` enables it on start and
-disables it on exit, and ME inserts the pasted text literally, in any mode, as
-one undo operation. Pasted keys are never commands and receive no intelligent
-indentation or bracket pairing; line breaks adopt the buffer's line endings.
-Prompts and pickers take a paste as one line and are never submitted by it.
-Terminals without bracketed paste still deliver pastes as typing, so enter
-Insert first there. Internal clipboard paste retains its literal bytes. In legacy keyboard mode, the current Linux `std.term`
-backend rounds its Escape ambiguity timeout to a 100 ms termios tick; enhanced
-keyboard terminals can disambiguate Escape. Unicode width follows Unicode 16
-with narrow ambiguous characters; terminal/font conventions can still differ.
+Terminal pastes use bracketed paste: `std.term` enables it on start and disables
+it on exit, and ME inserts the pasted text literally, in any mode, as one undo
+operation. Pasted keys are never commands and receive no intelligent indentation
+or bracket pairing; line breaks adopt the buffer's line endings. Prompts and
+pickers take a paste as one line and are never submitted by it. Terminals
+without bracketed paste still deliver pastes as typing, so enter Insert first
+there. Internal clipboard paste retains its literal bytes. In legacy keyboard
+mode, the current Linux `std.term` backend rounds its Escape ambiguity timeout
+to a 100 ms termios tick; enhanced keyboard terminals can disambiguate Escape.
+Unicode width follows Unicode 16 with narrow ambiguous characters;
+terminal/font conventions can still differ.
 
 A small local compositor bridges `std.term`'s single-codepoint cells to full
 Unicode graphemes; ordinary cells use the retained framebuffer. Complex glyph
@@ -896,19 +909,20 @@ help and hover are delivered; further provider configuration remains future work
 
 Nerd-mode saves run the installed `nerd format` from PATH on a private temporary
 copy before atomic replacement. This includes Ctrl+S, `:w`, `:ww`, `:w!` and
-`:wq`; save-as uses the destination extension. Successful formatting updates every
-view of the buffer and adds one undo step if the text changed. Ctrl+Z restores
-pre-format bytes; further undo reaches earlier edits, and Ctrl+R redoes them in
-order. Ordinary `:q` retains this undo/redo history through continuation recovery.
-Saving Nerd text again applies formatting again. Overwrite approval comes first. Missing/failing/timed-out formatters refuse the save and preserve
+`:wq`; save-as uses the destination extension. Successful formatting updates
+every view of the buffer and adds one undo step if the text changed. Ctrl+Z
+restores pre-format bytes; further undo reaches earlier edits, and Ctrl+R redoes
+them in order. Ordinary `:q` retains this undo/redo history through continuation
+recovery. Saving Nerd text again applies formatting again. Overwrite approval
+comes first. Missing/failing/timed-out formatters refuse the save and preserve
 buffer edits and the destination. Formatting runs in the background with a
 30-second child-process deadline; formatter output never reaches the terminal.
 Editing its buffer cancels the pending save. Quitting or killing a buffer also
-cancels pending formatting. `:wq` waits for each formatted buffer before exiting;
-changing any buffer during its pending save cancels save-and-quit. Plain Text, C
-and Markdown saving remain byte-preserving. See
-[design §35](docs/design.md#35-file-type-modes-m1-t9--in-progress) and
-[agreed tasks](docs/tasks.md).
+cancels pending formatting. `:wq` waits for each formatted buffer before
+exiting; changing any buffer during its pending save cancels save-and-quit.
+Plain Text, C and Markdown saving remain byte-preserving. See [design
+§35](docs/design.md#35-file-type-modes-m1-t9--in-progress) and [agreed
+tasks](docs/tasks.md).
 
 
 Python mode recognises `.py` and `.pyi`. Its optional incremental lexer colours
@@ -959,9 +973,9 @@ error. Empty/no-newline buffers display LF as their default.
 - Mousewheel scrolls the pane under the pointer without moving the cursor or
   focus. A horizontal wheel or trackpad swipe, or Shift+wheel, scrolls it
   sideways 8 columns per notch, stopping at the first column and once the
-  longest visible line's end is in view; the next caret movement or edit
-  brings the caret back into view; Normal `zz` centres it, `zt` places it near the top, and `zb` near the
-  bottom. Definition jumps use quarter-height placement.
+  longest visible line's end is in view; the next caret movement or edit brings
+  the caret back into view; Normal `zz` centres it, `zt` places it near the top,
+  and `zb` near the bottom. Definition jumps use quarter-height placement.
 - A left click focuses the pane under the pointer, switches it to Normal and
   moves the caret to the clicked character, clearing any selection. Clicking
   either half of a wide character, or anywhere in a tab, lands on it; past the
