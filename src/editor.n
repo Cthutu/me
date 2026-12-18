@@ -21,6 +21,7 @@ use key_diagnostics
 use keyboard
 use labelled_find
 use language_assist
+use language_syntax
 use language_tools
 use leader_menu
 use modes
@@ -3572,6 +3573,26 @@ impl Editor {
                                                                                               self.indent_width())
             paired = !opening && ((opener == '{' && closer == '}') || (opener == '[' && closer == ']') || (opener == '(' && closer == ')'))
         }
+        -- XML (T87): Enter after an unfinished start tag indents; between
+        -- `<a>` and `</a>` the closing tag moves to its own line at the base.
+        on mode == FileMode.Xml &&
+            !above => {
+            last := limit
+            for last > line_start &&
+                whitespace(doc.content[last - 1]) {
+                last -= 1
+            }
+            on last > line_start &&
+                self.xml_opens(line, last) => {
+                prefix = deeper(scratch, base, self.indent_width())
+                right := end
+                for right < line_end &&
+                    whitespace(doc.content[right]) {
+                    right += 1
+                }
+                paired = !opening && right + 1 < line_end && doc.content[right] == '<' && doc.content[right + 1] == '/' && entry.syntax_style(line, right - line_start) == SyntaxStyle.Operator
+            }
+        }
         on !opening &&
             start >= doc.first_text(line) => {
             for end < line_end && whitespace(doc.content[end]) {
@@ -3692,6 +3713,7 @@ impl Editor {
             Python              => byte == ':' && style == SyntaxStyle.Operator
             Yaml                => (byte == ':' || byte == '|' || byte == '>') && style != SyntaxStyle.String
             Nerd, Json, CSharp  => (byte == '{' || byte == '[' || byte == '(') && style == SyntaxStyle.Operator
+            Xml                 => self.xml_opens(previous, last)
             else                => no
         }
 
@@ -3713,6 +3735,16 @@ impl Editor {
                 closes = (closer == '}' || closer == ']' || closer == ')') && entry.syntax_style(line, right - here) == SyntaxStyle.Operator
             }
         }
+        on mode == FileMode.Xml => {
+            here  := doc.line_start(line)
+            right := here + limit
+
+            for right < doc.line_end(line) &&
+                whitespace(doc.content[right]) {
+                right += 1
+            }
+            closes = right + 1 < doc.line_end(line) && doc.content[right] == '<' && doc.content[right + 1] == '/' && entry.syntax_style(line, right - here) == SyntaxStyle.Operator
+        }
         return on opens {
             yes => on closes {
                 yes   => base
@@ -3721,6 +3753,63 @@ impl Editor {
 
             else => on closes { yes => shallower(base, width) else => base }
         }
+    }
+
+    -- Whether `line`'s text up to absolute offset `last` ends with an XML
+    -- start tag that leaves an element open: a tag-closing `>` that is not
+    -- `/>` and whose tag is not `</...>`. A tag begun on an earlier line
+    -- (attributes over several lines) counts as a start tag.
+    xml_opens :: fn (self: ^Self, line: usize, last: usize) -> bool {
+        entry      := self.workspace.active_document()
+        doc        := ^entry.text
+        line_start := doc.line_start(line)
+
+        on last <= line_start => return no
+        close := last - 1
+        on doc.content[close] != '>' ||
+            entry.syntax_style(line, close - line_start) != SyntaxStyle.Operator => return no
+        on close > line_start && doc.content[close - 1] == '/' => return no
+        position := close
+        for position > line_start {
+            position -= 1
+            on doc.content[position] == '<' &&
+                entry.syntax_style(line, position - line_start) == SyntaxStyle.Operator => return position + 1 >= close || doc.content[position + 1] != '/'
+        }
+        return yes
+    }
+
+    -- Typing `/` straight after `<` in XML (T87) completes the innermost open
+    -- element's closing tag. At the start of a line the line also takes that
+    -- element's indentation. Returns the replacement payload, selecting what
+    -- it replaces, or "" when nothing is open.
+    xml_close_tag :: fn (self: ^Self, scratch: ^arena) -> string {
+        entry := self.workspace.active_document()
+        doc   := ^entry.text
+        view  := ^self.workspace.active_view().interaction
+        caret := view.selection.active
+
+        on caret == 0 || doc.content[caret - 1] != '<' => return ""
+        line       := doc.line_at(caret)
+        line_start := doc.line_start(line)
+        _          := entry.update_syntax()
+
+        on entry.syntax_style(line, caret - 1 - line_start) != SyntaxStyle.Operator => return ""
+        on entry.language_syntax => [cache] {
+            on cache.open_tag(doc.text(), doc.lines[..], caret - 1) => [open] {
+                name   := doc.text()[open.start..open.end]
+                before := doc.text()[line_start..caret - 1]
+
+                on leading(before, before.count).count == before.count => {
+                    owner  := doc.line_start(open.line)
+                    indent := leading(doc.text()[owner..doc.line_end(open.line)], doc.line_end(open.line) - owner)
+
+                    view.selection.anchor = line_start
+                    return scratch.pr($"{indent}</{name}>")
+                }
+                return scratch.pr($"/{name}>")
+            }
+        }
+        return ""
     }
 
     pub duplicate :: fn (self: ^Self, scratch: ^arena) -> void\EditError {
@@ -4670,6 +4759,12 @@ impl Editor {
 
                     else => {
                         payload := text
+                        on entry.file_mode() == FileMode.Xml &&
+                            text == "/" &&
+                            view.selection.empty() => {
+                            completed := self.xml_close_tag(scratch)
+                            on completed.count > 0 => payload = completed
+                        }
                         on (entry.file_mode() == FileMode.Nerd || entry.file_mode() == FileMode.Json || entry.file_mode() == FileMode.CSharp) &&
                             text.count == 1 &&
                             (text[0] == '}' || text[0] == ']' || text[0] == ')') &&
@@ -12093,4 +12188,93 @@ test "Alt+Q rewraps the paragraph or comment at the caret as one undoable edit" 
         -- a b
         x := 1
         """
+}
+
+test "XML Enter indents after start tags and typing </ closes the open element" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    entry := editor.workspace.active_document()
+    own(^entry.path, "/App.csproj")
+    view := ^editor.workspace.active_view().interaction
+
+    type :: fn (editor: ^Editor, scratch: ^arena, text: string) {
+        on editor.execute(scratch, Command.InsertText(text)) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+    }
+
+    on entry.text.load("<Project><Item/></Project>") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view.state = Interaction.Insert
+    -- Between <Project> and the self-closed item: indent, nothing paired.
+    view.selection.collapse(9)
+    type(^editor, ^scratch, "\n")
+    assert entry.text.text() == "<Project>\n  <Item/></Project>"
+    -- After a self-closing tag: no extra indent, and </Project> stays put.
+    view.selection.collapse(19)
+    type(^editor, ^scratch, "\n")
+    assert entry.text.text() == "<Project>\n  <Item/>\n  </Project>"
+    -- Between <a> and </a> the closing tag drops to its own line.
+    on entry.text.load("<a b=\"1\"></a>") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view.selection.collapse(9)
+    type(^editor, ^scratch, "\n")
+    assert entry.text.text() == "<a b=\"1\">\n  \n</a>"
+    -- `</` at the start of a line takes the open element's name and indent.
+    on entry.text.load("<Project>\n  <Group>\n    <Item/>\n    <") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view.selection.collapse(entry.text.text().count)
+    type(^editor, ^scratch, "/")
+    assert entry.text.text() == "<Project>\n  <Group>\n    <Item/>\n  </Group>"
+    assert view.selection.active == entry.text.text().count
+    -- Mid-line it only completes the name; with nothing open it types `/`.
+    on entry.text.load("<Name>text<") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view.selection.collapse(11)
+    type(^editor, ^scratch, "/")
+    assert entry.text.text() == "<Name>text</Name>"
+    on entry.text.load("<!-- <x> --><") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view.selection.collapse(13)
+    type(^editor, ^scratch, "/")
+    assert entry.text.text() == "<!-- <x> --></"
 }

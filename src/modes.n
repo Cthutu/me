@@ -8,6 +8,7 @@ pub FileMode :: enum {
     Json
     Yaml
     CSharp
+    Xml
     Doctor
     -- Git mode buffers (`*git*`, `*git-log*`, `*git-show*`, `*commit*`).
     Git
@@ -91,6 +92,7 @@ pub recognise_mode :: fn (path: string) -> FileMode {
     on suffix == ".json"                     => return FileMode.Json
     on suffix == ".yaml" || suffix == ".yml" => return FileMode.Yaml
     on suffix == ".cs" || suffix == ".csx"   => return FileMode.CSharp
+    on xml_suffix(suffix)                    => return FileMode.Xml
     for expected in [".md", ".markdown"] {
         on suffix.count != expected.count => again
         matches := yes
@@ -104,6 +106,33 @@ pub recognise_mode :: fn (path: string) -> FileMode {
     return FileMode.PlainText
 }
 
+-- XML proper plus the MSBuild/.NET formats that are XML (T87), matched
+-- case-insensitively because Windows tools write `.CSPROJ` and `App.Config`.
+xml_suffix :: fn (suffix: string) -> bool {
+    for expected in [
+    ".xml",
+    ".csproj",
+    ".vcxproj",
+    ".props",
+    ".targets",
+    ".res"
+        +"x",
+    ".xaml",
+    ".config",
+    ".nuspec",
+] {
+        on suffix.count != expected.count => again
+        matches := yes
+        for index, byte in suffix {
+            lower := byte^
+            on lower >= 'A' && lower <= 'Z' => lower += 32
+            on lower != expected^[index] => matches = no
+        }
+        on matches => return yes
+    }
+    return no
+}
+
 pub mode_label :: fn (mode: FileMode) -> string {
     return on mode {
         Markdown   => "Markdown"
@@ -114,6 +143,7 @@ pub mode_label :: fn (mode: FileMode) -> string {
         Json       => "JSON"
         Yaml       => "YAML"
         CSharp     => "C#"
+        Xml        => "XML"
         Doctor     => "Doctor"
         Git        => "Git"
         Terminal   => "Terminal"
@@ -132,11 +162,12 @@ pub MODE_NAMES :: [
     "nerd",
     "python",
     "text",
+    "xml",
     "yaml",
 ]
 
 pub selectable_mode_names :: fn () -> string {
-    return "text, markdown, nerd, c, python, json, yaml, csharp"
+    return "text, markdown, nerd, c, python, json, yaml, csharp, xml"
 }
 
 -- Parse a :m argument case-insensitively. Returns nil for unknown names and for
@@ -162,6 +193,7 @@ pub parse_mode :: fn (name: string) -> ?FileMode {
     on word == "csharp" ||
         word == "c#" ||
         word == "cs" => return FileMode.CSharp
+    on word == "xml" => return FileMode.Xml
     return nil
 }
 
@@ -177,6 +209,7 @@ pub mode_code :: fn (mode: ?FileMode) -> u64 {
             Json       => 6
             Yaml       => 7
             CSharp     => 8
+            Xml        => 9
             Doctor     => 0
             Git        => 0
             Terminal   => 0
@@ -197,6 +230,7 @@ pub mode_from_code :: fn (code: u64) -> ?FileMode\string {
         6     => FileMode.Json
         7     => FileMode.Yaml
         8     => FileMode.CSharp
+        9     => FileMode.Xml
         else  => "Invalid continuation mode"!
     }
 }
@@ -212,7 +246,7 @@ test "explicit mode names parse case-insensitively and exclude special modes" {
     assert parse_mode("") == nil
     assert parse_mode("cobol") == nil
     assert parse_mode("averyveryverylongmodename") == nil
-    for mode in [FileMode.PlainText, FileMode.Markdown, FileMode.Nerd, FileMode.C, FileMode.Python, FileMode.Json, FileMode.Yaml, FileMode.CSharp] {
+    for mode in [FileMode.PlainText, FileMode.Markdown, FileMode.Nerd, FileMode.C, FileMode.Python, FileMode.Json, FileMode.Yaml, FileMode.CSharp, FileMode.Xml] {
         assert mode_code(mode^) != 0
         on mode_round_trips(mode^) {
             same => {
@@ -234,7 +268,7 @@ test "explicit mode names parse case-insensitively and exclude special modes" {
             assert no
         }
     }
-    on mode_from_code(9) {
+    on mode_from_code(10) {
         _value => {
             assert no
         }
@@ -262,6 +296,7 @@ pub default_indent :: fn (mode: FileMode) -> usize {
         Python      => 4
         Json, Yaml  => 2
         CSharp      => 4
+        Xml         => 2
         Doctor      => 4
         Git         => 4
         Terminal    => 8
@@ -327,6 +362,7 @@ pub formatter_tool :: fn (mode: FileMode) -> string {
         Python      => "ruff"
         Json, Yaml  => "prettier"
         CSharp      => "csharpier"
+        Xml         => "prettier"
         else        => ""
     }
 }
@@ -376,4 +412,30 @@ test "JSON YAML CSharp modes provide formatting and Windows path recognition" {
     assert default_indent(FileMode.Yaml) == 2
     assert formatter_tool(FileMode.Json) == "prettier"
     assert formatter_tool(FileMode.CSharp) == "csharpier"
+}
+
+test "XML mode claims XML and MSBuild/.NET files case-insensitively and formats with prettier" {
+    for path in [
+    "data.xml",
+    "App.csproj",
+    "Game.VCXPROJ",
+    "Directory.Build.pro"
+        +"ps",
+    "build.targets",
+    "Strings.resx",
+    "MainWindow.xaml",
+    "App.config",
+    "w"
+        +"eb.Config",
+    "pkg.nuspec",
+] {
+        assert recognise_mode(path^) == FileMode.Xml
+    }
+    for path in ["data.xml.bak", "notes.xm", "config", "app.configs", "x.svg"] {
+        assert recognise_mode(path^) != FileMode.Xml
+    }
+    assert mode_label(FileMode.Xml) == "XML"
+    assert parse_mode("XML") == FileMode.Xml
+    assert default_indent(FileMode.Xml) == 2
+    assert formatter_tool(FileMode.Xml) == "prettier"
 }

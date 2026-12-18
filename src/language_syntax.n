@@ -11,6 +11,12 @@ pub LanguageState :: plex {
     interpolated     bool
     expression_depth usize
     inner_quote      u8
+    -- XML (T87): inside a tag's attributes, a CDATA section, or a `<?...?>`
+    -- / `<!...>` declaration. `comment` and `quote` carry `<!--` comments and
+    -- attribute values across lines.
+    tag              bool
+    cdata            bool
+    declaration      bool
 }
 
 pub LanguageLine :: plex {
@@ -55,6 +61,7 @@ word_style :: fn (word: string, mode: FileMode) -> SyntaxStyle {
 lex_line :: fn (text  : string,
                 input : LanguageState,
                 mode  : FileMode) -> LanguageLine {
+    on mode == FileMode.Xml => return lex_xml(text, input)
     line : LanguageLine
     line.input = input
     line.output = input
@@ -283,6 +290,184 @@ lex_line :: fn (text  : string,
     return line
 }
 
+xml_name :: fn (byte: u8) => identifier(byte) || digit(byte) || byte == '-' || byte == '.' || byte == ':'
+
+-- Position of `needle` at or after `from` in `text[..end]`, or `end`.
+find_from :: fn (text: string, from: usize, end: usize, needle: string) -> usize {
+    position := from
+    for position + needle.count <= end {
+        on text[position..position + needle.count] == needle => return position
+        position += 1
+    }
+    return end
+}
+
+-- XML: tag names are keywords, attribute names types, values strings, `&...;`
+-- references literals, and comments, CDATA and declarations may span lines.
+-- Malformed input never stops the lexer; it falls back to text.
+lex_xml :: fn (text: string, input: LanguageState) -> LanguageLine {
+    line : LanguageLine
+    line.input = input
+    line.output = input
+    line.length = text.count
+    on line.length > 0 && text[line.length - 1] == '\r' => line.length -= 1
+    end              := line.length
+    position : usize = 0
+
+    for position < end {
+        start := position
+        on line.output.comment => {
+            close := find_from(text, position, end, "-->")
+
+            position = on close < end {
+                yes   => close + 3
+                else  => end
+            }
+            on close < end => line.output.comment = no
+            line.add(start, position, SyntaxStyle.Comment)
+            again
+        }
+        on line.output.cdata => {
+            close := find_from(text, position, end, "]]>")
+            line.add(start, close, SyntaxStyle.String)
+            on close < end => {
+                line.add(close, close + 3, SyntaxStyle.Marker)
+                line.output.cdata = no
+                position = close + 3
+                again
+            }
+            position = end
+            again
+        }
+        on line.output.declaration => {
+            close := find_from(text, position, end, ">")
+
+            position = on close < end {
+                yes   => close + 1
+                else  => end
+            }
+            on close < end => line.output.declaration = no
+            line.add(start, position, SyntaxStyle.Marker)
+            again
+        }
+        on line.output.quote != 0 => {
+            for position < end && text[position] != line.output.quote {
+                position += 1
+            }
+            on position < end => {
+                position += 1
+                line.output.quote = 0
+            }
+            line.add(start, position, SyntaxStyle.String)
+            again
+        }
+        byte := text[position]
+        on line.output.tag => {
+            on {
+                space(byte) => position += 1
+                byte == '>' => {
+                    line.add(position, position + 1, SyntaxStyle.Operator)
+                    line.output.tag = no
+                    position += 1
+                }
+                byte == '/' && position + 1 < end && text[position + 1] == '>' => {
+                    line.add(position, position + 2, SyntaxStyle.Operator)
+                    line.output.tag = no
+                    position += 2
+                }
+                byte == '=' => {
+                    line.add(position, position + 1, SyntaxStyle.Operator)
+                    position += 1
+                }
+                byte == '"' || byte == '\'' => {
+                    position += 1
+                    for position < end && text[position] != byte {
+                        position += 1
+                    }
+                    on position < end {
+                        yes   => position += 1
+                        else  => line.output.quote = byte
+                    }
+                    line.add(start, position, SyntaxStyle.String)
+                }
+                xml_name(byte) => {
+                    for position < end && xml_name(text[position]) {
+                        position += 1
+                    }
+                    line.add(start, position, SyntaxStyle.Type)
+                }
+                else => position += 1
+            }
+            again
+        }
+        on byte == '&' => {
+            position += 1
+            for position < end &&
+                (xml_name(text[position]) ||
+                    text[position] == '#') {
+                position += 1
+            }
+            on position < end && text[position] == ';' {
+                yes => {
+                    position += 1
+                    line.add(start, position, SyntaxStyle.Literal)
+                }
+
+                else => {
+                }
+            }
+            again
+        }
+        on byte != '<' => {
+            position += 1
+            again
+        }
+        rest := text[position..end]
+        on {
+            rest.count >= 4 && rest[..4] == "<!--" => {
+                line.output.comment = yes
+                line.add(position, position + 4, SyntaxStyle.Comment)
+                position += 4
+            }
+            rest.count >= 9 && rest[..9] == "<![CDATA[" => {
+                line.output.cdata = yes
+                line.add(position, position + 9, SyntaxStyle.Marker)
+                position += 9
+            }
+            rest.count >= 2 && (rest[1] == '!' || rest[1] == '?') => {
+                line.output.declaration = yes
+                line.add(position, position + 2, SyntaxStyle.Marker)
+                position += 2
+            }
+            else => {
+                closing := rest.count >= 2 && rest[1] == '/'
+
+                position += on closing {
+                    yes   => 2.as(usize)
+                    else  => 1
+                }
+                line.add(start, position, SyntaxStyle.Operator)
+                name := position
+                for position < end && xml_name(text[position]) {
+                    position += 1
+                }
+                line.add(name, position, SyntaxStyle.Keyword)
+                -- A lone `<` with no name is text, not a tag.
+                on position > name => line.output.tag = yes
+            }
+        }
+    }
+    return line
+}
+
+-- An XML start tag still open at some offset: its name's absolute byte range
+-- and the line it starts on.
+pub XmlOpen :: plex {
+    start usize
+    end   usize
+    line  usize
+}
+
 pub LanguageSyntax :: plex {
     mode     FileMode
     ready    bool
@@ -366,6 +551,46 @@ impl LanguageSyntax {
         self.ready = yes
         self.revision = revision
         return analysed
+    }
+
+    -- The innermost XML element still open before absolute offset `stop`,
+    -- from the lexed tags: `<name` opens, `/>` closes the tag just opened and
+    -- `</name` closes the nearest matching element (and any left unclosed
+    -- inside it). Comments, CDATA and values never produce tag spans.
+    pub open_tag :: fn (self   : ^Self,
+                        text   : string,
+                        starts : []usize,
+                        stop   : usize) -> ?XmlOpen {
+        stack : [..]XmlOpen
+        defer stack.free()
+        for line, row in self.lines {
+            on line >= starts.count || starts[line] > stop => break
+            base := starts[line]
+            for index, span in row.spans {
+                on base + span.start >= stop => break
+                on span.style != SyntaxStyle.Operator => again
+                piece := text[base + span.start..base + span.end]
+                named := index + 1 < row.spans.count && row.spans[index + 1].style == SyntaxStyle.Keyword && row.spans[index + 1].start == span.end
+
+                on piece == "/>" &&
+                    stack.count > 0 => stack.resize_undefined_to(stack.count - 1)
+                on !named => again
+                name := XmlOpen { start: base + row.spans[index + 1].start end: base + row.spans[index + 1].end line }
+                on piece == "<" => stack.push(name)
+                on piece == "</" => {
+                    depth := stack.count
+                    for depth > 0 {
+                        depth -= 1
+                        on text[stack[depth].start..stack[depth].end] == text[name.start..name.end] => {
+                            stack.resize_undefined_to(depth)
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        on stack.count == 0 => return nil
+        return stack[stack.count - 1]
     }
 
     pub line_style :: fn (self     : ^Self,
@@ -452,4 +677,70 @@ test "YAML lexer retains block scalar and quoted state until dedent" {
     end := lex_line("two''three'", quoted.output, FileMode.Yaml)
     defer end.release()
     assert end.output.quote == 0
+}
+
+test "XML lexer styles tags attributes values references and multi-line comments" {
+    line := lex_xml("<Item Include=\"a.cs\" Visible='true'/> &amp; text",
+                    LanguageState { ... })
+    defer line.release()
+    assert line.spans[0].style == SyntaxStyle.Operator
+    assert line.spans[1].style == SyntaxStyle.Keyword && line.spans[1].start == 1 && line.spans[1].end == 5
+    assert line.spans[2].style == SyntaxStyle.Type
+    assert line.spans[4].style == SyntaxStyle.String && line.spans[4].start == 14 && line.spans[4].end == 20
+    assert !line.output.tag && line.output.quote == 0
+    assert line.spans[line.spans.count - 1].style == SyntaxStyle.Literal
+    open := lex_xml("<PropertyGroup Condition=\"'$(A)' ==",
+                    LanguageState { ... })
+    defer open.release()
+    assert open.output.tag && open.output.quote == '"'
+    closed := lex_xml(" 'x'\">", open.output)
+    defer closed.release()
+    assert closed.spans[0].style == SyntaxStyle.String && !closed.output.tag && closed.output.quote == 0
+    comment := lex_xml("<a/> <!-- <b> not a tag", LanguageState { ... })
+    defer comment.release()
+    assert comment.output.comment
+    after := lex_xml("still --> <c>", comment.output)
+    defer after.release()
+    assert after.spans[0].style == SyntaxStyle.Comment && after.spans[0].end == 9
+    assert after.spans[2].style == SyntaxStyle.Keyword && !after.output.comment
+    cdata := lex_xml("<![CDATA[ <x> ]]><?xml version=\"1.0\"?>",
+                     LanguageState { ... })
+    defer cdata.release()
+    assert cdata.spans[1].style == SyntaxStyle.String && cdata.spans[2].style == SyntaxStyle.Marker
+    assert !cdata.output.cdata && !cdata.output.declaration
+    less := lex_xml("a < b", LanguageState { ... })
+    defer less.release()
+    assert !less.output.tag
+}
+
+test "XML open-tag tracking skips closed, self-closing and commented tags" {
+    text               := "<Project>\n  <A x=\"<B>\"/>\n  <C>\n    <!-- <D> -->\n    <E></E>\n    <"
+    starts : [..]usize
+
+    defer starts.free()
+    starts.push(0)
+    for index, byte in text {
+        on byte^ == '\n' => starts.push(index + 1)
+    }
+    cache : LanguageSyntax = { mode: FileMode.Xml ... }
+    defer cache.release()
+    _    := cache.update(text, starts[..], 1, 0, 0)
+    open := cache.open_tag(text, starts[..], text.count - 1)
+
+    on open {
+        tag => {
+            assert text[tag.start..tag.end] == "C" && tag.line == 2
+        }
+
+        else => {
+            assert no
+        }
+    }
+    closed                  := "<a><b></a><"
+    lines  : [1]usize       = [0]
+    other  : LanguageSyntax = { mode: FileMode.Xml ... }
+
+    defer other.release()
+    _ := other.update(closed, lines[..], 1, 0, 0)
+    assert other.open_tag(closed, lines[..], closed.count - 1) == nil
 }

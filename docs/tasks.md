@@ -5,6 +5,22 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T87 — XML mode — done
+
+Matt asked on 18 December 2026 for XML support with an XML mode, and agreed:
+
+- Files: `.xml` plus the MSBuild/.NET formats `.csproj`, `.vcxproj`,
+  `.props`, `.targets`, `.resx`, `.xaml`, `.config`, `.nuspec`
+  (case-insensitive); `:m xml` selects it.
+- Tooling: prettier with `@prettier/plugin-xml` formats; no language server.
+- Indentation: two spaces by default, tag-aware (Enter after a start tag
+  indents; between `<a>` and `</a>` the end tag goes on its own line).
+- Tag closing: typing `</` completes the innermost open element's name and
+  `>`, taking that element's indentation at the start of a line. Nothing is
+  inserted while typing a start tag.
+- Native: modes recognition, prettier arguments, lexer, open-tag tracking and
+  the editor's Enter / `</` behaviour.
+
 ## T86 — Click to move the cursor — done
 
 Matt asked on 15 December 2026 for mouse control: a click puts ME into Normal

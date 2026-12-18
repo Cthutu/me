@@ -7,17 +7,31 @@ YAML continues mapping indentation and sequence markers. Validation comes from
 the language server. C# interpolated strings include their expressions in the
 string colour. JSONC is not claimed.
 
+XML mode (T87) covers `.xml` and the MSBuild/.NET XML formats `.csproj`,
+`.vcxproj`, `.props`, `.targets`, `.resx`, `.xaml`, `.config` and `.nuspec`,
+matched case-insensitively; `:m xml` selects it for any other file. Tag names,
+attribute names, attribute values, `&...;` references, comments, CDATA and
+`<?...?>`/`<!...>` declarations are highlighted, including comments, values and
+tags that span lines. Indentation defaults to two spaces. Enter after a start
+tag indents one level (not after `/>`, an end tag or a comment), and Enter
+between `<a>` and `</a>` puts the end tag on its own line. Typing `/` straight
+after `<` completes the innermost open element, `</name>`; when the `<` begins
+the line, the line also takes that element's indentation. Nothing is inserted
+as you type a start tag. There is no XML language server, so no validation.
+
 | Language | Language server | Formatter |
 | --- | --- | --- |
 | JSON | vscode-json-language-server | prettier |
 | YAML | yaml-language-server | prettier |
 | C# | csharp-ls | csharpier |
+| XML | — | prettier with @prettier/plugin-xml |
 
 These optional executable tools are not libraries linked into ME. Install Node.js
 and a suitable .NET SDK, then install the tools:
 
 ```text
 npm install -g vscode-langservers-extracted yaml-language-server prettier
+npm install -g @prettier/plugin-xml
 dotnet tool install -g csharp-ls
 dotnet tool install -g csharpier
 ```

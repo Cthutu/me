@@ -140,7 +140,8 @@ impl DocumentEntry {
         }
         on self.file_mode() == FileMode.Json ||
             self.file_mode() == FileMode.Yaml ||
-            self.file_mode() == FileMode.CSharp => {
+            self.file_mode() == FileMode.CSharp ||
+            self.file_mode() == FileMode.Xml => {
             on self.python_syntax != nil ||
                 self.syntax != nil ||
                 self.c_syntax != nil ||

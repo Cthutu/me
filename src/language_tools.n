@@ -71,28 +71,31 @@ pub npm_script :: fn (scratch   : ^arena,
 -- point.
 pub resolve_tool :: fn (scratch: ^arena, tool: string) -> ToolLaunch\string {
     on "windows" {
-        path := environment(scratch, "PATH")
+        path          := environment(scratch, "PATH")
         start : usize = 0
+
         for start <= path.count {
             end := start
             for end < path.count && path[end] != ';' {
                 end += 1
             }
             directory := on end == start {
-                yes => "." else => path[start .. end]
+                yes   => "."
+                else  => path[start..end]
             }
-            on directory.count >= 2 && directory[0] == '"' && directory[directory.count - 1] == '"' => directory = directory[1 .. directory.count - 1]
+            on directory.count >= 2 &&
+                directory[0] == '"' &&
+                directory[directory.count - 1] == '"' => directory = directory[1..directory.count - 1]
             executable := scratch.pr($"{directory}/{tool}.exe")
             on metadata(scratch, executable) => [info] {
                 on (info.mode & 0xf000) == 0x8000 => return ToolLaunch {
-                    executable ...
+                    executable
+                    ...
                 }
             }
             on npm_script(scratch, directory, tool) => [script] {
                 node := installed_tool(scratch, "node")?
-                return ToolLaunch {
-                    executable: node script
-                }
+                return ToolLaunch { executable: node script }
             }
             start = end + 1
         }
@@ -100,9 +103,7 @@ pub resolve_tool :: fn (scratch: ^arena, tool: string) -> ToolLaunch\string {
     }
     on "linux" {
         executable := installed_tool(scratch, tool)?
-        return ToolLaunch {
-            executable ...
-        }
+        return ToolLaunch { executable ... }
     }
 }
 
@@ -110,7 +111,7 @@ pub formatter_arguments :: fn (scratch   : ^arena,
                                mode      : FileMode,
                                filename  : string,
                                temporary : string) -> []string {
-    args := scratch.alloc_array[string](4)
+    args := scratch.alloc_array[string](6)
     on mode {
         Python => {
             args[0] = "format"
@@ -123,6 +124,7 @@ pub formatter_arguments :: fn (scratch   : ^arena,
         -- An explicit parser lets a :m selection format files whose
         -- extension prettier would otherwise infer differently.
         Json, Yaml => {
+            args = args[..4]
             args[0] = "--parser"
             args[1] = on mode == FileMode.Json {
                 yes   => "json"
@@ -130,6 +132,17 @@ pub formatter_arguments :: fn (scratch   : ^arena,
             }
             args[2] = "--stdin-filepath"
             args[3] = filename
+            return args
+        }
+
+        -- XML needs prettier's separately installed plugin (T87).
+        Xml => {
+            args[0] = "--plugin"
+            args[1] = "@prettier/plugin-xml"
+            args[2] = "--parser"
+            args[3] = "xml"
+            args[4] = "--stdin-filepath"
+            args[5] = filename
             return args
         }
 
@@ -156,4 +169,9 @@ test "prettier receives an explicit parser so selected modes format any filename
     assert json[2] == "--stdin-filepath" && json[3] == "notes.txt"
     yaml := formatter_arguments(^scratch, FileMode.Yaml, "config", "")
     assert yaml[1] == "yaml" && yaml[3] == "config"
+    xml := formatter_arguments(^scratch, FileMode.Xml, "App.csproj", "")
+    assert xml.count == 6 && xml[0] == "--plugin" && xml[1] == "@prettier/plugi"
+        +"n-xml"
+
+    assert xml[2] == "--parser" && xml[3] == "xml" && xml[5] == "App.csproj"
 }

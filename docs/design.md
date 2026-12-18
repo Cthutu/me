@@ -91,6 +91,15 @@ presentation. Provider choices, lexical highlighting, background execution,
 and the 60-second probe limit are implementation
 choices described in [languages.md](languages.md), not additional requirements.
 
+## XML mode — agreed 18 December 2026
+
+Add an XML mode (T87) for `.xml` and the MSBuild/.NET XML formats (`.csproj`,
+`.vcxproj`, `.props`, `.targets`, `.resx`, `.xaml`, `.config`, `.nuspec`).
+Formatting uses prettier with `@prettier/plugin-xml`; there is no language
+server. Indentation defaults to two spaces and is tag-aware. Typing `</`
+completes the innermost open element's closing tag; nothing is inserted while a
+start tag is typed. Details are in [languages.md](languages.md).
+
 This document records the initial design discussion. **Agreed** items reflect
 explicit agreement in that discussion. **Proposed** items are recommendations
 still subject to discussion. Examples illustrate possibilities, not promised
