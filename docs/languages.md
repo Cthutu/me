@@ -19,6 +19,15 @@ after `<` completes the innermost open element, `</name>`; when the `<` begins
 the line, the line also takes that element's indentation. Nothing is inserted
 as you type a start tag. There is no XML language server, so no validation.
 
+XML formatting runs prettier with `@prettier/plugin-xml`. Prettier 3 finds
+plugins by name only in the working folder, so ME passes the plugin's entry file
+when it finds a global install beside a PATH folder (the npm prefix on Windows,
+`prefix/lib/node_modules` on Linux, or `node_modules/.bin`), and the package name
+otherwise, which suits a plugin installed in the project. ME asks for
+`--xml-whitespace-sensitivity=preserve`, which re-indents tags but keeps text
+content exactly (the plugin's default, `strict`, never re-indents);
+`--config-precedence=prefer-file` lets a project's `.prettierrc` override it.
+
 | Language | Language server | Formatter |
 | --- | --- | --- |
 | JSON | vscode-json-language-server | prettier |

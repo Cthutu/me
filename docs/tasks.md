@@ -20,6 +20,11 @@ Matt asked on 18 December 2026 for XML support with an XML mode, and agreed:
   inserted while typing a start tag.
 - Native: modes recognition, prettier arguments, lexer, open-tag tracking and
   the editor's Enter / `</` behaviour.
+- Follow-up (18 December 2026, Matt: "Install and test"): installed the plugin
+  here. Prettier 3 could not find a global plugin by name and the default
+  `strict` whitespace never re-indented, so ME now passes the plugin's entry
+  file and `preserve`. A native test formats a `.csproj` through ME when
+  prettier and the plugin are installed.
 
 ## T86 — Click to move the cursor — done
 

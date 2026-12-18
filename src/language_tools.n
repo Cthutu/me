@@ -107,18 +107,55 @@ pub resolve_tool :: fn (scratch: ^arena, tool: string) -> ToolLaunch\string {
     }
 }
 
+-- Prettier 3 resolves `--plugin` names only from the working folder, so a
+-- globally installed @prettier/plugin-xml must be passed by its entry file.
+-- Search PATH in order for the npm layouts beside a bin folder (Windows prefix,
+-- Linux prefix/bin, node_modules/.bin); fall back to the package name, which
+-- prettier finds when the plugin is installed in the project.
+pub prettier_xml_plugin :: fn (scratch: ^arena) -> string {
+    entry          := "@prettier/plugin-xml/src/plugin.js"
+    path           := environment(scratch, "PATH")
+    separator : u8 = ':'
+
+    on "windows" {
+        separator = ';'
+    }
+    start : usize = 0
+
+    for start < path.count {
+        end := start
+        for end < path.count && path[end] != separator {
+            end += 1
+        }
+        directory := path[start..end]
+        on directory.count >= 2 &&
+            directory[0] == '"' &&
+            directory[directory.count - 1] == '"' => directory = directory[1..directory.count - 1]
+        on directory.count > 0 => {
+            for middle in ["/node_modules/", "/../lib/node_modules/", "/../"] {
+                candidate := scratch.pr($"{directory}{middle^}{entry}")
+                on metadata(scratch, candidate) => [info] {
+                    on (info.mode & 0xf000) == 0x8000 => return candidate
+                }
+            }
+        }
+        start = end + 1
+    }
+    return "@prettier/plugin-xml"
+}
+
 pub formatter_arguments :: fn (scratch   : ^arena,
                                mode      : FileMode,
                                filename  : string,
                                temporary : string) -> []string {
-    args := scratch.alloc_array[string](6)
+    args := scratch.alloc_array[string](8)
     on mode {
         Python => {
             args[0] = "format"
             args[1] = "--stdin-filename"
             args[2] = filename
             args[3] = "-"
-            return args
+            return args[..4]
         }
 
         -- An explicit parser lets a :m selection format files whose
@@ -135,14 +172,18 @@ pub formatter_arguments :: fn (scratch   : ^arena,
             return args
         }
 
-        -- XML needs prettier's separately installed plugin (T87).
+        -- XML needs prettier's separately installed plugin (T87). Its
+        -- default `strict` whitespace never re-indents; `preserve` does while
+        -- keeping text exactly. A project's .prettierrc still wins.
         Xml => {
             args[0] = "--plugin"
-            args[1] = "@prettier/plugin-xml"
+            args[1] = prettier_xml_plugin(scratch)
             args[2] = "--parser"
             args[3] = "xml"
-            args[4] = "--stdin-filepath"
-            args[5] = filename
+            args[4] = "--xml-whitespace-sensitivity=preserve"
+            args[5] = "--config-precedence=prefer-file"
+            args[6] = "--stdin-filepath"
+            args[7] = filename
             return args
         }
 
@@ -170,8 +211,7 @@ test "prettier receives an explicit parser so selected modes format any filename
     yaml := formatter_arguments(^scratch, FileMode.Yaml, "config", "")
     assert yaml[1] == "yaml" && yaml[3] == "config"
     xml := formatter_arguments(^scratch, FileMode.Xml, "App.csproj", "")
-    assert xml.count == 6 && xml[0] == "--plugin" && xml[1] == "@prettier/plugi"
-        +"n-xml"
-
-    assert xml[2] == "--parser" && xml[3] == "xml" && xml[5] == "App.csproj"
+    assert xml.count == 8 && xml[0] == "--plugin" && xml[1].count > 0
+    assert xml[2] == "--parser" && xml[3] == "xml" && xml[7] == "App.csproj"
+    assert xml[4] == "--xml-whitespace-sensitivity=preserve"
 }

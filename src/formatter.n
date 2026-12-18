@@ -317,3 +317,38 @@ test "formatting positions follow source characters across whitespace changes" {
         α := 1
         """, 2) == 3
 }
+
+test "XML formats through prettier and its plugin when both are installed" {
+    scratch : arena
+    defer scratch.done()
+    on resolve_tool(^scratch, "prettier") {
+        _launch => {
+        }
+
+        _error! => return
+    }
+    on prettier_xml_plugin(^scratch) == "@prettier/plugin-xml" => return
+    source :=
+        """
+        <Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup><TargetFramework>net8.0</TargetFramework>
+              <Nullable>enable</Nullable></PropertyGroup>
+        </Project>
+        """
+    on format_source(^scratch, source, FileMode.Xml, "App.csproj") {
+        formatted => {
+            assert formatted == """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                    <Nullable>enable</Nullable>
+                  </PropertyGroup>
+                </Project>
+                """
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}
