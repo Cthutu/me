@@ -2704,6 +2704,21 @@ or relative to the project folder first and then the editor's folder. The Output
 panel and F4 share one cursor; a growing Output keeps it. Links use the syntax
 link colour, as the terminal has no underline attribute in ME's renderer.
 
+## Method receiver fill-in — T96, 20 December 2026
+
+Agreed with Matt: in Nerd files, typing `(` in Insert directly after a code
+`fn` keyword (with or without a space) inside an `impl` block fills in the
+receiver, giving `fn (self: ^Self, ` with the caret after it. Trait blocks,
+whose method signatures take the same receiver, are treated alike. The
+innermost enclosing brace decides, so a nested function inside a method body
+or a top-level function is left alone, as are comments and strings.
+
+Static functions such as `init :: fn () -> Self` are one key away: Backspace
+straight after the fill-in removes the whole receiver. A `)` straight after it
+removes the trailing separator, giving `fn (self: ^Self)`. Any other command,
+including moving the caret, ends this, and Backspace returns to deleting one
+character. Other languages are unaffected.
+
 ## Viewport controls — 2 December 2026
 
 Mousewheel scrolls the active document viewport by three lines per notch without

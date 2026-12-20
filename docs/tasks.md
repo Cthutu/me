@@ -5,6 +5,20 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T96 — Fill in the method receiver after `fn (` — done
+
+Matt asked on 20 December 2026 for typing `fn (` inside an `impl` block to fill
+in `self: ^Self,` as the first parameter, in Nerd files only (see design
+§"Method receiver fill-in — T96").
+
+- In Insert, `(` typed after a code `fn` keyword whose innermost enclosing
+  block is an `impl` (or a `trait`) inserts `(self: ^Self, `. A Backspace
+  straight afterwards removes the whole receiver for static functions, and a
+  `)` straight afterwards drops the separator, giving `(self: ^Self)`.
+- Native: `fn ( in a Nerd impl or trait fills in the receiver, which Backspace
+  removes`, `trailing fn and impl or trait headers recognise method
+  declarations`.
+
 ## T95 — Yank clears the selection and reports its size — done
 
 Matt asked on 20 December 2026 for `y` to clear the selection after yanking and

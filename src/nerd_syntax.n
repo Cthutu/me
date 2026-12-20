@@ -56,6 +56,45 @@ identifier_byte :: fn (byte: u8) => identifier_start(byte) || (byte >= '0' && by
 
 digit :: fn (byte: u8) => byte >= '0' && byte <= '9'
 
+-- Where the `fn` keyword starts when a line's text before the caret ends with
+-- it (and any spaces), so a `(` typed there opens a parameter list (T96).
+pub trailing_fn :: fn (prefix: string) -> ?usize {
+    stop := prefix.count
+
+    for stop > 0 &&
+        prefix[stop - 1] == ' ' {
+        stop -= 1
+    }
+    on stop < 2 || prefix[stop - 2..stop] != "fn"    => return nil
+    on stop > 2 && identifier_byte(prefix[stop - 3]) => return nil
+    return stop - 2
+}
+
+-- Whether the text before a block's `{` declares an `impl` or a `trait`, whose
+-- functions take a receiver (T96).
+pub method_block_header :: fn (header: string) -> bool {
+    start := 0.as(usize)
+    stop  := header.count
+
+    for start < stop &&
+        (header[start] == ' ' ||
+            header[start] == '\t') {
+        start += 1
+    }
+    for stop > start &&
+        (header[stop - 1] == ' ' ||
+            header[stop - 1] == '\t') {
+        stop -= 1
+    }
+    text := header[start..stop]
+
+    on text.count >= 4 && text[..4] == "pub " => text = text[4..]
+    on text.count >= 4 &&
+        text[..4] == "impl" &&
+        (text.count == 4 || !identifier_byte(text[4])) => return yes
+    return text.count >= 5 && text[text.count - 5..] == "trait" && (text.count == 5 || !identifier_byte(text[text.count - 6]))
+}
+
 word_style :: fn (word: string) -> SyntaxStyle {
     on word {
         "fn", "for", "on", "else", "defer", "undo", "assert", "break", "again", "return", "plex", "union", "enum", "ffi", "intrinsic", "use", "pub", "impl", "trait", "where", "pragma", "with", "in", "as", "test"  => return SyntaxStyle.Keyword
@@ -340,6 +379,23 @@ impl NerdSyntax {
         return SyntaxStyle.Text
     }
 
+}
+
+test "trailing fn and impl or trait headers recognise method declarations" {
+    assert trailing_fn("    show :: fn") == 12
+    assert trailing_fn("    show :: fn  ") == 12
+    assert trailing_fn("fn") == 0
+    assert trailing_fn("    show :: defn") == nil
+    assert trailing_fn("    show :: fn x") == nil
+    assert trailing_fn("f") == nil
+    assert method_block_header("impl GapBuffer ")
+    assert method_block_header("impl Display for EditError")
+    assert method_block_header("  pub impl Foo")
+    assert method_block_header("pub TextRead :: trait ")
+    assert !method_block_header("implement :: fn () ")
+    assert !method_block_header("Point :: plex ")
+    assert !method_block_header("    on yes => ")
+    assert !method_block_header("subtrait")
 }
 
 test "Nerd lexer separates comments, literals and nested interpolation state" {

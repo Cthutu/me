@@ -217,7 +217,20 @@ impl PendingSave {
 
 }
 
+-- The receiver just filled in after `fn (` (T96). Backspace removes it and `)`
+-- closes the list after it, until anything else happens in that view.
+pub MethodReceiver :: plex {
+    active   bool
+    view     usize
+    revision u64
+    end      usize
+}
+
+-- Typed after `fn (` in an `impl` or `trait` block of a Nerd file (T96).
+METHOD_RECEIVER :: "self: ^Self, "
+
 pub Editor :: plex {
+    method_receiver           MethodReceiver
     assist_ui                 LanguageAssist
     renaming                  RenameSession
     actions                   CodeActionSession
@@ -3825,6 +3838,51 @@ impl Editor {
     -- element's closing tag. At the start of a line the line also takes that
     -- element's indentation. Returns the replacement payload, selecting what
     -- it replaces, or "" when nothing is open.
+    -- `fn (` inside an `impl` or `trait` block of a Nerd file starts a method,
+    -- so its receiver is filled in (T96). The caret must follow a code `fn`
+    -- keyword, and the innermost brace enclosing it must open such a block.
+    method_receiver_at :: fn (self: ^Self) -> bool {
+        entry := self.workspace.active_document()
+        doc   := ^entry.text
+        caret := self.workspace.active_view().interaction.selection.active
+
+        on entry.file_mode() != FileMode.Nerd => return no
+        text       := doc.text()
+        line       := doc.line_at(caret)
+        line_start := doc.line_start(line)
+        keyword    := on trailing_fn(text[line_start..caret]) => [found] found else return no
+        _          := entry.update_syntax()
+
+        on entry.syntax_style(line, keyword) != SyntaxStyle.Keyword => return no
+        position         := line_start + keyword
+        current          := line
+        depth    : usize = 0
+
+        for position > 0 {
+            position -= 1
+            byte := text[position]
+
+            on byte != '{' && byte != '}' => again
+            for current > 0 &&
+                position < doc.line_start(current) {
+                current -= 1
+            }
+            start := doc.line_start(current)
+
+            on entry.syntax_style(current, position - start) != SyntaxStyle.Operator => again
+            on byte == '}' => {
+                depth += 1
+                again
+            }
+            on depth > 0 => {
+                depth -= 1
+                again
+            }
+            return method_block_header(text[start..position])
+        }
+        return no
+    }
+
     xml_close_tag :: fn (self: ^Self, scratch: ^arena) -> string {
         entry := self.workspace.active_document()
         doc   := ^entry.text
@@ -4722,6 +4780,11 @@ impl Editor {
         old_applied   := doc.applied
         old_caret     := view.selection.active
         invoking_view := self.workspace.surface.view_id
+        receiver      := self.method_receiver
+
+        self.method_receiver = MethodReceiver { ... }
+        -- Only the very next command may act on a filled-in receiver.
+        receiver_next := receiver.active && receiver.view == invoking_view && receiver.revision == old_revision && view.selection.empty() && view.selection.active == receiver.end
 
         on command {
             Move { direction, count, extend } => {
@@ -4816,6 +4879,17 @@ impl Editor {
 
                     else => {
                         payload := text
+                        filled  := no
+
+                        on text == "(" &&
+                            view.selection.empty() &&
+                            self.method_receiver_at() => {
+                            payload = scratch.pr($"({METHOD_RECEIVER}")
+                            filled  = yes
+                        }
+                        -- `)` straight after the receiver drops its separator.
+                        on text == ")" &&
+                            receiver_next => view.selection.anchor = receiver.end - 2
                         on entry.file_mode() == FileMode.Xml &&
                             text == "/" &&
                             view.selection.empty() => {
@@ -4845,6 +4919,12 @@ impl Editor {
                             }
 
                             _error! => return "Cannot insert text"!
+                        }
+                        on filled => self.method_receiver = MethodReceiver {
+                            active   : yes
+                            view     : invoking_view
+                            revision : doc.storage.revision()
+                            end      : view.selection.active
                         }
                     }
                 }
@@ -4935,6 +5015,9 @@ impl Editor {
                                 on position > stop &&
                                     doc.text()[line_start..stop] == target => start = stop
                             }
+                            -- Backspace straight after a filled-in receiver
+                            -- removes all of it, for functions without one.
+                            on receiver_next => start = position - METHOD_RECEIVER.count
                             view.selection.anchor = start
                         }
 
@@ -12712,6 +12795,132 @@ test "Alt+Q rewraps the paragraph or comment at the caret as one undoable edit" 
         -- a b
         x := 1
         """
+}
+
+test "fn ( in a Nerd impl or trait fills in the receiver, which Backspace removes" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    entry := editor.workspace.active_document()
+    own(^entry.path, "/shapes.n")
+    view := ^editor.workspace.active_view().interaction
+
+    run :: fn (editor: ^Editor, scratch: ^arena, command: Command) {
+        on editor.execute(scratch, command) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+    }
+
+    load :: fn (entry: ^DocumentEntry, text: string) {
+        on entry.text.load(text) {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+    }
+
+    source :=
+        """
+        impl Shape {
+            area :: fn
+        }
+        """
+
+    load(entry, source)
+    view.state = Interaction.Insert
+    view.selection.collapse(27)
+    run(^editor, ^scratch, Command.InsertText(" "))
+    run(^editor, ^scratch, Command.InsertText("("))
+    assert entry.text.text() == """
+        impl Shape {
+            area :: fn (self: ^Self, 
+        }
+        """
+    -- `)` straight away closes a receiver-only list.
+    run(^editor, ^scratch, Command.InsertText(")"))
+    assert entry.text.text() == """
+        impl Shape {
+            area :: fn (self: ^Self)
+        }
+        """
+    -- One Backspace takes the whole receiver for a static function.
+    load(entry, source)
+    view.selection.collapse(27)
+    run(^editor, ^scratch, Command.InsertText("("))
+    run(^editor, ^scratch, Command.Backspace)
+    assert entry.text.text() == """
+        impl Shape {
+            area :: fn(
+        }
+        """
+    -- Once the caret has moved away, Backspace deletes one character again.
+    run(^editor, ^scratch, Command.InsertText("x"))
+    run(^editor, ^scratch, Command.Backspace)
+    run(^editor, ^scratch, Command.Backspace)
+    assert entry.text.text() == """
+        impl Shape {
+            area :: fn
+        }
+        """
+    run(^editor, ^scratch, Command.InsertText("("))
+    run(^editor,
+        ^scratch,
+        Command.Move { direction: Direction.Left count: 1 extend: no })
+    run(^editor,
+        ^scratch,
+        Command.Move { direction: Direction.Right count: 1 extend: no })
+    run(^editor, ^scratch, Command.Backspace)
+    assert entry.text.text() == """
+        impl Shape {
+            area :: fn(self: ^Self,
+        }
+        """
+    -- Traits take a receiver too, past nested and closed blocks.
+    load(entry, """
+        Shape :: trait {
+            on yes => { }
+            area :: fn
+        }
+        """)
+    view.selection.collapse(49)
+    run(^editor, ^scratch, Command.InsertText("("))
+    assert entry.text.text() == """
+        Shape :: trait {
+            on yes => { }
+            area :: fn(self: ^Self, 
+        }
+        """
+    -- Not outside impl or trait blocks, after other words, or in comments.
+    others := [
+        "main :: fn",
+        "impl Shape { }\nmain :: fn",
+        "impl Shape {\n    area :: fn () {\n        f :: fn",
+        "impl Shape {\n    -- area :: fn",
+        "impl Shape {\n    area :: defn",
+    ]
+    for other in others {
+        load(entry, other^)
+        view.selection.collapse(other.count)
+        run(^editor, ^scratch, Command.InsertText("("))
+        assert entry.text.text() == scratch.pr($"{other^}(")
+    }
+    -- Other languages are left alone.
+    own(^entry.path, "/shapes.py")
+    load(entry, "impl Shape {\n    area :: fn")
+    view.selection.collapse(27)
+    run(^editor, ^scratch, Command.InsertText("("))
+    assert entry.text.text() == "impl Shape {\n    area :: fn("
 }
 
 test "XML Enter indents after start tags and typing </ closes the open element" {
