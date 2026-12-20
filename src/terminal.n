@@ -1035,22 +1035,25 @@ impl Terminal {
             +"d for full diagnostic", MUTED, MENU_PAPER, inner)
     }
 
-    paint_lsp_issues :: fn (self: ^Self, current: Instant) {
-        on self.width == 0 || self.height == 0 => return
-        full := self.height / 2
-        on full < 4 => full = self.height
+    -- The panel rises from `bottom`: the screen's last row, or the top of the
+    -- message area while a `:` command line is open over it.
+    paint_lsp_issues :: fn (self: ^Self, current: Instant, bottom: usize) {
+        on self.width == 0 || bottom == 0 => return
+        full := bottom / 2
+        on full < 4 => full = bottom
         visible         := leader_slide_rows(full, elapsed(self.editor.lsp_issues_revealed, current).to_ms())
-        top             := self.height - visible
+        top             := bottom - visible
         kept    : usize = 0
 
         for glyph in self.glyphs {
-            on glyph.y < top => {
+            on glyph.y < top ||
+                glyph.y >= bottom => {
                 self.glyphs[kept] = glyph^
                 kept += 1
             }
         }
         self.glyphs.resize_undefined_to(kept)
-        for y in [top .. self.height] {
+        for y in [top .. bottom] {
             for x in [0.as(usize) .. self.width] {
                 self.set(x, y, ' '.as(u32), INK, MENU_PAPER)
             }
@@ -1944,7 +1947,7 @@ impl Terminal {
         on editor.git_help => self.paint_git_help()
         on editor.prompt_kind == 'R'.as(u32) => self.paint_rename_entry()
         on editor.renaming.previewing => self.paint_rename()
-        on editor.lsp_issues => self.paint_lsp_issues(now())
+        on editor.lsp_issues => self.paint_lsp_issues(now(), on editor.prompt_kind != 0 { yes => height - message_height else => height })
         -- Invalidate an old composite only when its text/colour/position changes.
         -- Otherwise std.term must leave its base cell clean for the overlay.
         for previous in self.previous_glyphs {
@@ -2839,6 +2842,26 @@ test "LSP lifecycle stays visible in compact and wide status lines" {
             assert found
         }
     }
+}
+
+test "a command line opened over the diagnostics panel stays visible below it" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    terminal.editor.open_lsp_issues()
+    terminal.editor.lsp_issues_revealed = 0
+    terminal.paint(40, 16)
+    assert terminal.cells[15 * 40].paper == MENU_PAPER
+    terminal.editor.prompt_open(':'.as(u32), initial = "m")
+    terminal.paint(40, 16)
+    -- The panel ends above the message area; the last row shows the prompt.
+    assert terminal.cells[8 * 40 + 2].rune == 'D'.as(u32)
+    assert terminal.cells[8 * 40].paper == MENU_CAP
+    assert terminal.cells[14 * 40].paper == MENU_PAPER
+    assert terminal.cells[15 * 40].rune == ':'.as(u32)
+    assert terminal.cells[15 * 40 + 1].rune == 'm'.as(u32)
+    assert terminal.cells[15 * 40].paper != MENU_PAPER
 }
 
 test "LSP issues overlay wraps failures and preserves pane geometry across resizes" {

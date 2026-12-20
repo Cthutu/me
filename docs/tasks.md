@@ -5,6 +5,19 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T89 — `:` commands with the diagnostics panel open — done
+
+Matt asked on 20 December 2026 to be able to enter `:` commands while the
+Diagnostics or Output panel is showing.
+
+- `:` (as a key event or a plain character) opens the command line while the
+  panel is open. The panel stays open and ends above the message area, so the
+  command line and its completions remain visible. The command line owns the
+  keyboard until it runs or is cancelled; Escape cancels it first, and a
+  second Escape closes the panel. Other keys keep their panel behaviour.
+- Native: `: opens the command line while the diagnostics panel stays open`,
+  `a command line opened over the diagnostics panel stays visible below it`.
+
 ## T88 — F5/F7 with the diagnostics panel open — done
 
 Matt asked on 20 December 2026 (from `features.md`) for F5 and F7 to work

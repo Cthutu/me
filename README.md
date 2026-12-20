@@ -174,7 +174,7 @@ shorter mode badge; wide panes also show diagnostic counts. Retry `gd` or F12
 once `LSP` is ready. Use `Space d d` or `:diagnostics` to open the Diagnostics
 panel. It slides up from the bottom and shows server state, failure details or
 current diagnostics. Up/Down, PageUp/PageDown and Home/End scroll; Escape closes
-it. F5 and F7 still run and build while it is open, replacing it with Output. Long messages wrap, and the panel updates as diagnostics arrive. Opening is
+it. F5 and F7 still run and build while it is open, replacing it with Output. Typing `:` opens the command line below it without closing it; Escape cancels the command line first and then closes the panel. Long messages wrap, and the panel updates as diagnostics arrive. Opening is
 manual. Diagnostic location labels use decoded local filenames. `Space d n`
 (also F8) / `Space d p` jump through current diagnostics in filename/position
 order, wrapping at the ends. These jumps join Alt+Left/Right cursor history;
@@ -951,7 +951,7 @@ environment and receive literal filename arguments, including spaces.
 The Output overlay captures both output streams and shows the command and exit
 code. Escape hides it while the command continues; `:output` reopens it. Ctrl+G
 inside Output stops the command. F5 and F7 work while Output is showing, so a
-finished command can be rerun without closing it. Only one command runs at a time, and captured
+finished command can be rerun without closing it. `:` commands can be entered while it shows, too. Only one command runs at a time, and captured
 output is limited to 4 MiB. Commands receive EOF on standard input; interactive
 programs need a separate terminal. `:run` and `:build` alias F5 and F7.
 

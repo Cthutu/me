@@ -5545,7 +5545,18 @@ impl Editor {
             on self.assist_ui.kind == 'h'.as(u32) => self.cancel_assistance()
         }
         on key.action != TermKeyAction.Release => self.diagnostic_popup.clear()
-        on self.lsp_issues => {
+        -- A `:` command line opened over the Diagnostics or Output panel
+        -- takes the keyboard until it is run or cancelled (Matt, 20 December
+        -- 2026); the panel stays open behind it.
+        on self.lsp_issues &&
+            self.prompt_kind == 0 => {
+            on key.action != TermKeyAction.Release &&
+                key.character == ':'.as(u32) &&
+                (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) == 0 => {
+                self.suppress_character = yes
+                self.prompt_open(':'.as(u32))
+                return
+            }
             -- F5 and F7 rerun or rebuild without closing the Diagnostics or
             -- Output panel, so they can be pressed repeatedly (Matt, 20
             -- December 2026).
@@ -5978,9 +5989,11 @@ impl Editor {
             return
         }
         self.diagnostic_popup.clear()
-        on self.lsp_issues => {
+        on self.lsp_issues &&
+            self.prompt_kind == 0 => {
             on self.output_visible && rune == 7 => self.output_job.cancel()
             on rune == 27 => self.lsp_issues = no
+            on rune == ':'.as(u32) => self.prompt_open(':'.as(u32))
             return
         }
         on rune == 17 => return
@@ -10278,6 +10291,41 @@ test "F5 and F7 run and build while the diagnostics panel stays open" {
         assert editor.lsp_issues && editor.message.count == 0
     }
     editor.key(^scratch, { scan_code: TermScanCode.Escape ... })
+    assert !editor.lsp_issues
+}
+
+test ": opens the command line while the diagnostics panel stays open" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    -- Enhanced terminals send `:` as a key event with its character.
+    editor.open_lsp_issues()
+    editor.key(^scratch, { character: ':'.as(u32) ... })
+    editor.character(^scratch, ':'.as(u32))
+    assert editor.lsp_issues && editor.prompt_kind == ':'.as(u32)
+    assert bytes_text(editor.prompt) == ""
+    for rune in "m xml" {
+        editor.character(^scratch, rune^.as(u32))
+    }
+    assert bytes_text(editor.prompt) == "m xml"
+    editor.key(^scratch,
+               { scan_code: TermScanCode.Enter character: 13.as(u32) ... })
+    editor.character(^scratch, 13)
+    assert editor.lsp_issues && editor.prompt_kind == 0
+    assert editor.workspace.active_document().file_mode() == FileMode.Xml
+    -- Traditional terminals send `:` only as a character. Escape cancels the
+    -- command line first and then closes the panel.
+    editor.character(^scratch, ':'.as(u32))
+    assert editor.lsp_issues && editor.prompt_kind == ':'.as(u32)
+    escape := TermKeyEvent { scan_code: TermScanCode.Escape character: 27.as(u32) ... }
+    editor.key(^scratch, escape)
+    editor.character(^scratch, 27)
+    assert editor.lsp_issues && editor.prompt_kind == 0
+    editor.key(^scratch, escape)
+    editor.character(^scratch, 27)
     assert !editor.lsp_issues
 }
 
