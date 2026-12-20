@@ -2702,10 +2702,11 @@ impl Editor {
         self.tell("Buffer killed")
     }
 
-    -- Ctrl+W: close the focused pane without killing or saving its buffer, so
-    -- unsaved work stays available in the buffer list. Like Space w c, the
-    -- final pane stays open and switches to a fresh unnamed buffer. It works
-    -- from Insert too, leaving the surviving view in Normal.
+    -- Close the focused pane without killing or saving its buffer, so unsaved
+    -- work stays available in the buffer list. As with Space w c, the final
+    -- pane stays open and switches to a fresh unnamed buffer; Ctrl+W instead
+    -- closes the final pane's buffer (`close_pane_or_buffer`). It works from
+    -- Insert too, leaving the surviving view in Normal.
     pub close_pane :: fn (self: ^Self) {
         -- Associated control text from the key event must not reach the view
         -- that takes focus after the close.
@@ -2720,6 +2721,27 @@ impl Editor {
         self.highlights = no
         self.active_match = nil
         self.changed()
+    }
+
+    -- Ctrl+W in the final pane closes its buffer instead (T97): the most
+    -- recently used other buffer takes its place, and a fresh unnamed buffer
+    -- appears only once the session's last buffer has been closed. Unsaved
+    -- work asks Y/N first, as Space b k does. A lone fresh unnamed buffer is
+    -- left alone rather than replaced by another.
+    pub close_pane_or_buffer :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        self.workspace.panes.ensure(self.workspace.surface.view_id)
+        on self.workspace.panes.focused != 0 => {
+            self.close_pane()
+            return
+        }
+        entry := self.workspace.active_document()
+        on self.workspace.documents.count == 1 &&
+            entry.path.count == 0 &&
+            entry.text.text().count == 0 => {
+            self.close_pane()
+            return
+        }
+        self.close_buffer(scratch, force = no, normalise = yes)?
     }
 
     show_close_confirmation :: fn (self: ^Self, scratch: ^arena) {
@@ -4524,7 +4546,7 @@ impl Editor {
             }
 
             ClosePane => {
-                self.close_pane()
+                self.close_pane_or_buffer(scratch)?
                 return
             }
 
@@ -9003,15 +9025,60 @@ test "Ctrl W closes the focused pane and keeps its buffer open" {
     assert bytes_text(editor.workspace.active_document().path) == "/beta.txt"
     assert editor.workspace.active_document().text.text() == "B"
     assert editor.workspace.active_view().interaction.state == Interaction.Normal
-    -- The final pane stays open on a fresh unnamed buffer; the others remain.
+    -- In the final pane Ctrl+W closes the buffer, so unsaved work asks first.
     editor.character(^scratch, 23)
-    assert pane_count(^editor) == 1 && !editor.close_pending
-    assert editor.workspace.documents.count == 3
+    assert pane_count(^editor) == 1 && editor.close_pending
+    assert editor.workspace.documents.count == 2
+    editor.character(^scratch, 'n'.as(u32))
+    assert !editor.close_pending && editor.workspace.documents.count == 2
+    assert editor.workspace.active_document().text.text() == "B"
+}
+
+test "Ctrl W in the final pane shows the previous buffer and makes an unnamed one only after the last" {
+    scratch : arena
+    defer scratch.done()
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    -- A non-empty file, then an empty named file such as a new main.n.
+    for name in ["/other.n", "/main.n"] {
+        editor.workspace.add_empty()
+        own(^editor.workspace.active_document().path, name^)
+        editor.workspace.active_document().disk_exists = yes
+    }
+    on editor.workspace.documents[0].text.load("content") {
+        _success => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    own(^editor.workspace.documents[0].disk, "content")
+    assert !editor.workspace.documents[0].modified()
+    ctrl_w :: TermKeyEvent {
+        scan_code : W
+        action    : Press
+        modifiers : TERM_MOD_CONTROL
+        character : 23.as(u32)
+        ...
+    }
+    editor.key(^scratch, ctrl_w)
+    editor.character(^scratch, 23)
+    assert !editor.close_pending && editor.workspace.documents.count == 1
+    assert bytes_text(editor.workspace.active_document().path) == "/other.n"
+    -- Closing the session's last buffer leaves one fresh unnamed buffer.
+    editor.key(^scratch, ctrl_w)
+    editor.character(^scratch, 23)
+    assert editor.workspace.documents.count == 1
     assert editor.workspace.active_document().path.count == 0
-    assert editor.workspace.documents[1].text.text() == "B"
-    -- Closing an already fresh, empty unnamed final pane does nothing.
+    assert editor.workspace.active_document().text.text().count == 0
+    assert editor.workspace.active_view().interaction.state == Interaction.Normal
+    -- Closing that lone fresh unnamed buffer changes nothing.
+    editor.key(^scratch, ctrl_w)
     editor.character(^scratch, 23)
-    assert pane_count(^editor) == 1 && editor.workspace.documents.count == 3
+    assert editor.workspace.documents.count == 1
+    assert editor.workspace.active_document().path.count == 0
 }
 
 test {

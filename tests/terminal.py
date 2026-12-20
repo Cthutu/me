@@ -2355,7 +2355,9 @@ def pane_controls(binary, folder):
 
 def pane_ctrl_w(binary, folder):
     # Ctrl+W closes the focused pane; its buffer, unsaved work included, stays
-    # open. The final pane stays open on a fresh unnamed buffer.
+    # open. In the final pane it closes the buffer instead (T97), showing the
+    # previous buffer, and only the session's last buffer leaves a fresh
+    # unnamed one.
     (folder / "alpha.txt").write_bytes(b"ALPHA")
     (folder / "beta.txt").write_bytes(b"BETA")
     with Session(binary, folder, "-r", "alpha.txt") as session:
@@ -2367,18 +2369,23 @@ def pane_ctrl_w(binary, folder):
         shown = screen(session)
         assert shown.splitlines()[0].count(b"BETA") == 1, shown
         assert b"UNSAVEDBETA" in shown and b"Discard unsaved changes" not in shown, shown
-        # Associated control text must not close the remaining pane as well.
+        # Associated control text must not answer the final pane's question.
         session.send(b"\x1b[119;5;23u\x1b[119;5:3u")
         shown = screen(session)
-        assert b"UNSAVEDBETA" not in shown and b"[unnamed]" in shown, shown
+        assert b"UNSAVEDBETA" in shown and b"Discard unsaved changes" in shown, shown
+        session.send("y")
+        shown = screen(session)
+        assert b"ALPHA" in shown and b"[unnamed]" not in shown, shown
         session.send(",")
-        assert b"3/3" in screen(session), "closing a pane killed a buffer"
+        assert b"1/1" in screen(session), screen(session)
         session.send(b"\x1b", 0.15)
+        session.send(b"\x17")  # the session's last buffer: fresh unnamed
+        shown = screen(session)
+        assert b"ALPHA" not in shown and b"[unnamed]" in shown, shown
         session.send(b"\x17")  # fresh empty unnamed final pane: nothing to do
         session.send(",")
-        assert b"3/3" in screen(session), screen(session)
+        assert b"1/1" in screen(session), screen(session)
         session.send(b"\x1b", 0.15)
-        session.command("kill!")
         session.quit()
     assert (folder / "alpha.txt").read_bytes() == b"ALPHA"
     assert (folder / "beta.txt").read_bytes() == b"BETA"

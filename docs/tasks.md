@@ -16,6 +16,19 @@ directly when there is only one option.
 - Native: `Ctrl+Space inserts a sole completion candidate but trigger lists
   still show`.
 
+## T97 — Ctrl+W in the final pane closes its buffer — done
+
+Matt reported on 20 December 2026 that Ctrl+W on an empty named file (with
+another file open) made a new unnamed buffer instead of showing the other file;
+a new unnamed buffer should only appear once the session's last buffer closes.
+
+- In the final pane Ctrl+W now closes the buffer (Y/N for unsaved work, as
+  Space b k) and shows the most recently used other buffer; closing the last
+  buffer leaves one fresh unnamed buffer. Split panes still just close the pane.
+  Space w c is unchanged. Refines T72.
+- Native: `Ctrl W in the final pane shows the previous buffer and makes an
+  unnamed one only after the last`; updated T72 test. PTY: `pane_ctrl_w`.
+
 ## T96 — Fill in the method receiver after `fn (` — done
 
 Matt asked on 20 December 2026 for typing `fn (` inside an `impl` block to fill
