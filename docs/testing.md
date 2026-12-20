@@ -1,5 +1,12 @@
 # Test cadence
 
+## T95 — Yank clears the selection — 20 December 2026 (Linux, native + focussed PTY)
+
+`just check` passes and all 394 native tests pass, including the new
+`y clears the selection and reports how many characters it yanked` and the
+updated selection-lifecycle test. Focussed PTY checks `selection_units` and
+`normal_delete` pass on the debug binary.
+
 ## T93 — Selections include the caret's grapheme — 20 December 2026 (Linux, broad PTY run)
 
 `just check` passes and all 389 native tests pass (after rebasing onto T89–T92), including the new `src.view`

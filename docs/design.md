@@ -1008,7 +1008,7 @@ navigation assigns `l` to right movement and moves line selection to `q`.
 
 | Key | Action |
 | --- | --- |
-| `y` | Yank/copy the selection, preserving it |
+| `y` | Yank/copy the selection, then clear it and report the character count (T95) |
 | `x` | Cut the selection; leave the caret at the deletion point |
 | `v` | Paste, respecting characterwise versus linewise content |
 | `c` | Delete selection as one operation, then enter Insert |

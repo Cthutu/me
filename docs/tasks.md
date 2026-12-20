@@ -5,6 +5,18 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T95 — Yank clears the selection and reports its size — done
+
+Matt asked on 20 December 2026 for `y` to clear the selection after yanking and
+show a status message saying how many characters were yanked.
+
+- `y` copies the selection, collapses it to the grapheme under the caret (as
+  Escape does) and reports `Yanked N characters` (`Yanked 1 character` for one).
+  Characters are graphemes, so a CR LF line ending counts as one. Cut and paste
+  are unchanged.
+- Native: `y clears the selection and reports how many characters it yanked`,
+  plus the updated selection-lifecycle test.
+
 ## T94 — Open file locations from Output — done
 
 Matt asked on 20 December 2026 for filenames in the diagnostics/Output panel to

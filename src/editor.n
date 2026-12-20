@@ -5063,7 +5063,24 @@ impl Editor {
                         }
                     }
 
+                    -- Yanking leaves Normal with an empty selection at the
+                    -- grapheme under the caret, as Escape does, and reports
+                    -- how many graphemes it copied (T95).
                     else => {
+                        text  := doc.text()
+                        count := 0.as(usize)
+                        at    := view.selection.start()
+
+                        for at < view.selection.end() {
+                            at    = next_character(text, at)
+                            count += 1
+                        }
+                        view.selection.collapse(view.caret(doc))
+                        view.linewise = no
+                        self.tell(on count == 1 {
+                            yes   => "Yanked 1 character"
+                            else  => scratch.pr($"Yanked {count} characters")
+                        })
                     }
                 }
             }
@@ -10176,6 +10193,38 @@ test {
 
 }
 
+test "y clears the selection and reports how many characters it yanked" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("aé\r\nb") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    -- Graphemes are counted, so `é` and CR LF are one character each.
+    view.selection = { anchor: 0 active: 5 unit: SelectionUnit.Character }
+    repeat_keys(^editor, ^scratch, "y")
+    assert bytes_text(editor.clipboard.bytes) == "aé\r\n"
+    assert view.selection.empty() && view.selection.unit == SelectionUnit.None
+    assert view.selection.active == 3 && !view.linewise
+    assert bytes_text(editor.message) == "Yanked 3 characters"
+    view.selection = { anchor: 5 active: 6 unit: SelectionUnit.Character }
+    repeat_keys(^editor, ^scratch, "y")
+    assert bytes_text(editor.clipboard.bytes) == "b"
+    assert view.selection.empty() && view.selection.active == 5
+    assert bytes_text(editor.message) == "Yanked 1 character"
+    assert doc.text() == "aé\r\nb"
+}
+
 test {
 
     exercise_selection_lifecycle :: fn () -> void\string {
@@ -10207,11 +10256,14 @@ test {
         assert editor.workspace.views[1].interaction.selection.unit == SelectionUnit.Word
         repeat_keys(^editor, ^scratch, "vHy")
         assert bytes_text(editor.clipboard.bytes) == "one two" && !editor.clipboard.linewise
-        assert editor.workspace.active_view().interaction.selection.unit == SelectionUnit.Line
-        -- Escape leaves the caret on the final selected grapheme (T93).
-        editor.execute(^scratch, Command.Escape)?
+        -- Yanking clears the selection, leaving the caret on the final
+        -- selected grapheme as Escape would, and reports the count (T95).
+        assert editor.workspace.active_view().interaction.selection.empty()
         assert editor.workspace.active_view().interaction.selection.active == 6
         assert editor.workspace.active_view().interaction.selection.unit == SelectionUnit.None
+        assert bytes_text(editor.message) == "Yanked 7 characters"
+        editor.execute(^scratch, Command.Escape)?
+        assert editor.message.count == 0
         editor.workspace.active_view().interaction.place(doc, 0, no)
         -- Leaving an empty word selection must be recorded even though neither
         -- endpoint nor the interaction state changes.
@@ -11669,6 +11721,7 @@ test "Ctrl+. asks for code actions in Insert and applies them without leaving In
     assert editor.workspace.active_document().text.text() == """
         main : fn () {}
         """
+
     assert editor.actions.stage == CodeActionStage.Listing
     assert action_test_has(action_test_sent(^editor, ^scratch), "\"method\":\"text"
         +"Document/codeAction\"")
@@ -11681,6 +11734,7 @@ test "Ctrl+. asks for code actions in Insert and applies them without leaving In
     assert editor.workspace.active_document().text.text() == """
         main :: fn () {}
         """
+
     view = ^editor.workspace.active_view().interaction
     assert view.state == Interaction.Insert && view.selection.active == 10
     assert editor.actions.stage == CodeActionStage.Idle
