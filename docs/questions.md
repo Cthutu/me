@@ -13,6 +13,10 @@ new user agreements and remain open to hands-on feedback.
 
 ## Latest decisions
 
+- T97: Matt asked on 20 December 2026 for Ctrl+W to show the other open file, with
+  a new unnamed buffer only after the session's last buffer closes. In the final
+  pane Ctrl+W now closes the buffer; split panes keep T72.
+
 - T72: Matt asked on 15 December 2026 for ordinary Ctrl+W to close the pane, not
   the buffer, reversing T45. Picker Ctrl+W is unchanged.
 

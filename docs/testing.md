@@ -1,5 +1,12 @@
 # Test cadence
 
+## T97 — Ctrl+W in the final pane — 20 December 2026 (Linux, native + focussed PTY)
+
+Native `--filter "Ctrl W"`: 5 pass. PTY on the debug build: `pane_ctrl_w`,
+`buffer_commands`, `buffer_picker*`, `buffer_kill` and `pane_controls` pass;
+`language_tools_and_doctor` was skipped because optional tools are missing. The
+full suites were not run.
+
 ## T95 — Yank clears the selection — 20 December 2026 (Linux, native + focussed PTY)
 
 `just check` passes and all 394 native tests pass, including the new

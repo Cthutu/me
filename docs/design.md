@@ -78,7 +78,8 @@ version-manager configuration lookup or installation-directory fallback is used.
 ## Doctor report lifecycle — agreed 8 December 2026
 
 Doctor reports are read-only and non-savable. Space b k and :kill close them immediately
-(T72 made ordinary Ctrl+W close the pane instead).
+(T72 made ordinary Ctrl+W close the pane instead; in the final pane it closes the
+report again since T97).
 Selection, navigation, search and copy remain available. Save-all skips reports;
 recovered reports retain their presentation and restrictions.
 
@@ -472,7 +473,8 @@ proposed overlay stack, asynchronous discovery or pane destinations.
 Outside popups, Ctrl+W closes the focused pane, retaining its buffer and all
 other panes' buffers and navigation state. It enters Normal, including from
 Insert, and keeps the final pane open. Unsaved work is retained. This supersedes
-the original active-buffer deletion binding (T5b).
+the original active-buffer deletion binding (T5b). In the final pane it closes
+the buffer instead (T97).
 
 Ctrl+W removes the highlighted buffer when the buffer picker is open, only when saved. No matches means no action. Keep the picker
 open after success or refusal, retaining query/caret and selecting the same result
@@ -1648,7 +1650,8 @@ buffer, including unsaved work, and leave other panes' buffers, selections and
 scrolling intact. Keep the final pane open. Both legacy control bytes and enhanced
 key reports work; paired text and releases cannot close a second pane.
 The buffer popup retains its selected-buffer deletion and dirty-buffer refusal;
-`:kill[!]` remains explicit buffer deletion.
+`:kill[!]` remains explicit buffer deletion. T97 changes the final pane only:
+Ctrl+W there closes the buffer.
 
 
 ## 31. New unnamed buffer shortcut (T5c)
@@ -2618,7 +2621,18 @@ it has F12's count rejection and release handling, while Ctrl/Alt combinations
 with F12 and Shift with F2/F5/F7/F8 stay unbound.
 
 
+## Ctrl+W in the final pane closes its buffer — T97, 20 December 2026
+
+Matt reported that Ctrl+W on an empty named file, with another file open, made a
+new unnamed buffer instead of showing the other file. An unnamed buffer should
+appear only when the session's last buffer closes. In the final pane Ctrl+W
+therefore closes the buffer, asking Y/N about unsaved work as Space b k does, and
+shows the most recently used other buffer. A lone fresh, empty unnamed buffer is
+unchanged. Split panes keep the T72 behaviour, and Space w c is unchanged.
+
 ## Ctrl+W closes the pane — T72, 15 December 2026
+
+The final-pane behaviour below is superseded by T97 (above) for Ctrl+W.
 
 Matt reported Ctrl+W closing the buffer as a bug: it should close the panel.
 Ordinary Ctrl+W, from Normal or Insert, now performs the Space w c pane close

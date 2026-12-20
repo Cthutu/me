@@ -169,7 +169,7 @@ these letters remain literal text in Insert and prompts.
 | Space w w                           | Pick a file, then open it in a new automatic split                                                                                                                              |
 | Space h/j/k/l or Space + cursor key | Focus the neighbouring pane without wrapping                                                                                                                                    |
 | Normal Space g g / `:git`           | Open or refresh the `*git*` status buffer (see [Git mode](#git-mode))                                                                                                           |
-| Ctrl+W                              | Close the pane, keeping its buffer (as Space w c); in the buffer picker, remove the highlighted saved buffer                                                                    |
+| Ctrl+W                              | Close the pane, keeping its buffer; in the final pane, close the buffer; in the buffer picker, remove the highlighted saved buffer                                              |
 
 In Normal mode, `gd` or F12 goes to the definition under the cursor in a named
 Nerd buffer. Alt+Left/Right move backwards/forwards through jump positions.
@@ -430,11 +430,14 @@ buffer, that row is selected instead.
   or merely moving the selection does not. Each buffer keeps its own
   view/history.
 
-**Ctrl+W closes the focused pane**, like Space w c, without killing or saving
-its buffer: unsaved work stays in the buffer list. The final pane stays open
-with a fresh unnamed buffer; an already fresh, empty unnamed final pane is left
-as it is. This also works from Insert and enters Normal. Use Space b k or `:kill`
-to close a buffer.
+**Ctrl+W closes the focused pane** when the window is split, without killing or
+saving its buffer: unsaved work stays in the buffer list. In the final pane it
+closes the buffer instead, asking Y/N about unsaved work, and shows the most
+recently used other buffer. A fresh unnamed buffer appears only after closing the
+session's last buffer; a lone fresh, empty unnamed buffer is left as it is. This
+also works from Insert and enters Normal. Space w c never closes a buffer: in the
+final pane it switches to a fresh unnamed one. Use Space b k or `:kill` to close a
+buffer in any pane.
 
 Inside the buffer picker, **Ctrl+W removes the highlighted saved buffer**.
 With no matches it does nothing. The picker stays open after a close or refusal,
