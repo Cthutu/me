@@ -5,6 +5,23 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T99 — Open files in the running ME from its shell — done
+
+Matt asked on 20 December 2026 whether `me file` in ME's shell mode could open
+the file in the current session, and approved the socket design (see design
+§"Opening files from ME's shell — T99").
+
+- `src/remote.n` holds the transport, messages and command-line side; the editor
+  places files and releases `--wait`. The Windows named pipe is written but has
+  not been compiled or run on Windows.
+- Native: `remote requests keep awkward paths and wait for their final field`,
+  `files named by me in the shell open in the pane used before it`, `me --wait
+  finishes when its buffers are killed and errors keep the shell focused`, `a
+  file opened from a lone terminal pane is placed beside it`. PTY:
+  `shell_open_files`, which includes a real `git commit`.
+- Needs the Nerd fixes for a platform block after a constant and for `on`
+  arguments to dynamic-array methods.
+
 ## T98 — Ctrl+Space inserts a sole completion candidate — done
 
 Matt asked on 20 December 2026 for Ctrl+Space completion to complete the word

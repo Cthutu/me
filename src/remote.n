@@ -1,0 +1,621 @@
+-- Opening files in a running ME (T99). ME gives the shells it starts a private
+-- endpoint name in ME_SOCKET; `me file` typed there sends its paths to that ME
+-- and exits instead of starting a nested editor. Linux uses a Unix-domain
+-- socket and Windows a named pipe. This module owns the transport, the messages
+-- and the command-line side; the editor decides where the files open.
+--
+-- Every field ends with a NUL. A request is REMOTE_PROTOCOL, "open" or "wait",
+-- absolute paths, then an empty field. A reply is any number of `!message`
+-- errors, `.` once the files have been handled, and `=` when the command may
+-- exit, which for "wait" is when the files it opened have been closed.
+use native
+use std.text
+use workspace
+
+on "linux" {
+
+    use os.linux
+
+}
+
+on "windows" {
+
+    use os.windows
+    use windows_process
+
+}
+
+pub REMOTE_VARIABLE :: "ME_SOCKET"
+
+-- Git started from ME's shell edits messages in ME and waits for them.
+pub REMOTE_GIT_EDITOR :: "me --wait"
+
+REMOTE_PROTOCOL :: "ME1"
+REMOTE_LIMIT    :: 1048576
+REMOTE_CLIENTS  :: 64
+NO_HANDLE       :: -1
+
+on "linux" {
+
+    AF_UNIX       :: 1
+    SOCK_STREAM   :: 1
+    SOCK_NONBLOCK :: 0x800
+    SOCK_CLOEXEC  :: 0x80000
+    MSG_NOSIGNAL  :: 0x4000
+    NOT_READY     :: 11
+
+    UnixAddress :: plex #c {
+        family u16
+        path   [108]u8
+    }
+
+    -- The kernel limits socket paths to 107 bytes and a terminator.
+    unix_address :: fn (path: string) -> UnixAddress\string {
+        address : UnixAddress
+        on path.count == 0 ||
+            path.count >= address.path.count => return "its socket path is too "
+            +"long"!
+        address.family = AF_UNIX
+        for index, byte in path {
+            address.path[index] = byte^
+        }
+        return address
+    }
+
+    endpoint_name :: fn (scratch: ^arena) -> string\string {
+        pid     := syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
+        runtime := environment(scratch, "XDG_RUNTIME_DIR")
+
+        on runtime.count > 0 => return scratch.pr($"{runtime}/me-{pid}.sock")
+        home := environment(scratch, "HOME")
+        on home.count == 0 => return "XDG_RUNTIME_DIR and HOME are unset"!
+        config := scratch.pr($"{home}/.config")
+        folder := scratch.pr($"{config}/me")
+
+        on !make_directory(scratch, config) ||
+            !make_directory(scratch, folder) => return "its socket folder "
+            +"cannot be created"!
+        return scratch.pr($"{folder}/me-{pid}.sock")
+    }
+
+    open_socket :: fn (flags: i32) -> i32 {
+        return syscall(SYS_SOCKET, AF_UNIX, (SOCK_STREAM | SOCK_CLOEXEC | flags).as(u64), 0, 0, 0, 0).as(i32)
+    }
+
+    create_listener :: fn (_scratch: ^arena, name: string) -> isize\string {
+        address := unix_address(name)?
+        socket  := open_socket(SOCK_NONBLOCK)
+
+        on socket < 0 => return "a socket cannot be created"!
+        success := no
+        defer on !success => {
+            _ := sys_close(socket)
+        }
+        -- Only a dead ME can have left a socket carrying this process ID.
+        _ := sys_unlink(name.cstr())
+
+        on syscall(SYS_BIND, socket.as(u64), (^address).as(usize).as(u64), UnixAddress.size.as(u64), 0, 0, 0).as(i64) < 0 => return "its socket cannot be created"!
+        on syscall(SYS_CHMOD, name.cstr().as(usize).as(u64), 0x180, 0, 0, 0, 0).as(i64) < 0 ||
+            syscall(SYS_LISTEN, socket.as(u64), 16, 0, 0, 0, 0).as(i64) < 0 => {
+            _ := sys_unlink(name.cstr())
+            return "its socket cannot accept requests"!
+        }
+        success = yes
+        return socket.as(isize)
+    }
+
+    accept_client :: fn (_scratch : ^arena,
+                         _name    : string,
+                         listener : ^isize) -> ?isize {
+        socket := syscall(SYS_ACCEPT4, listener^.as(u64), 0, 0, (SOCK_NONBLOCK | SOCK_CLOEXEC).as(u64), 0, 0).as(i64)
+        on socket < 0 => return nil
+        return socket.as(isize)
+    }
+
+    -- Nil when nothing is listening there any more.
+    pub connect_endpoint :: fn (_scratch: ^arena, name: string) -> ?isize {
+        on unix_address(name) {
+            address => {
+                socket := open_socket(0)
+                on socket < 0 => return nil
+                on syscall(SYS_CONNECT, socket.as(u64), (^address).as(usize).as(u64), UnixAddress.size.as(u64), 0, 0, 0).as(i64) < 0 => {
+                    _ := sys_close(socket)
+                    return nil
+                }
+                return socket.as(isize)
+            }
+
+            _error! => return nil
+        }
+    }
+
+    -- Zero means nothing is available yet; an error means the peer has gone.
+    pub receive_bytes :: fn (handle: isize, buffer: []u8) -> usize\string {
+        count := sys_read(handle.as(i32), buffer.data.as(^void), buffer.count)
+        on count > 0 => return count.as(usize)
+        on count < 0 &&
+            (last_error() == NOT_READY || last_error() == EINTR) => return 0
+        return "Connection closed"!
+    }
+
+    pub send_bytes :: fn (handle: isize, bytes: []u8) -> usize\string {
+        count := syscall(SYS_SENDTO, handle.as(u64), bytes.data.as(usize).as(u64), bytes.count.as(u64), MSG_NOSIGNAL, 0, 0).as(i64)
+        on count >= 0 => return count.as(usize)
+        on last_error() == NOT_READY || last_error() == EINTR => return 0
+        return "Connection closed"!
+    }
+
+    pub close_handle :: fn (handle: isize) {
+        _ := sys_close(handle.as(i32))
+    }
+
+    remove_endpoint :: fn (name: string) {
+        _ := sys_unlink(name.cstr())
+    }
+
+}
+
+on "windows" {
+
+    ffi "kernel32" {
+        ConnectNamedPipe        (pipe: HANDLE, overlapped: ^void) -> i32
+        WaitNamedPipeW          (name: ^u16, timeout: u32) -> i32
+        SetEnvironmentVariableW (name: ^u16, value: ^u16) -> i32
+    }
+    PIPE_DUPLEX         :: 3
+    PIPE_FIRST_INSTANCE :: 0x80000
+    -- Byte stream, nonblocking, local clients only.
+    PIPE_MODE       :: 1 | 8
+    PIPE_INSTANCES  :: 255
+    ERROR_NO_DATA   :: 232
+    ERROR_PIPE_BUSY :: 231
+    ERROR_CONNECTED :: 535
+
+    -- The variable holds a bare name: Git Bash may rewrite values that look
+    -- like paths.
+    endpoint_name :: fn (scratch: ^arena) -> string\string {
+        return scratch.pr($"me-open-{GetCurrentProcessId()}")
+    }
+
+    pipe_path :: fn (scratch: ^arena, name: string) => wide(scratch, scratch.pr($"\\\\.\\pipe\\{name}"))
+
+    create_instance :: fn (scratch: ^arena, name: string, first: bool) -> isize {
+        access : u32 = PIPE_DUPLEX
+        on first => access = PIPE_DUPLEX | PIPE_FIRST_INSTANCE
+        handle := CreateNamedPipeW(pipe_path(scratch, name),
+                                   access,
+                                   PIPE_MODE,
+                                   PIPE_INSTANCES,
+                                   65536,
+                                   65536,
+                                   0,
+                                   nil)
+        on handle.as(usize) == INVALID_HANDLE_VALUE => return NO_HANDLE
+        -- Nonblocking: this only starts listening.
+        _ := ConnectNamedPipe(handle, nil)
+
+        return handle.as(isize)
+    }
+
+    create_listener :: fn (scratch: ^arena, name: string) -> isize\string {
+        handle := create_instance(scratch, name, yes)
+        on handle == NO_HANDLE => return "its named pipe cannot be created"!
+        return handle
+    }
+
+    -- A connected pipe instance becomes the client; a new one takes its place.
+    accept_client :: fn (scratch  : ^arena,
+                         name     : string,
+                         listener : ^isize) -> ?isize {
+        on listener^ == NO_HANDLE => {
+            listener^ = create_instance(scratch, name, no)
+            return nil
+        }
+        on ConnectNamedPipe(listener^.as(HANDLE), nil) != 0 => return nil
+        error := GetLastError()
+        -- ERROR_NO_DATA is a client that has already gone; reading drops it.
+        on error != ERROR_CONNECTED && error != ERROR_NO_DATA => return nil
+        client := listener^
+        listener^ = create_instance(scratch, name, no)
+        return client
+    }
+
+    pub connect_endpoint :: fn (scratch: ^arena, name: string) -> ?isize {
+        path := pipe_path(scratch, name)
+        for _attempt in [0 .. 50] {
+            handle := CreateFileW(path,
+                                  GENERIC_READ | GENERIC_WRITE,
+                                  0,
+                                  nil,
+                                  OPEN_EXISTING,
+                                  0,
+                                  nil)
+            on handle.as(usize) != INVALID_HANDLE_VALUE => return handle.as(isize)
+            on GetLastError() != ERROR_PIPE_BUSY => return nil
+            _ := WaitNamedPipeW(path, 100)
+        }
+        return nil
+    }
+
+    pub receive_bytes :: fn (handle: isize, buffer: []u8) -> usize\string {
+        received : u32
+        on ReadFile(handle.as(HANDLE), buffer.data.as(^void), buffer.count.as(u32), ^received, nil) != 0 => return received.as(usize)
+        on GetLastError() == ERROR_NO_DATA => return 0
+        return "Connection closed"!
+    }
+
+    pub send_bytes :: fn (handle: isize, bytes: []u8) -> usize\string {
+        written : u32
+        on WriteFile(handle.as(HANDLE), bytes.data.as(^void), bytes.count.as(u32), ^written, nil) == 0 => return "Connection closed"!
+        return written.as(usize)
+    }
+
+    pub close_handle :: fn (handle: isize) {
+        _ := CloseHandle(handle.as(HANDLE))
+    }
+
+    remove_endpoint :: fn (_name: string) {
+    }
+
+    -- Shells inherit ME's own environment on Windows. An empty name removes
+    -- an endpoint inherited from an outer ME.
+    pub publish_endpoint :: fn (scratch: ^arena, name: string) {
+        value : ^u16 = nil
+        on name.count > 0 => {
+            value = wide(scratch, name)
+            _ := SetEnvironmentVariableW(wide(scratch, "GIT_EDITOR"),
+                                         wide(scratch, REMOTE_GIT_EDITOR))
+        }
+        _ := SetEnvironmentVariableW(wide(scratch, REMOTE_VARIABLE), value)
+    }
+
+}
+
+-- One connected command. `waiting` holds the buffer identities it waits for.
+pub RemoteClient :: plex {
+    handle   isize
+    input    [..]u8
+    output   [..]u8
+    waiting  [..]u64
+    answered bool
+    finished bool
+}
+
+impl RemoteClient {
+
+    pub release :: fn (self: ^Self) {
+        close_handle(self.handle)
+        self.input.free()
+        self.output.free()
+        self.waiting.free()
+    }
+
+    field :: fn (self: ^Self, kind: u8, text: string) {
+        self.output.push(kind)
+        for byte in text {
+            on byte^ != 0 => self.output.push(byte^)
+        }
+        self.output.push(0)
+    }
+
+    pub refuse :: fn (self: ^Self, message: string) {
+        self.field('!', message)
+    }
+
+    -- The files have been handled; the command keeps waiting until `finish`.
+    pub answer :: fn (self: ^Self) {
+        self.field('.', "")
+        self.answered = yes
+    }
+
+    pub finish :: fn (self: ^Self) {
+        self.field('=', "")
+        self.finished = yes
+    }
+
+    -- Returns no once the command has gone.
+    poll :: fn (self: ^Self) -> bool {
+        buffer : [4096]u8
+        for _batch in [0 .. 64] {
+            on receive_bytes(self.handle, buffer[..]) {
+                count => {
+                    on count == 0 => break
+                    on self.input.count + count > REMOTE_LIMIT => return no
+                    self.input.append(buffer[..count])
+                }
+
+                _error! => return no
+            }
+        }
+        return self.flush()
+    }
+
+    flush :: fn (self: ^Self) -> bool {
+        on self.output.count == 0 => return yes
+        on send_bytes(self.handle, self.output[..]) {
+            count => {
+                remaining := self.output.count - count
+                for index in [0.as(usize) .. remaining] {
+                    self.output[index] = self.output[count + index]
+                }
+                self.output.resize_undefined_to(remaining)
+                return yes
+            }
+
+            _error! => return no
+        }
+    }
+
+}
+
+-- The running ME's end, opened with its first shell and kept until it quits.
+pub RemoteServer :: plex {
+    open     bool
+    listener isize
+    name     [..]u8
+    clients  [..]RemoteClient
+}
+
+impl RemoteServer {
+
+    pub release :: fn (self: ^Self) {
+        for client in self.clients {
+            client.release()
+        }
+        self.clients.free()
+        on self.open => {
+            on self.listener != NO_HANDLE => close_handle(self.listener)
+            remove_endpoint(bytes_text(self.name))
+        }
+        self.name.free()
+        self.open = no
+    }
+
+    pub start :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        on self.open => return
+        name := endpoint_name(scratch)?
+        self.listener = create_listener(scratch, name)?
+        own(^self.name, name)
+        self.open = yes
+    }
+
+    -- Accepts commands, moves their bytes and forgets those that have gone.
+    pub poll :: fn (self: ^Self, scratch: ^arena) {
+        on !self.open => return
+        for self.clients.count < REMOTE_CLIENTS {
+            on accept_client(scratch, bytes_text(self.name), ^self.listener) {
+                handle  => self.clients.push(RemoteClient { handle ... })
+                else    => break
+            }
+        }
+        index : usize = 0
+        for index < self.clients.count {
+            on self.clients[index].poll() => {
+                index += 1
+                again
+            }
+            self.clients[index].release()
+            for next in [index + 1 .. self.clients.count] {
+                self.clients[next - 1] = self.clients[next]
+            }
+            _ := self.clients.pop()
+        }
+    }
+
+}
+
+pub RemoteRequest :: plex {
+    wait  bool
+    paths []string
+}
+
+-- Nil until the whole request has arrived.
+pub parse_request :: fn (scratch : ^arena,
+                         input   : string) -> ?RemoteRequest\string {
+    fields : [..]string
+    defer fields.free()
+    start  : usize = 0
+    closed         := no
+
+    for index, byte in input {
+        on byte^ != 0 || closed => again
+        on index == start {
+            yes   => closed = yes
+            else  => fields.push(input[start..index])
+        }
+        start = index + 1
+    }
+    on !closed => return nil
+    on fields.count < 2 ||
+        fields[0] != REMOTE_PROTOCOL ||
+        (fields[1] != "open" && fields[1] != "wait") => return "This ME does "
+        +"not understand the request; restart the older ME"!
+    on fields.count == 2 => return "No files to open"!
+    paths := scratch.alloc_array[string](fields.count - 2)
+    for index in [0.as(usize) .. paths.count] {
+        paths[index] = fields[index + 2]
+    }
+    return RemoteRequest { wait: fields[1] == "wait" paths }
+}
+
+pub write_request :: fn (output: ^[..]u8, wait: bool, paths: []string) {
+    output.append(REMOTE_PROTOCOL.as([]u8))
+    output.push(0)
+    output.append((on wait { yes => "wait" else => "open" }).as([]u8))
+    output.push(0)
+    for path in paths {
+        output.append(path^.as([]u8))
+        output.push(0)
+    }
+    output.push(0)
+}
+
+-- `me` inside ME's shell: sends `names` to the ME that owns the shell. Returns
+-- this command's exit status, or nil when no ME answers and a normal editor
+-- should start.
+pub forward_files :: fn (scratch : ^arena,
+                         names   : []string,
+                         wait    : bool,
+                         reset   : bool) -> ?i32 {
+    endpoint := environment(scratch, REMOTE_VARIABLE)
+    on endpoint.count == 0 => return nil
+    handle := on connect_endpoint(scratch, endpoint) {
+        connected  => connected
+        else       => return nil
+    }
+
+    defer close_handle(handle)
+    on reset ||
+        names.count == 0 => {
+        eprn("\x1b[31mME: already running around this shell; use me FILE to open a file there, or me --new to start another ME\x1b[0m")
+        return 2
+    }
+    folder := on cwd(scratch) {
+        path => path
+
+        error! => {
+            eprn($"\x1b[31mME: {error}\x1b[0m")
+            return 2
+        }
+    }
+    project := find_project_folder(scratch, folder)
+    paths   := scratch.alloc_array[string](names.count)
+
+    for index, name in names {
+        on expand_command_path(scratch, name^, project) {
+            expanded => paths[index] = absolute_path(scratch, folder, expanded)
+
+            error! => {
+                eprn($"\x1b[31mME: {error}\x1b[0m")
+                return 2
+            }
+        }
+    }
+    request : [..]u8
+    defer request.free()
+    write_request(^request, wait, paths)
+    sent : usize = 0
+    for sent < request.count {
+        on send_bytes(handle, request[sent..]) {
+            count => sent += count
+
+            _error! => {
+                eprn("\x1b[31mME: the running ME refused the request\x1b[0m")
+                return 2
+            }
+        }
+    }
+    return await_reply(scratch, handle, wait)
+}
+
+await_reply :: fn (scratch: ^arena, handle: isize, wait: bool) -> i32 {
+    reply : [..]u8
+    defer reply.free()
+    buffer : [4096]u8
+    start  : usize    = 0
+    failed            := no
+
+    for {
+        on receive_bytes(handle, buffer[..]) {
+            count => reply.append(buffer[..count])
+
+            _error! => {
+                eprn("\x1b[31mME: the running ME closed before finishing\x1b[0m")
+                return 2
+            }
+        }
+        index := start
+        for index < reply.count {
+            on reply[index] != 0 => {
+                index += 1
+                again
+            }
+            field := reply[start..index].as(string)
+
+            index += 1
+            start = index
+            on field.count == 0 => again
+            on field[0] {
+                '!' => {
+                    eprn($"\x1b[31mME: {display_text(scratch, field[1..], single_line = yes)}\x1b[0m")
+                    failed = yes
+                }
+
+                '.' => on !failed => prn(on wait { yes => "Opened in ME; "
+                    +"waiting for it to be closed there" else => "Opened in ME" })
+
+                '=' => return on failed {
+                    yes   => 2
+                    else  => 0
+                }
+
+                else => {
+                }
+            }
+        }
+    }
+    return 2
+}
+
+test {
+
+    request_text :: fn (scratch: ^arena, wait: bool, paths: []string) -> string {
+        bytes : [..]u8
+        defer bytes.free()
+        write_request(^bytes, wait, paths)
+        return scratch.pr(bytes[..].as(string))
+    }
+
+    exercise_requests :: fn () -> void\string {
+        scratch : arena
+        defer scratch.done()
+        text := request_text(^scratch, yes, ["/a b", "/c\nd"])
+        for end in [0.as(usize) .. text.count] {
+            assert parse_request(^scratch, text[..end])? == nil
+        }
+        on parse_request(^scratch, text)? {
+            request => {
+                assert request.wait && request.paths.count == 2
+                assert request.paths[0] == "/a b" && request.paths[1] == "/c\nd"
+            }
+
+            else => {
+                assert no
+            }
+        }
+        on parse_request(^scratch, request_text(^scratch, no, ["/a"]))? {
+            request => {
+                assert !request.wait && request.paths.count == 1
+            }
+
+            else => {
+                assert no
+            }
+        }
+    }
+
+    request_refused :: fn (text: string) -> bool {
+        scratch : arena
+        defer scratch.done()
+        on parse_request(^scratch, text) {
+            _request  => return no
+            _error!   => return yes
+        }
+    }
+
+}
+
+test "remote requests keep awkward paths and wait for their final field" {
+    on exercise_requests() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert request_refused("ME1\0open\0\0")
+    assert request_refused("ME2\0open\0/a\0\0")
+    assert request_refused("ME1\0close\0/a\0\0")
+    assert request_refused("\0")
+}

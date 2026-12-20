@@ -68,6 +68,7 @@ NERD=/path/to/nerd NERD_LIB_PATH=/path/to/mods just build
 _bin/me --help
 _bin/me [-r] [filename ...]
 _bin/me [+filename ...]
+_bin/me [--wait] [--new] [filename ...]
 ```
 
 | Invocation         | Startup behaviour                                                       |
@@ -95,7 +96,8 @@ fresh startup exits with status 2 when no buffers remain. Do not mix plain and
 `+` filenames, or `-r` and `+` filenames: these combinations fail before changing
 continuation. Bare `+` is an error. Use `./+name` for a literal leading-plus fresh
 filename, or `++name` to add it to continuation. Prefix leading `-` paths with
-`./`; unknown options remain errors.
+`./`; unknown options remain errors. Inside ME's own shell, `me filename` opens
+the file in the ME already running; see [Terminal panes](#terminal-panes).
 
 ## Editing
 
@@ -611,6 +613,28 @@ search, select and copy; **i**/**a** return the caret to the shell's cursor and
 resizing and scrollback suit shells; full-screen programs may render poorly.
 When the shell exits its pane and buffer close. Terminals are not saved and are
 not restored by continuation; `:m` and saving refuse.
+
+### Opening files from the shell
+
+`me filename ...` typed in ME's shell opens those files in the running ME, in the
+pane used before the shell, and returns to the prompt with `Opened in ME`. Paths
+are relative to the shell's current folder; a leading `+` makes no difference
+there. The shell keeps its pane; if it is the only pane, ME splits it. Errors
+such as a folder or a non-UTF-8 file appear in the shell with exit status 2.
+
+- `me --wait filename` returns only once the file's buffer is killed (`:kill` or
+  Space b k), not merely saved. ME's shell sets `GIT_EDITOR` to `me --wait`, so
+  `git commit` there edits its message in ME. Closing a split pane with Ctrl+W
+  keeps the buffer open, so the command carries on waiting; in the final pane
+  Ctrl+W closes the buffer too and so releases it. Outside ME's shell
+  `--wait` changes nothing, making it safe in `EDITOR`.
+- `me --new filename` starts a separate ME inside the pane.
+- `me` and `me -r` are refused there, leaving the running session alone.
+
+A request waits while ME has a prompt, picker, menu or panel open. ME passes a
+private endpoint to the shell in `ME_SOCKET`: a Unix socket readable only by you
+(in `XDG_RUNTIME_DIR`, otherwise `~/.config/me`), or a local named pipe on
+Windows. If that ME has gone, `me` starts normally.
 
 ## Search and replacement
 

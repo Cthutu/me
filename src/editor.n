@@ -45,6 +45,7 @@ use panes
 use picker
 use positions
 use reflow
+use remote
 use rename
 use repeat
 use replacement
@@ -268,6 +269,8 @@ pub Editor :: plex {
     saves                     u64
     -- The terminal pane's shell (T63); at most one is open.
     shell                     ShellSession
+    -- Requests from `me` commands run inside that shell (T99).
+    remote                    RemoteServer
     output_command            [..]u8
     output_visible            bool
     buffer_information        bool
@@ -358,6 +361,7 @@ impl Editor {
         self.git.release()
         self.git_question.free()
         self.shell.release()
+        self.remote.release()
         self.output_command.free()
         self.workspace.release()
         self.completion.release()
@@ -594,7 +598,15 @@ impl Editor {
         columns := rect.width
         rows    := on rect.height > 1 { yes => rect.height - 1 else => 0 }
 
-        on self.shell.start(scratch, self.terminal_folder(), columns, rows) {
+        -- Without an endpoint the shell still works, but `me` there nests.
+        unavailable := ""
+        on self.remote.start(scratch) {
+            _success => {
+            }
+
+            error! => unavailable = error
+        }
+        on self.shell.start(scratch, self.terminal_folder(), columns, rows, remote = bytes_text(self.remote.name)) {
             _success => {
             }
 
@@ -605,6 +617,145 @@ impl Editor {
         }
         self.sync_terminal(document_id)
         self.changed()
+        on unavailable.count > 0 => self.tell(scratch.pr($"me cannot open files here from the shell: {unavailable}"))
+    }
+
+    -- Requests wait while something else owns the keyboard, so a file never
+    -- appears beneath a prompt, picker, menu or replay.
+    remote_blocked :: fn (self: ^Self) -> bool {
+        return self.prompt_kind != 0 || self.picker.active || self.leader || self.lsp_issues || self.output_visible || self.confirmation.active || self.overwrite.active || self.diagnostics.active || self.find.active || self.renaming.previewing || self.renaming.pending || self.close_pending || self.git_help || self.formatting.active || self.recording.playing
+    }
+
+    -- Moves from a focused terminal to the pane used before it, splitting when
+    -- the terminal is the only pane. Returns whether it split.
+    leave_terminal_pane :: fn (self: ^Self) -> bool {
+        workspace := ^self.workspace
+        workspace.panes.ensure(workspace.surface.view_id)
+        on !workspace.active_document().terminal_mode => return no
+        workspace.record_access()
+        for id in workspace.access_order {
+            on workspace.documents[id^].terminal_mode => again
+            for index, node in workspace.panes.nodes {
+                on node.used &&
+                    !node.split &&
+                    node.view_id < workspace.views.count &&
+                    workspace.views[node.view_id].document_id == id^ => {
+                    workspace.panes.focused = index
+                    workspace.surface.view_id = node.view_id
+                    workspace.record_access()
+                    return no
+                }
+            }
+        }
+        shown := workspace.surface.view_id
+        for id in workspace.access_order {
+            on workspace.documents[id^].terminal_mode => again
+            for view_id, text_view in workspace.views {
+                on text_view.document_id == id^ => {
+                    shown = view_id
+                    break
+                }
+            }
+            break
+        }
+        -- Too small to split: the file takes the pane and the shell is hidden.
+        on workspace.split_view(SplitAxis.Automatic, shown) {
+            _success  => return yes
+            _error!   => return no
+        }
+    }
+
+    open_remote_files :: fn (self    : ^Self,
+                             scratch : ^arena,
+                             client  : ^RemoteClient,
+                             request : RemoteRequest) {
+        self.cancel_assistance()
+        self.cancel_definition()
+        self.cancel_code_actions()
+        self.diagnostic_popup.clear()
+        workspace          := ^self.workspace
+        split              := self.leave_terminal_pane()
+        original           := workspace.surface.view_id
+        first     : ?usize = nil
+
+        for path in request.paths {
+            on workspace.open_file(scratch, path^) {
+                _success => {
+                    text_view := workspace.active_view()
+                    text_view.keyboard = Keyboard { ... }
+                    text_view.interaction.state = Interaction.Normal
+                    on first == nil => first = workspace.surface.view_id
+                    on request.wait => {
+                        entry := workspace.active_document()
+                        on entry.navigation_identity == 0 => {
+                            self.jump_identities += 1
+                            entry.navigation_identity = self.jump_identities
+                        }
+                        client.waiting.push(entry.navigation_identity)
+                    }
+                }
+
+                error! => client.refuse(scratch.pr($"{path^}: {error}"))
+            }
+        }
+        on first {
+            id => {
+                workspace.focus_view(id)
+            }
+
+            else => {
+                on split => workspace.close_pane()
+                on !split => workspace.focus_view(original)
+                on self.terminal_document() => [id] {
+                    for index, node in workspace.panes.nodes {
+                        on node.used &&
+                            !node.split &&
+                            node.view_id < workspace.views.count &&
+                            workspace.views[node.view_id].document_id == id => {
+                            workspace.panes.focused = index
+                            workspace.surface.view_id = node.view_id
+                            workspace.record_access()
+                        }
+                    }
+                }
+            }
+        }
+        self.changed()
+        on client.waiting.count > 0 => self.tell("The shell is waiting: save, "
+            +"then :kill (Space b k) lets it continue")
+    }
+
+    -- Opens files named by `me` in the shell, and releases `me --wait` once
+    -- every buffer it opened has been killed.
+    pub poll_remote :: fn (self: ^Self, scratch: ^arena) {
+        self.remote.poll(scratch)
+        for client in self.remote.clients {
+            on client.finished => again
+            on client.answered => {
+                open := no
+                for identity in client.waiting {
+                    for entry in self.workspace.documents {
+                        on entry.navigation_identity == identity^ => open = yes
+                    }
+                }
+                on !open => client.finish()
+                again
+            }
+            on parse_request(scratch, bytes_text(client.input)) {
+                request => on request => [files] {
+                    on self.remote_blocked() => again
+                    self.open_remote_files(scratch, client, files)
+                    client.answer()
+                    on client.waiting.count == 0 => client.finish()
+                }
+
+                error! => {
+                    client.refuse(error)
+                    client.answer()
+                    client.finish()
+                }
+            }
+        }
     }
 
     -- Typing reaches the shell only from an Insert-mode terminal view with no
@@ -12776,6 +12927,144 @@ on "linux" {
         assert editor.workspace.documents.count == 1 && editor.workspace.panes.nodes[0].split == no
         assert bytes_text(editor.message) == "Shell exited with status 4"
         assert editor.workspace.active_view().interaction.state == Interaction.Normal
+    }
+
+    test {
+
+        -- An editor showing `notes` with a shell beside it, as backtick opens.
+        start_remote :: fn (editor: ^Editor, scratch: ^arena) {
+            editor.workspace.lock_fd = -1
+            on cwd(scratch) {
+                folder => own(^editor.workspace.folder, folder)
+
+                error! => {
+                    assert no, error
+                }
+            }
+            editor.workspace.add_empty()
+            editor.workspace.panes.ensure(0)
+            editor.workspace.panes.arrange(80, 23)
+            editor.character(scratch, '`'.as(u32))
+            assert editor.message.count == 0, bytes_text(editor.message)
+            assert editor.remote.open && editor.workspace.active_document().terminal_mode
+        }
+
+        -- Sends a request as `me` would, without waiting for its reply.
+        remote_request :: fn (editor  : ^Editor,
+                              scratch : ^arena,
+                              wait    : bool,
+                              paths   : []string) -> isize {
+            handle : isize = -1
+            on connect_endpoint(scratch, bytes_text(editor.remote.name)) => [connected] handle = connected
+            assert handle >= 0
+            bytes : [..]u8
+            defer bytes.free()
+            write_request(^bytes, wait, paths)
+            on send_bytes(handle, bytes[..]) {
+                count => {
+                    assert count == bytes.count
+                }
+
+                _error! => {
+                    assert no
+                }
+            }
+            return handle
+        }
+
+        remote_reply :: fn (scratch: ^arena, handle: isize) -> string {
+            buffer : [4096]u8
+            on receive_bytes(handle, buffer[..]) {
+                count    => return scratch.pr(buffer[..count].as(string))
+                _error!  => return ""
+            }
+        }
+
+    }
+
+    test "files named by me in the shell open in the pane used before it" {
+        editor : Editor
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        start_remote(^editor, ^scratch)
+        handle := remote_request(^editor,
+                                 ^scratch,
+                                 no,
+                                 ["Justfile", "README.md"])
+        defer close_handle(handle)
+        -- A prompt keeps the request waiting.
+        editor.character(^scratch, 27)
+        editor.workspace.active_view().interaction.state = Interaction.Normal
+        editor.prompt_open(':'.as(u32))
+        editor.poll_remote(^scratch)
+        assert editor.workspace.documents.count == 2
+        editor.prompt_cancel()
+        editor.poll_remote(^scratch)
+        editor.poll_remote(^scratch)
+        assert remote_reply(^scratch, handle) == ".\0=\0"
+        assert editor.workspace.documents.count == 4
+        assert bytes_text(editor.workspace.active_document().path).ends_with("/"
+            +"Justfile")
+        assert editor.workspace.active_view().interaction.state == Interaction.Normal
+        -- The shell keeps its pane.
+        assert editor.workspace.panes.nodes.count == 3 && editor.shell.open
+        editor.workspace.focus_pane(Direction.Right)
+        assert editor.workspace.active_document().terminal_mode
+    }
+
+    test "me --wait finishes when its buffers are killed and errors keep the shell focused" {
+        editor : Editor
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        start_remote(^editor, ^scratch)
+        failed := remote_request(^editor, ^scratch, yes, ["src"])
+        defer close_handle(failed)
+        editor.poll_remote(^scratch)
+        editor.poll_remote(^scratch)
+        editor.poll_remote(^scratch)
+        assert remote_reply(^scratch, failed) == "!src: Cannot open a "
+            +"non-regular file\0.\0=\0"
+        assert editor.workspace.active_document().terminal_mode && editor.workspace.documents.count == 2
+        waiting := remote_request(^editor, ^scratch, yes, ["Justfile"])
+        defer close_handle(waiting)
+        editor.poll_remote(^scratch)
+        editor.poll_remote(^scratch)
+        assert remote_reply(^scratch, waiting) == ".\0"
+        assert editor.workspace.active_document().terminal_mode == no
+        on editor.close_buffer(^scratch) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        -- The pane returns to its earlier buffer rather than a second terminal.
+        assert editor.workspace.active_document().terminal_mode == no
+        editor.poll_remote(^scratch)
+        editor.poll_remote(^scratch)
+        assert remote_reply(^scratch, waiting) == "=\0"
+    }
+
+    test "a file opened from a lone terminal pane is placed beside it" {
+        editor : Editor
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        start_remote(^editor, ^scratch)
+        editor.workspace.focus_pane(Direction.Left)
+        editor.close_pane()
+        assert editor.workspace.active_document().terminal_mode && editor.workspace.panes.focused == 0
+        editor.workspace.panes.arrange(80, 23)
+        handle := remote_request(^editor, ^scratch, no, ["Justfile"])
+        defer close_handle(handle)
+        editor.poll_remote(^scratch)
+        assert bytes_text(editor.workspace.active_document().path).ends_with("/"
+            +"Justfile")
+        editor.workspace.focus_pane(Direction.Left)
+        assert editor.workspace.active_document().terminal_mode
     }
 
     test "killing a terminal buffer ends its shell" {

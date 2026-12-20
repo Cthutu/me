@@ -219,6 +219,7 @@ impl Terminal {
         }
         self.editor.output_job.poll()
         self.editor.poll_terminal(^self.scratch)
+        self.editor.poll_remote(^self.scratch)
         self.editor.poll_doctor(^self.scratch)
         self.editor.poll_git(^self.scratch)
         self.editor.poll_format(^self.scratch)

@@ -49,6 +49,31 @@ root exists. Terminal panes have no line-number gutter, so the shell's width is
 the pane's. Normal `p` pastes ME's clipboard into the shell. Scrollback keeps
 3,000 lines; resizing does not reflow earlier output.
 
+## Opening files from ME's shell — T99, agreed 20 December 2026
+
+Agreed with Matt: `me file` run in ME's shell opens the file in the running ME,
+in the pane used before the shell, rather than nesting an editor. ME passes a
+private socket (a named pipe on Windows) to the shell in `ME_SOCKET`. `--wait`
+returns when the file is closed and is set as `GIT_EDITOR` for the shell; `--new`
+starts a separate ME; plain `me` and `me -r` are refused.
+
+Implementation choices (not separately agreed):
+
+- The endpoint opens with the first shell and lasts until ME quits. If it cannot
+  be created, the shell still starts, without `ME_SOCKET`, and ME says so. An
+  endpoint inherited from an outer ME is never passed on.
+- The earlier pane is the one showing the most recently used buffer that is not
+  the terminal. A lone terminal pane is split; when there is no room the file
+  takes its place and the shell stays hidden but running.
+- "Closed" means the buffer is killed. Saving, or closing only a pane, does not
+  release `--wait`, because the buffer can still be edited.
+- The command resolves paths against its own folder, and `@/` against that
+  folder's project. A bare name that does not exist opens as an unwritten
+  buffer, as it does at startup.
+- Requests are deferred while another interaction owns the keyboard. Requests
+  over 1 MiB are dropped.
+- When nothing answers at `ME_SOCKET`, `me` starts an ordinary editor.
+
 ## Signature popup — agreed 8 December 2026
 
 Show only the function signature, without a title, argument index or help text.

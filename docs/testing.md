@@ -1,5 +1,13 @@
 # Test cadence
 
+## T99 — Opening files from ME's shell — 20 December 2026 (Linux, native + focussed PTY)
+
+All 402 native tests pass, including the four T99 tests. Focussed PTY checks
+`shell_open_files`, `terminal_panes`, `pane_ctrl_w`, `startup_modes`, `cli_files`
+and `second_instance` pass on the debug binary; the full
+terminal suite was not run. The Windows named-pipe path is neither compiled nor
+tested (no Windows build here).
+
 ## T97 — Ctrl+W in the final pane — 20 December 2026 (Linux, native + focussed PTY)
 
 Native `--filter "Ctrl W"`: 5 pass. PTY on the debug build: `pane_ctrl_w`,

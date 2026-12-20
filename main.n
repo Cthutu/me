@@ -13,10 +13,13 @@ on "windows" {
 
 use src.editor
 use src.native
+use src.remote
 use src.terminal
 use src.workspace
 use std.term
 use std.time
+
+option :: fn (argument: string) => argument == "-r" || argument == "--wait" || argument == "--new"
 
 main :: fn (args: []string) -> i32 {
     on "windows" {
@@ -29,19 +32,23 @@ main :: fn (args: []string) -> i32 {
     reset           := no
     plain_files     := no
     continued_files := no
+    wait            := no
+    separate        := no
 
     for argument in args[1..] {
         on argument^ == "--help" => {
-            prn("ME — Matt's Editor\nUsage: me [-r] [filename ...] OR me [+filename ...]\nBare me restores continuation; plain filenames clear it and start fresh.\n+filename restores continuation and adds files; do not mix plain and + paths.\nThe first successful path is displayed. -r explicitly clears continuation.\n:q quit  :q! remove unsaved buffers  :w[!] [filename] save\n:kill[!] kills the active buffer (force with !).\n:m [mode] shows or selects the buffer mode (Tab lists modes); :m auto follows the filename.\n:keys shows keyboard capabilities and decoded events.\n:diagnostics shows Nerd diagnostics; :lsp-restart retries its language server;\n:lsp-log opens the language-server failure log.\nCursor keys and Normal hjkl navigate; i enters Insert; Escape returns to Normal.\nCtrl+S save  Ctrl+Z undo  Ctrl+R redo  Ctrl+D duplicate line\nCtrl+H/L move by word; Ctrl+J/K scroll (enhanced keyboard reports).\nNormal , opens buffers; Ctrl+W closes the selected/active saved buffer.\nNormal Space Space or :files opens files; Space waits one second for key help.\nSpace w h splits side by side; w v stacks above/below; w s splits automatically.\nSpace w c closes a pane.\nSpace w w picks a file for a new pane; Space hjkl/arrows focuses neighbours.\nNormal ` opens a shell pane (or focuses it); Escape leaves its Insert mode.\nw/v select words/lines; y/x/p copy/cut/paste; c changes selection.\nNormal q quits like :q, keeping unsaved work in continuation.\n/ and ? search; n/N select next/previous matches.")
+            prn("ME — Matt's Editor\nUsage: me [-r] [--wait] [--new] [filename ...] OR me [+filename ...]\nBare me restores continuation; plain filenames clear it and start fresh.\n+filename restores continuation and adds files; do not mix plain and + paths.\nThe first successful path is displayed. -r explicitly clears continuation.\nInside ME's own shell, me filename opens the file in that ME; --wait returns\nonce it is closed there (for git and other EDITOR uses), --new starts another ME.\n:q quit  :q! remove unsaved buffers  :w[!] [filename] save\n:kill[!] kills the active buffer (force with !).\n:m [mode] shows or selects the buffer mode (Tab lists modes); :m auto follows the filename.\n:keys shows keyboard capabilities and decoded events.\n:diagnostics shows Nerd diagnostics; :lsp-restart retries its language server;\n:lsp-log opens the language-server failure log.\nCursor keys and Normal hjkl navigate; i enters Insert; Escape returns to Normal.\nCtrl+S save  Ctrl+Z undo  Ctrl+R redo  Ctrl+D duplicate line\nCtrl+H/L move by word; Ctrl+J/K scroll (enhanced keyboard reports).\nNormal , opens buffers; Ctrl+W closes the selected/active saved buffer.\nNormal Space Space or :files opens files; Space waits one second for key help.\nSpace w h splits side by side; w v stacks above/below; w s splits automatically.\nSpace w c closes a pane.\nSpace w w picks a file for a new pane; Space hjkl/arrows focuses neighbours.\nNormal ` opens a shell pane (or focuses it); Escape leaves its Insert mode.\nw/v select words/lines; y/x/p copy/cut/paste; c changes selection.\nNormal q quits like :q, keeping unsaved work in continuation.\n/ and ? search; n/N select next/previous matches.")
             return 0
         }
-        on argument^ == "-r" {
-            yes => reset = yes
+        on argument^ {
+            "-r"      => reset = yes
+            "--wait"  => wait = yes
+            "--new"   => separate = yes
 
             else => {
                 on argument.count > 0 &&
                     argument^[0] == '-' => {
-                    eprn("\x1b[31mME: expected me [-r] [filename ...]\x1b[0m")
+                    eprn("\x1b[31mME: expected me [-r] [--wait] [--new] [filename ...]\x1b[0m")
                     return 2
                 }
                 on argument.count > 0 => {
@@ -64,6 +71,20 @@ main :: fn (args: []string) -> i32 {
         (plain_files || reset) => {
         eprn("\x1b[31mME: cannot mix +filename with plain filenames or -r\x1b[0m")
         return 2
+    }
+    on !separate => {
+        scratch : arena
+        defer scratch.done()
+        names : [..]string
+        defer names.free()
+        for argument in args[1..] {
+            on argument.count == 0 || option(argument^) => again
+            names.push(on continued_files {
+                yes   => argument^[1..]
+                else  => argument^
+            })
+        }
+        on forward_files(^scratch, names[..], wait, reset) => [status] return status
     }
     reset = reset || plain_files
     on "linux" {
@@ -113,7 +134,7 @@ main :: fn (args: []string) -> i32 {
     open_failed          := no
 
     for filename in args[1..] {
-        on filename.count == 0 || filename^ == "-r" => again
+        on filename.count == 0 || option(filename^) => again
         path := on continued_files {
             yes   => filename^[1..]
             else  => filename^

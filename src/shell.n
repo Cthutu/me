@@ -1,4 +1,5 @@
 use native
+use remote
 use std.term
 use std.text
 use vt
@@ -183,7 +184,8 @@ impl Pty {
                      shell   : ShellChoice,
                      folder  : string,
                      columns : usize,
-                     rows    : usize) -> void\string {
+                     rows    : usize,
+                     remote  : string = "") -> void\string {
         self.close()
         self.pending.clear()
         self.code = 0
@@ -213,7 +215,10 @@ impl Pty {
             env         : [..]^i8
 
             defer env.free()
-            offset : usize = 0
+            -- An endpoint inherited from an outer ME is never passed on.
+            variable         := scratch.pr($"{REMOTE_VARIABLE}=")
+            offset   : usize = 0
+
             for offset < environment.count {
                 end := offset
                 for end < environment.count && environment[end] != 0 {
@@ -223,11 +228,17 @@ impl Pty {
                 on !entry.starts_with("TERM=") &&
                     !entry.starts_with("COLORTERM=") &&
                     !entry.starts_with("COLUMNS=") &&
-                    !entry.starts_with("LINES=") => env.push(environment.data.as(^i8) + offset)
+                    !entry.starts_with("LINES=") &&
+                    !entry.starts_with(variable) &&
+                    !(remote.count > 0 && entry.starts_with("GIT_EDITOR=")) => env.push(environment.data.as(^i8) + offset)
                 offset = end + 1
             }
             env.push("TERM=xterm-256color".cstr())
             env.push("COLORTERM=truecolor".cstr())
+            on remote.count > 0 => {
+                env.push(scratch.pr($"{variable}{remote}\0").data.as(^i8))
+                env.push(scratch.pr($"GIT_EDITOR={REMOTE_GIT_EDITOR}\0").data.as(^i8))
+            }
             env.push(nil)
             args : [..]^i8
             defer args.free()
@@ -282,6 +293,7 @@ impl Pty {
             self.running = yes
         }
         on "windows" {
+            publish_endpoint(scratch, remote)
             self.console.start(scratch, shell.executable, shell.arguments[1..], folder, columns, rows)?
             self.running = yes
         }
@@ -430,9 +442,10 @@ impl ShellSession {
                      scratch : ^arena,
                      folder  : string,
                      columns : usize,
-                     rows    : usize) -> void\string {
+                     rows    : usize,
+                     remote  : string = "") -> void\string {
         shell := choose_shell(scratch)?
-        self.start_with(scratch, shell, folder, columns, rows)?
+        self.start_with(scratch, shell, folder, columns, rows, remote = remote)?
     }
 
     pub start_with :: fn (self    : ^Self,
@@ -440,7 +453,8 @@ impl ShellSession {
                           shell   : ShellChoice,
                           folder  : string,
                           columns : usize,
-                          rows    : usize) -> void\string {
+                          rows    : usize,
+                          remote  : string = "") -> void\string {
         self.columns = on columns > 0 {
             yes   => columns
             else  => 80
@@ -452,7 +466,7 @@ impl ShellSession {
         self.screen.release()
         self.screen = Vt { ... }
         self.screen.start(self.columns, self.rows)
-        self.pty.start(scratch, shell, folder, self.columns, self.rows)?
+        self.pty.start(scratch, shell, folder, self.columns, self.rows, remote = remote)?
         self.open = yes
         _ := self.render()
     }
