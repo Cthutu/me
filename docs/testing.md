@@ -1,5 +1,15 @@
 # Test cadence
 
+## T93 — Selections include the caret's grapheme — 20 December 2026 (Linux, broad PTY run)
+
+`just check` passes and all 389 native tests pass (after rebasing onto T89–T92), including the new `src.view`
+test `Normal selections include the grapheme under the caret`. A full PTY pass
+on the debug binary, check by check, found only `enhanced_key_actions` and
+`duplicate_selection` depending on the old exclusive caret; both were updated
+(Ctrl+D now takes its line and column from the grapheme under the caret) and
+pass, as do `selection_units` and `normal_delete` after their scenario updates.
+`language_tools_and_doctor` was skipped (JSON/YAML/C# tools absent).
+
 ## T91 — Ctrl+. code actions — 20 December 2026 (Linux, native + focussed PTY)
 
 `just check` passes and all 383 native tests pass, including the new `src.editor`

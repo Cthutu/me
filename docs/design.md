@@ -588,6 +588,12 @@ Escape behaviour is agreed: in Insert, return to Normal without discarding the
 selection; in Normal with pending input, cancel that input first; otherwise,
 collapse a selection to its active end.
 
+Inclusive caret (T93, agreed 20 December 2026): in Normal a selection includes
+the grapheme under the caret and the grapheme it started from, so the caret of
+a forwards selection sits on its final grapheme. Escape collapses to the
+grapheme under the caret. Insert keeps the caret at the boundary where typing
+inserts.
+
 ### Fine-grained buffer undo
 
 Undo history belongs to the buffer, shared across views. Ordinary editing uses

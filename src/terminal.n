@@ -1293,7 +1293,8 @@ impl Terminal {
         _                := entry.update_syntax()
         client           := editor.language_for(entry.file_mode())
         language_current := client.current(^editor.workspace)
-        caret_line       := doc.line_at(view.selection.active)
+        caret            := view.caret(doc)
+        caret_line       := doc.line_at(caret)
 
         rows := on height > 1 {
             yes   => height - 1
@@ -1328,7 +1329,7 @@ impl Terminal {
         -- deliberate wheel scroll away from it.
         caret_column := display_column(doc.text(),
                                        doc.line_start(caret_line),
-                                       view.selection.active)
+                                       caret)
         caret_shown := caret_column >= view.horizontal && caret_column < view.horizontal + view.columns
         old_columns := view.columns
 
@@ -1495,8 +1496,8 @@ impl Terminal {
                 on !finding &&
                     active &&
                     editor.prompt_kind == 0 &&
-                    view.selection.active >= position &&
-                    view.selection.active < next => {
+                    caret >= position &&
+                    caret < next => {
                     paper = caret_paper
                     ink   = PAPER
                 }
@@ -1561,7 +1562,7 @@ impl Terminal {
             on !finding &&
                 active &&
                 editor.prompt_kind == 0 &&
-                view.selection.active == end &&
+                caret == end &&
                 column >= horizontal &&
                 column - horizontal < view.columns => self.set(gutter + column - horizontal, row, ' '.as(u32), PAPER, caret_paper)
         }
@@ -1639,7 +1640,7 @@ impl Terminal {
                 active && editor.recording.playing  => " PLAY"
                 else                                => ""
             }
-            status := self.scratch.pr($"{recording}{persistence}{conflict}{missing}{modified} │ {caret_line + 1}:{display_column(doc.text(), doc.line_start(caret_line), view.selection.active) + 1}{count} │ {text_view.document_id + 1}/{editor.workspace.documents.count} │ {path}")
+            status := self.scratch.pr($"{recording}{persistence}{conflict}{missing}{modified} │ {caret_line + 1}:{display_column(doc.text(), doc.line_start(caret_line), caret) + 1}{count} │ {text_view.document_id + 1}/{editor.workspace.documents.count} │ {path}")
 
             self.text(0, status_y, badge, PAPER, caret_paper, width)
             status_width := on width > badge_width {
@@ -2515,7 +2516,8 @@ test "Markdown panes share revision analysis while retaining caret and narrow st
     interaction := ^terminal.editor.workspace.active_view().interaction
     interaction.state = Interaction.Normal
     interaction.selection.anchor = 0
-    interaction.selection.active = 2
+    -- The caret covers the selection's final grapheme (T93).
+    interaction.selection.active = 3
     terminal.paint(80, 12)
     assert terminal.cells[3].paper == SELECT && terminal.cells[3].ink == syntax_ink(SyntaxStyle.Heading)
     assert terminal.cells[5].paper == NORMAL_CARET && terminal.cells[5].ink == PAPER

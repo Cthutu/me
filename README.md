@@ -102,9 +102,13 @@ filename, or `++name` to add it to continuation. Prefix leading `-` paths with
 All buffers start in **Normal**, including empty, new and recovered buffers.
 Use `i` to enter Insert. Text input
 in Insert replaces a selection, if present. Escape returns to Normal without
-throwing the selection away. In Normal, Escape collapses selection to its active
-end. Plain movement extends an active selection by its character, word or line
-unit. Shift movement starts character selection or fine-tunes an existing range
+throwing the selection away. In Normal, Escape collapses selection to the
+grapheme under the caret. Plain movement extends an active selection by its character, word or line
+unit. In Normal, a selection always includes the grapheme under the caret and
+the grapheme it started from: Shift+Right on `a` in `abc` selects `ab`, and the
+caret of a word or line selection sits on its final grapheme. Extending with
+End stops before the line ending. Insert keeps the caret between graphemes,
+where typing goes. Shift movement starts character selection or fine-tunes an existing range
 without changing its unit. Normal `h`/`j`/`k`/`l` also move left/down/up/right;
 these letters remain literal text in Insert and prompts.
 
@@ -269,8 +273,8 @@ lines and `3v` selects three lines; `vjj` or `vvv` also selects three lines.
 Repeating the current starter extends forwards by its unit: `www` selects three
 words, as does `w2w`. Changing to a different starter preserves the exact range
 and anchor and changes only its movement unit. Repeats after Shift fine-tuning
-first restore the boundary. Word ends are caret boundaries after the final whole
-grapheme. `w` initially selects the entire word containing the caret, including
+first restore the boundary. A word selection ends after the word's final whole
+grapheme, with the caret on that grapheme. `w` initially selects the entire word containing the caret, including
 text before it; on whitespace it selects the next word. `wl` extends through the
 next word, including intervening separators; `3w` initially selects three runs.
 Word j/k targets the word nearest the preferred column on the adjacent logical

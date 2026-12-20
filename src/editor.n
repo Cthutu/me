@@ -3337,7 +3337,7 @@ impl Editor {
     change_line :: fn (self: ^Self) -> void\string {
         doc   := ^self.workspace.active_document().text
         view  := ^self.workspace.active_view().interaction
-        first := doc.line_at(view.selection.active)
+        first := doc.line_at(view.caret(doc))
         last  := first
 
         on view.linewise &&
@@ -3828,9 +3828,10 @@ impl Editor {
         view     := ^self.workspace.active_view().interaction
         selected := view.linewise && !view.selection.empty()
         reversed := view.selection.active < view.selection.anchor
-        line     := doc.line_at(view.selection.active)
+        caret    := view.caret(doc)
+        line     := doc.line_at(caret)
         last     := line
-        column   := display_column(doc.text(), doc.line_start(line), view.selection.active)
+        column   := display_column(doc.text(), doc.line_start(line), caret)
 
         on selected => {
             line = doc.line_at(view.selection.start())
@@ -4707,7 +4708,7 @@ impl Editor {
                 on view.state == Interaction.Normal &&
                     text_view.keyboard.count == 0 &&
                     (view.selection.unit != SelectionUnit.None || !view.selection.empty()) => {
-                    view.selection.collapse(view.selection.active)
+                    view.selection.collapse(view.caret(doc))
                     view.linewise = no
                     self.message.clear()
                     self.highlights = no
@@ -4727,7 +4728,7 @@ impl Editor {
                                     yes => view.state = Interaction.Normal
 
                                     else => {
-                                        view.selection.collapse(view.selection.active)
+                                        view.selection.collapse(view.caret(doc))
                                         view.linewise = no
                                     }
                                 }
@@ -7446,7 +7447,8 @@ test {
             """, 4, 8)?
         check_duplicate("a\r\nb\nc", 0, 5, yes, "a\r\nb\na\r\nb\nc", 5, 10)?
         check_duplicate("﻿abc\nz", 3, 7, yes, "﻿abc\nabc\nz", 7, 11)?
-        check_duplicate("abc\nlong\nz", 0, 6, no, "abc\nlong\nlong\nz", 11, 11)?
+        -- The caret covers the selection's final grapheme, `l` (T93).
+        check_duplicate("abc\nlong\nz", 0, 6, no, "abc\nlong\nlong\nz", 10, 10)?
         check_duplicate("abc\nlong\nz", 6, 1, no, "abc\nabc\nlong\nz", 5, 5)?
         check_duplicate("", 0, 0, no, "\n", 1, 1)?
         check_duplicate("""
@@ -9289,7 +9291,8 @@ test "Normal d immediately deletes selections with ordinary history and repeat" 
         }
     }
     repeat_keys(^editor, ^scratch, "d].")
-    assert doc.text() == "c\r\nz"
+    -- Shift+Right from the caret selects both graphemes (T93), and so does its replay.
+    assert doc.text() == "z"
     on editor.execute(^scratch, Command.Undo) {
         _success => {
         }
@@ -9298,9 +9301,9 @@ test "Normal d immediately deletes selections with ordinary history and repeat" 
             assert no
         }
     }
-    assert doc.text() == "bc\r\nz"
+    assert doc.text() == "c\r\nz"
     repeat_keys(^editor, ^scratch, "id")
-    assert doc.text() == "dbc\r\nz"
+    assert doc.text() == "dc\r\nz"
     on editor.execute(^scratch, Command.Escape) {
         _success => {
         }
@@ -9312,7 +9315,7 @@ test "Normal d immediately deletes selections with ordinary history and repeat" 
     editor.prompt_open(':'.as(u32), initial = "s")
     editor.character(^scratch, 'd'.as(u32))
 
-    assert bytes_text(editor.prompt) == "sd" && doc.text() == "dbc\r\nz"
+    assert bytes_text(editor.prompt) == "sd" && doc.text() == "dc\r\nz"
 }
 
 test {
@@ -10049,8 +10052,9 @@ test {
         repeat_keys(^editor, ^scratch, "vHy")
         assert bytes_text(editor.clipboard.bytes) == "one two" && !editor.clipboard.linewise
         assert editor.workspace.active_view().interaction.selection.unit == SelectionUnit.Line
+        -- Escape leaves the caret on the final selected grapheme (T93).
         editor.execute(^scratch, Command.Escape)?
-        assert editor.workspace.active_view().interaction.selection.active == 7
+        assert editor.workspace.active_view().interaction.selection.active == 6
         assert editor.workspace.active_view().interaction.selection.unit == SelectionUnit.None
         editor.workspace.active_view().interaction.place(doc, 0, no)
         -- Leaving an empty word selection must be recorded even though neither

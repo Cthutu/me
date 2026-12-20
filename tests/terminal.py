@@ -1602,10 +1602,10 @@ def enhanced_key_actions(binary, folder):
         assert target.read_bytes() == expected
 
         session.send(b"\x1b[1;5:1H\x1b[1;5:3H")
-        session.send(b"\x1b[1;2:1C\x1b[1;2:3C")  # Shift+Right selects one character
+        session.send(b"\x1b[1;2:1C\x1b[1;2:3C")  # Shift+Right selects the caret's character and the next (T93)
         session.send(b"\x1b[127;5:1u\x1b[127;5:3u")
         session.send(b"\x13")
-        assert target.read_bytes() == expected[1:]
+        assert target.read_bytes() == expected[2:]
         session.send(b"\x1a\x13")
         assert target.read_bytes() == expected
 
@@ -2486,33 +2486,35 @@ def normal_delete(binary, folder):
     path = folder / "delete.txt"
     path.write_text("👩‍💻abc\nz")
     with Session(binary, folder, "-r", path.name) as session:
-        session.send(b"\x1b[1;2C")  # select the first grapheme
+        # Shift+Right selects the caret's grapheme and the next (T93).
+        session.send(b"\x1b[1;2C")
         session.send("d")
         session.send(b"\x13")
-        assert path.read_bytes() == b"abc\nz", "d split a Unicode grapheme"
+        assert path.read_bytes() == b"bc\nz", "d split a Unicode grapheme"
         session.send("Wd")
         session.send(b"\x13")
         assert path.read_bytes() == b"\nz", "d did not delete the selected word"
         session.send(b"\x1a\x13")
-        assert path.read_bytes() == b"abc\nz"
+        assert path.read_bytes() == b"bc\nz"
         session.send(b"\x1b[H")
         session.send("[")
-        session.send(b"\x1b[1;2C")
+        # Shift+Right then Shift+Left selects exactly the caret's grapheme.
+        session.send(b"\x1b[1;2C\x1b[1;2D")
         session.send("d].")
         session.send(b"\x13")
-        assert path.read_bytes() == b"c\nz", "d did not record and replay"
+        assert path.read_bytes() == b"\nz", "d did not record and replay"
         session.send(b"\x1a\x13")
-        assert path.read_bytes() == b"bc\nz"
-        session.send(b"\x12\x13")
         assert path.read_bytes() == b"c\nz"
+        session.send(b"\x12\x13")
+        assert path.read_bytes() == b"\nz"
         session.send("id")
         session.send(b"\x13")
-        assert path.read_bytes() == b"dc\nz", "Insert d was not literal"
+        assert path.read_bytes() == b"d\nz", "Insert d was not literal"
         session.send(b"\x1b[1;5F")
         session.send("d")
         session.send(b"\x1b", 0.15)  # pending d at EOF is cancellable
         session.send(b"\x13")
-        assert path.read_bytes() == b"dc\nz", "pending d at EOF changed text"
+        assert path.read_bytes() == b"d\nz", "pending d at EOF changed text"
         session.send("3di")
         assert b"Expected d" in screen(session)
         session.quit()

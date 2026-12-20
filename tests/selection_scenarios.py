@@ -99,8 +99,8 @@ def run(binary, folder, session_type):
         ('counted-line-repeat', 'one\ntwo\nthree\nfour', b'v2viX', b'Xfour'),
         ('repeat-fine-tune', 'one two three', b'wwHwiX', b'X three'),
         ('word', 'one two three', b'wlHliX', b'X three'),
-        ('character', 'é👩‍💻 tail', b'LliX', b'X tail'),
-        ('shift-arrow', 'é👩‍💻 tail', b'\x1b[1;2CliX', b'X tail'),
+        ('character', 'é👩‍💻 tail', b'LliX', b'Xtail'),
+        ('shift-arrow', 'é👩‍💻 tail', b'\x1b[1;2CliX', b'Xtail'),
         ('line-trim', 'one\nTWO\nlast', b'vjHiX', b'X\nlast'),
         ('line-restore', 'one\nTWO\nlast', b'vjHliX', b'Xlast'),
         ('switch-unit', 'one two three', b'wvHiX', b'Xe two three'),
@@ -118,9 +118,10 @@ def run(binary, folder, session_type):
     path.write_text('one two three', encoding='utf-8')
     with session_type(binary, folder, path.name) as session:
         session.send('wl')
+        # Escape leaves the caret on the final selected grapheme (T93).
         session.send(b'\x1b')
         session.send('hiX')
-        saved(session, path, b'one twXo three')
+        saved(session, path, b'one tXwo three')
         session.quit()
 
     path = folder / 'continued-word.txt'

@@ -5,6 +5,26 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T93 — Selections include the caret's grapheme — done
+
+Matt asked on 20 December 2026 for selections to extend up to and including the
+character under the cursor rather than stopping before it.
+
+- Normal selections include both the grapheme under the caret and the grapheme
+  they started from (Shift+Right on `a` in `abc` selects `ab`; crossing the
+  anchor keeps its grapheme). Word and line selections keep their ranges; their
+  caret now sits on the final selected grapheme. Extending with End stops on the
+  line's final grapheme; extending word motions stop on a word's final grapheme
+  or the grapheme before the next word. Escape collapses to the grapheme under
+  the caret. Insert keeps the caret at the boundary where typing inserts.
+- Shift+Ctrl+arrows (and Shift+Ctrl+L) already extended selections in ME, but
+  WezTerm's default bindings took them for pane switching and its debug
+  overlay. With Matt's agreement those defaults are disabled in
+  `~/.wezterm.lua`.
+- Native: `Normal selections include the grapheme under the caret`, plus
+  updated selection, Home, word-motion and paint tests; PTY selection, delete
+  and Escape scenarios updated.
+
 ## T92 — Language-server failure log — done
 
 Matt reported on 20 December 2026 that LSP diagnostics often stopped until he

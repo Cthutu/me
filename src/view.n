@@ -274,7 +274,7 @@ impl View {
             return
         }
         self.viewport_placement = 0
-        line := doc.line_at(self.selection.active)
+        line := doc.line_at(self.caret(doc))
         row := on placement {
             't'.as(u32) => on self.rows > 2 {
                 yes   => 1.as(usize)
@@ -418,10 +418,57 @@ impl View {
         self.reset_column(doc)
     }
 
+    -- The grapheme the caret covers. In Normal a forwards selection includes
+    -- the grapheme under the caret (T93), so the caret sits on its final
+    -- grapheme rather than on the boundary just after it. Insert keeps the
+    -- caret at the active boundary, where typing inserts.
+    pub caret :: fn (self: ^Self, doc: ^Document) -> usize {
+        on self.state == Interaction.Normal &&
+            self.selection.active > self.selection.anchor => return previous_character(doc.text(), self.selection.active)
+        return self.selection.active
+    }
+
     pub reset_column :: fn (self: ^Self, doc: ^Document) {
+        caret := self.caret(doc)
+
         self.preferred = display_column(doc.text(),
-                                        doc.line_start(doc.line_at(self.selection.active)),
-                                        self.selection.active)
+                                        doc.line_start(doc.line_at(caret)),
+                                        caret)
+    }
+
+    -- Move the caret to `position`, keeping both the anchor's grapheme and
+    -- the grapheme under the caret selected (T93). A forwards selection ends
+    -- just after the caret's grapheme; a backwards one ends just after the
+    -- anchor's grapheme, so crossing the anchor never drops it.
+    pub extend_to :: fn (self          : ^Self,
+                         doc           : ^Document,
+                         position      : usize,
+                         retain_column : bool = no) {
+        self.home_stage = 0
+        text := doc.text()
+        destination := on position < doc.line_start(0) {
+            yes   => doc.line_start(0)
+            else  => position
+        }
+        on destination > text.count => destination = text.count
+        anchor := self.selection.anchor
+        on self.selection.active < anchor => anchor = previous_character(text,
+                                                                         anchor)
+        on destination >= anchor {
+            yes => {
+                self.selection.anchor = anchor
+                self.selection.active = next_character(text, destination)
+            }
+
+            else => {
+                self.selection.anchor = next_character(text, anchor)
+                self.selection.active = destination
+            }
+        }
+        on self.selection.unit == SelectionUnit.None => self.selection.unit = SelectionUnit.Character
+        self.update_linewise(doc)
+        self.reveal = yes
+        on !retain_column => self.reset_column(doc)
     }
 
     pub place :: fn (self          : ^Self,
@@ -570,7 +617,16 @@ impl View {
                 }
             }
         }
+        -- Normal-state extension moves the grapheme under the caret and keeps
+        -- it selected (T93).
+        inclusive := extending && self.state == Interaction.Normal
+        on inclusive => {
+            position = self.caret(doc)
+            line     = doc.line_at(position)
+        }
+        from   := position
         retain := no
+
         on direction {
             Left => {
                 on !extending && !self.selection.empty() {
@@ -621,7 +677,10 @@ impl View {
                     1     => doc.line_start(line)
                     else  => doc.line_start(0)
                 }
-                self.place(doc, position, extending)
+                on inclusive {
+                    yes   => self.extend_to(doc, position)
+                    else  => self.place(doc, position, extending)
+                }
                 self.home_stage = on stage < 2 {
                     yes   => stage + 1
                     else  => 2
@@ -630,17 +689,35 @@ impl View {
                 return
             }
 
-            End    => position = doc.line_end(line)
+            End => {
+                position = doc.line_end(line)
+
+                -- Extending stops on the line's final grapheme, leaving its
+                -- line ending unselected.
+                on inclusive &&
+                    from < position => position = previous_character(text,
+                                                                     position)
+            }
+
             First  => position = 0
             Last   => position = text.count
 
             WordForward => {
+                -- Extension starts after the caret's grapheme and stops on
+                -- the grapheme before the next word.
+                on inclusive => position = next_character(text, position)
                 for _ in [0 .. amount] {
                     position = word_start_after(text, position)
                 }
+                on inclusive &&
+                    position > from => position = previous_character(text,
+                                                                     position)
             }
 
             WordEnd => {
+                -- Extension starts after the caret's grapheme and stops on
+                -- the word's final grapheme.
+                on inclusive => position = next_character(text, position)
                 for _ in [0 .. amount] {
                     for position < text.count &&
                         word_kind(text, position) == 0 {
@@ -653,6 +730,9 @@ impl View {
                         position = next_character(text, position)
                     }
                 }
+                on inclusive &&
+                    position > from => position = previous_character(text,
+                                                                     position)
             }
 
             WordBack => {
@@ -706,7 +786,10 @@ impl View {
                 return
             }
         }
-        self.place(doc, position, extending, retain_column = retain)
+        on inclusive {
+            yes   => self.extend_to(doc, position, retain_column = retain)
+            else  => self.place(doc, position, extending, retain_column = retain)
+        }
     }
 
     pub update_linewise :: fn (self: ^Self, doc: ^Document) {
@@ -1116,8 +1199,9 @@ test "word motions use run boundaries, counts and whole Unicode graphemes" {
     view.place(^doc, 3, no)
     view.move(^doc, Direction.WordEnd, 1, yes)
     assert view.selection.anchor == 3 && view.selection.active == 6
+    -- The anchor's grapheme stays selected when the caret returns to it.
     view.move(^doc, Direction.WordBack, 99, no)
-    assert view.selection.anchor == 3 && view.selection.active == 3
+    assert view.selection.anchor == 3 && view.selection.active == 4
 }
 
 test "word motions retain an active selection anchor" {
@@ -1137,16 +1221,73 @@ test "word motions retain an active selection anchor" {
     assert view.selection.anchor == 4 && view.selection.active == 7
     view.move(^doc, Direction.WordEnd, 1, yes)
     assert view.selection.anchor == 4 && view.selection.active == 8
+    -- Crossing the anchor keeps its grapheme `t` selected (T93).
     view.move(^doc, Direction.WordBack, 3, yes)
-    assert view.selection.anchor == 4 && view.selection.active == 0
+    assert view.selection.anchor == 5 && view.selection.active == 0
     view.move(^doc, Direction.WordForward, 1, no)
-    assert view.selection.anchor == 4 && view.selection.active == 4
+    assert view.selection.anchor == 5 && view.selection.active == 3
+    view.place(^doc, 4, no)
     view.select_line(^doc, 1)
     view.move(^doc, Direction.WordEnd, 1, yes)
     assert view.linewise
     view.move(^doc, Direction.Left, 1, yes)
     assert !view.linewise
     assert doc.history.count == 0
+}
+
+test "Normal selections include the grapheme under the caret" {
+    doc : Document
+    defer doc.release()
+    on doc.load("one two\nthree") {
+        _success => {
+        }
+
+        error! => {
+            assert no, error.show()
+        }
+    }
+    view : View
+    -- Extending forwards selects the starting and caret graphemes.
+    view.place(^doc, 0, no)
+    view.move(^doc, Direction.Right, 1, yes)
+    assert view.selection.anchor == 0 && view.selection.active == 2 && view.caret(^doc) == 1
+    view.move(^doc, Direction.Left, 1, yes)
+    assert view.selection.anchor == 0 && view.selection.active == 1 && view.caret(^doc) == 0
+
+    -- Extending backwards keeps the starting grapheme.
+    view.place(^doc, 2, no)
+    view.move(^doc, Direction.Left, 1, yes)
+    assert view.selection.anchor == 3 && view.selection.active == 1 && view.caret(^doc) == 1
+    view.move(^doc, Direction.Right, 2, yes)
+    assert view.selection.anchor == 2 && view.selection.active == 4 && view.caret(^doc) == 3
+
+    -- End stops on the final grapheme, leaving the line ending unselected.
+    view.place(^doc, 0, no)
+    view.move(^doc, Direction.End, 1, yes)
+    assert view.selection.anchor == 0 && view.selection.active == 7 && view.caret(^doc) == 6
+
+    -- Down keeps the column and selects the grapheme reached.
+    view.place(^doc, 1, no)
+    view.move(^doc, Direction.Down, 1, yes)
+    assert view.selection.anchor == 1 && view.selection.active == 10 && view.caret(^doc) == 9
+
+    -- Word extension stops on the final grapheme and reaches the next word.
+    view.place(^doc, 0, no)
+    view.move(^doc, Direction.WordEnd, 1, yes)
+    assert view.selection.active == 3 && view.caret(^doc) == 2
+    view.move(^doc, Direction.WordEnd, 1, yes)
+    assert view.selection.active == 7 && view.caret(^doc) == 6
+
+    -- A word selection's caret sits on its final grapheme.
+    view.place(^doc, 5, no)
+    view.select_word(^doc, 1)
+    assert view.selection.anchor == 4 && view.selection.active == 7 && view.caret(^doc) == 6
+
+    -- Insert keeps the caret at the boundary where typing inserts.
+    view.place(^doc, 0, no)
+    view.state = Interaction.Insert
+    view.move(^doc, Direction.Right, 1, yes)
+    assert view.selection.anchor == 0 && view.selection.active == 1 && view.caret(^doc) == 1
 }
 
 test "repeated word starters extend while changing units preserves ranges" {
@@ -1280,16 +1421,17 @@ test {
         assert doc.history.count == 0
         doc.load("﻿é👩‍💻\r\n字")?
         view.place(^doc, 3, no)
+        -- Each step also selects the grapheme under the caret (T93).
         view.move(^doc, Direction.Right, 1, yes)
-        assert view.selection.active == "﻿é".count
+        assert view.selection.active == "﻿é👩‍💻".count
         view.move(^doc, Direction.Right, 1, no)
         assert view.selection.anchor == 3 && view.selection.active == "﻿é"
-            +"👩‍💻".count
+            +"👩‍💻\r\n".count
 
         view.move(^doc, Direction.Right, 1, no)
-        assert view.selection.active == "﻿é👩‍💻\r\n".count
+        assert view.selection.active == doc.text().count
         view.move(^doc, Direction.Left, 99, no)
-        assert view.selection.active == 3
+        assert view.selection.anchor == 3 && view.selection.active == "﻿é".count
         view.selection.collapse(view.selection.active)
         view.move(^doc, Direction.Right, 1, no)
         assert view.selection.empty() && view.selection.unit == SelectionUnit.None
@@ -1323,10 +1465,11 @@ test {
         view.move(^doc, Direction.Right, 1, no)
         view.move(^doc, Direction.Home, 1, no)
         assert view.selection.active == 6
+        -- Extending backwards keeps the starting grapheme selected (T93).
         view.move(^doc, Direction.Home, 1, yes)
-        assert view.selection.anchor == 6 && view.selection.active == 4
+        assert view.selection.anchor == 7 && view.selection.active == 4
         view.move(^doc, Direction.Home, 1, yes)
-        assert view.selection.anchor == 6 && view.selection.active == 0
+        assert view.selection.anchor == 7 && view.selection.active == 0
 
         doc.load("﻿top\r\n  é\r\nlast")?
         view.place(^doc, 12, no)
