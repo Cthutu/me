@@ -39,6 +39,7 @@ pub recordable :: fn (command: Command) -> bool {
         CommandLine(_),
         Backspace,
         DeleteWordBack,
+        DeleteWordForward,
         Tab,
         Delete,
         DeleteLines(_),
@@ -243,6 +244,7 @@ impl RepeatRecording {
                 PasteText(_)                                => 22
                 ReplaceCharacters { count: _, rune: _ }     => 23
                 Reflow                                      => 24
+                DeleteWordForward                           => 25
                 else                                        => 0
             }
             first  : u64 = 0
@@ -356,6 +358,7 @@ impl RepeatRecording {
                 22    => Command.PasteText(text)
                 23    => Command.ReplaceCharacters { count: first.as(usize) rune: second.as(u32) }
                 24    => Command.Reflow
+                25    => Command.DeleteWordForward
                 else  => return "Unknown recording action"!
             }
             loaded.append(command, 0, 0)
@@ -469,6 +472,7 @@ test "recording codec round trips every supported command and byte filenames" {
         Command.CommandLine("e byte-\xff.txt"),
         Command.Backspace,
         Command.DeleteWordBack,
+        Command.DeleteWordForward,
         Command.Tab,
         Command.Delete,
         Command.DeleteLines(3),
@@ -516,7 +520,7 @@ test "recording codec round trips every supported command and byte filenames" {
     loaded.encode(^roundtrip)
     assert bytes_text(roundtrip.bytes) == bytes_text(encoded.bytes)
     -- Terminal pastes keep their owned literal text.
-    on loaded.saved[19].invocation() {
+    on loaded.saved[20].invocation() {
         PasteText(text) => {
             assert text == "pasted\n\tdd"
         }

@@ -1071,7 +1071,8 @@ def backspace_insert(binary, folder):
 def word_delete(binary, folder):
     path = folder / "words.txt"
     path.write_bytes(b"alpha beta")
-    for control_backspace in (b"\x1b[127;5u", b"\x1b[8;5u"):
+    # Kitty forms, including WezTerm's with alternate keys and text.
+    for control_backspace in (b"\x1b[127;5u", b"\x1b[8;5u", b"\x1b[127:8;5;8u"):
         path.write_bytes(b"alpha beta")
         with Session(binary, folder, "-r", "words.txt") as session:
             session.send(b"\x1b[F")
@@ -1097,6 +1098,26 @@ def word_delete(binary, folder):
         session.send(b"\x1b[127;5u")
         session.send(b"\x13")
         assert path.read_bytes() == b"onetwo", path.read_bytes()
+        session.quit()
+    # Ctrl+Delete deletes the next word, and at a line end joins the lines.
+    path.write_bytes(b"alpha beta  \n  gamma")
+    with Session(binary, folder, "-r", "words.txt") as session:
+        session.send("i")
+        session.send(b"\x1b[3;5~")
+        session.send(b"\x13")
+        assert path.read_bytes() == b"beta  \n  gamma", path.read_bytes()
+        # Saving returns to Normal, where Ctrl+Delete needs a selection.
+        session.send(b"\x1b[F")
+        session.send(b"\x1b[3;5~")
+        session.send(b"\x13")
+        assert path.read_bytes() == b"beta  \n  gamma", path.read_bytes()
+        session.send("i")
+        session.send(b"\x1b[3;5~")
+        session.send(b"\x13")
+        assert path.read_bytes() == b"beta  gamma", path.read_bytes()
+        session.send(b"\x1a")
+        session.send(b"\x13")
+        assert path.read_bytes() == b"beta  \n  gamma", "Ctrl+Delete was not one undo operation"
         session.quit()
 
 

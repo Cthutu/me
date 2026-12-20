@@ -39,6 +39,7 @@ pub Command :: enum {
     EnterInsert(u32)
     Backspace
     DeleteWordBack
+    DeleteWordForward
     Tab
     Delete
     DeleteLines(usize)
@@ -186,6 +187,22 @@ pub word_start_before :: fn (text: string, position: usize) -> usize {
         start = prior
     }
     return start
+}
+
+-- Shared by word deletion forwards: the rest of the word and the whitespace
+-- after it, as Ctrl+Right moves.
+pub word_start_after :: fn (text: string, position: usize) -> usize {
+    end := position
+    on end < text.count => {
+        kind := word_kind(text, end)
+        for end < text.count && word_kind(text, end) == kind {
+            end = next_character(text, end)
+        }
+    }
+    for end < text.count && word_kind(text, end) == 0 {
+        end = next_character(text, end)
+    }
+    return end
 }
 
 -- A partial word reaches its boundary first; a boundary advances to the next
@@ -619,17 +636,7 @@ impl View {
 
             WordForward => {
                 for _ in [0 .. amount] {
-                    on position < text.count => {
-                        kind := word_kind(text, position)
-                        for position < text.count &&
-                            word_kind(text, position) == kind {
-                            position = next_character(text, position)
-                        }
-                        for position < text.count &&
-                            word_kind(text, position) == 0 {
-                            position = next_character(text, position)
-                        }
-                    }
+                    position = word_start_after(text, position)
                 }
             }
 

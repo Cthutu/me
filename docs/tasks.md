@@ -5,6 +5,25 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T90 — Ctrl+Delete deletes the next word — done
+
+Matt reported on 20 December 2026 that Ctrl+Backspace and Ctrl+Delete did not
+delete words in Insert (WezTerm with the Kitty keyboard protocol).
+
+- Ctrl+Delete had no binding of its own and deleted one character. It now
+  mirrors Ctrl+Backspace: the selection if any, otherwise the rest of the word
+  and the whitespace after it (as Ctrl+Right moves), stopping at the line end.
+  With only whitespace before the line end, the lines join and the next
+  line's indentation goes. Normal deletes only a selection; prompts delete the
+  next word. It is one undoable, recordable edit.
+- Ctrl+Backspace already deletes a word whenever the terminal reports Ctrl
+  with Backspace, including WezTerm's Kitty form `CSI 127:8;5;8u` (now a PTY
+  case). The legacy `0x08` byte stays ordinary Backspace, as agreed earlier;
+  Matt's `:keys` output will show what his terminal actually sends.
+- Native: `Ctrl+Delete deletes following words or selections as one
+  mode-preserving edit`, keyboard mapping and recording codec cases. PTY:
+  `word_delete` gains Ctrl+Delete and line-join cases.
+
 ## T89 — `:` commands with the diagnostics panel open — done
 
 Matt asked on 20 December 2026 to be able to enter `:` commands while the

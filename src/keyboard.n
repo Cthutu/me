@@ -361,7 +361,10 @@ impl Keyboard {
                 on key.character => [code] {
                     on code == 127 => return Command.Backspace
                 }
-                return Command.Delete
+                return on ctrl {
+                    yes   => Command.DeleteWordForward
+                    else  => Command.Delete
+                }
             }
 
             Enter, NumpadEnter => {
@@ -1289,4 +1292,15 @@ test "viewport prefix cannot leak into go-to commands" {
     _                   := keyboard.character('z'.as(u32), Interaction.Normal)
 
     assert !keyboard.goto_pending && !keyboard.viewport_pending
+}
+
+test "Ctrl+Delete deletes a word forwards while Delete and legacy DEL keep their meaning" {
+    keyboard : Keyboard
+    assert keyboard.key({ scan_code: TermScanCode.Delete modifiers: TERM_MOD_CONTROL ... }) == Command.DeleteWordForward
+    assert keyboard.key({ scan_code: TermScanCode.Delete ... }) == Command.Delete
+    assert keyboard.key({ scan_code: TermScanCode.Delete character: 127.as(u32) ... }) == Command.Backspace
+    assert keyboard.key({ scan_code: TermScanCode.Backspace modifiers: TERM_MOD_CONTROL character: 8.as(u32) ... }) == Command.DeleteWordBack
+    assert keyboard.suppress_text
+    keyboard.count = 2
+    assert keyboard.key({ scan_code: TermScanCode.Delete modifiers: TERM_MOD_CONTROL ... }) == Command.Error("Command does not accept a count")
 }

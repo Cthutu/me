@@ -2163,8 +2163,12 @@ impl Editor {
             else => self.prompt_caret
         }
         end := on backwards {
-            yes   => self.prompt_caret
-            else  => next_character(bytes_text(self.prompt), self.prompt_caret)
+            yes => self.prompt_caret
+
+            else => on word {
+                yes   => word_start_after(bytes_text(self.prompt), self.prompt_caret)
+                else  => next_character(bytes_text(self.prompt), self.prompt_caret)
+            }
         }
         for index in [end .. self.prompt.count] {
             self.prompt[index - (end - start)] = self.prompt[index]
@@ -4167,6 +4171,7 @@ impl Editor {
                 Escape,
                 Backspace,
                 DeleteWordBack,
+                DeleteWordForward,
                 Delete,
                 Tab => self.execute_inner(scratch, command)?
 
@@ -4466,7 +4471,7 @@ impl Editor {
                         on text == "\n" => self.completion.reset()
                     }
 
-                    Backspace, DeleteWordBack, Delete => {
+                    Backspace, DeleteWordBack, DeleteWordForward, Delete => {
                     }
 
                     else => self.completion.reset()
@@ -4514,6 +4519,11 @@ impl Editor {
 
                 DeleteWordBack => {
                     self.prompt_delete(yes, word = yes)
+                    return
+                }
+
+                DeleteWordForward => {
+                    self.prompt_delete(no, word = yes)
                     return
                 }
 
@@ -4595,6 +4605,7 @@ impl Editor {
                 InsertText(_),
                 Backspace,
                 DeleteWordBack,
+                DeleteWordForward,
                 Tab,
                 Delete,
                 DeleteLines(_),
@@ -4640,6 +4651,7 @@ impl Editor {
                 InsertText(_),
                 Backspace,
                 DeleteWordBack,
+                DeleteWordForward,
                 Tab,
                 Delete,
                 DeleteLines(_),
@@ -4834,11 +4846,11 @@ impl Editor {
                 view.state = Interaction.Normal
             }
 
-            Backspace, Delete, DeleteWordBack => {
+            Backspace, Delete, DeleteWordBack, DeleteWordForward => {
                 on view.state == Interaction.Normal &&
                     view.selection.empty() => {
                     on command {
-                        Backspace, DeleteWordBack => return
+                        Backspace, DeleteWordBack, DeleteWordForward => return
 
                         else => {
                         }
@@ -4899,6 +4911,27 @@ impl Editor {
                                     stop -= 1
                                 }
                                 view.selection.active = stop
+                            }
+                        }
+
+                        -- Mirrors DeleteWordBack: within a line the word and
+                        -- its following whitespace go, stopping at the line
+                        -- end. With only whitespace before the line end, the
+                        -- lines join and the next line's indentation goes.
+                        DeleteWordForward => {
+                            view.move(doc, Direction.WordForward, 1, yes)
+                            line := doc.line_at(position)
+                            last := doc.line_end(line)
+
+                            on view.selection.active > last => {
+                                blank := yes
+                                for index in [position .. last] {
+                                    on !whitespace(doc.content[index]) => blank = no
+                                }
+                                view.selection.active = on blank {
+                                    yes   => doc.first_text(line + 1)
+                                    else  => last
+                                }
                             }
                         }
 
@@ -7977,6 +8010,87 @@ test {
         assert editor.workspace.active_document().text.history.count == 0
     }
 
+    -- Ctrl+Delete as enhanced terminals report it (`CSI 3;5~`): no text.
+    check_forward_word_delete :: fn (text     : string,
+                                     caret    : usize,
+                                     expected : string,
+                                     anchor   : ?usize = nil,
+                                     state    : Interaction = Interaction.Insert) -> void\string {
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        editor.workspace.add_empty()
+        doc := ^editor.workspace.active_document().text
+        on doc.load(text) {
+            _success => {
+            }
+
+            _error! => return "Word deletion fixture failed"!
+        }
+        view := ^editor.workspace.active_view().interaction
+        view.state = state
+        view.place(doc, caret, no)
+        on anchor => [position] {
+            view.selection.anchor = position
+        }
+        editor.key(^scratch, TermKeyEvent {
+            scan_code : TermScanCode.Delete
+            action    : TermKeyAction.Press
+            modifiers : TERM_MOD_CONTROL
+            ...
+        })
+        assert doc.text() == expected
+        assert view.selection.empty()
+        assert view.state == state
+        start := caret
+        on anchor => [position] {
+            on position < start => start = position
+        }
+        on text != expected => {
+            assert view.selection.active == start
+        }
+        assert doc.history.count == (on text == expected { yes => 0 else => 1 })
+        editor.execute(^scratch, Command.Undo)?
+        assert doc.text() == text
+    }
+
+    exercise_forward_word_delete :: fn () -> void\string {
+        check_forward_word_delete("alpha beta", 0, "beta")?
+        check_forward_word_delete("alpha beta", 2, "albeta")?
+        check_forward_word_delete("alpha, beta", 5, "alphabeta")?
+        check_forward_word_delete("alpha beta", 10, "alpha beta")?
+        check_forward_word_delete("a é b", 2, "a b")?
+        check_forward_word_delete("a 👩‍💻 b", 2, "a b")?
+        -- Within a line the deletion stops at the line end; with only
+        -- whitespace before it, the lines join without the next indentation.
+        check_forward_word_delete("one two  \nthree", 4, "one \nthree")?
+        check_forward_word_delete("alpha  \r\n  beta", 5, "alphabeta")?
+        check_forward_word_delete("alpha\n\nbeta", 5, "alpha\nbeta")?
+        check_forward_word_delete("beta  \n  gamma", 6, "beta  gamma")?
+        -- A selection is deleted as it stands; Normal needs a selection.
+        check_forward_word_delete("one two three", 4, "one  three", anchor = 7)?
+        check_forward_word_delete("alpha beta", 0, "alpha beta", anchor = nil, state = Interaction.Normal)?
+        check_forward_word_delete("alpha beta", 0, "beta", anchor = 6, state = Interaction.Normal)?
+
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        scratch : arena
+        defer scratch.done()
+        editor.workspace.add_empty()
+        editor.workspace.active_view().interaction.state = Interaction.Insert
+        editor.prompt_open('/'.as(u32), initial = "alpha beta")
+        editor.prompt_caret = 0
+        editor.prompt_selected = no
+        editor.execute(^scratch, Command.DeleteWordForward)?
+        assert editor.prompt[..].as(string) == "beta"
+        editor.execute(^scratch, Command.DeleteWordForward)?
+        assert editor.prompt.count == 0
+        assert editor.workspace.active_document().text.history.count == 0
+    }
+
 }
 
 test "command completion lists, filters, accepts and cancels without executing commands or touching files" {
@@ -8095,6 +8209,17 @@ test "undo and redo restore the initiating caret without replaying navigation or
 
 test "Ctrl+Backspace deletes previous Unicode words or selections as one mode-preserving edit" {
     on exercise_word_delete() {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}
+
+test "Ctrl+Delete deletes following words or selections as one mode-preserving edit" {
+    on exercise_forward_word_delete() {
         _success => {
         }
 
@@ -10283,6 +10408,7 @@ test "F5 and F7 run and build while the diagnostics panel stays open" {
         assert editor.lsp_issues && !editor.output_job.running
         assert bytes_text(editor.message) == "Save the current file before Run "
             +"or Build"
+
         editor.tell("")
         editor.key(^scratch,
                    { scan_code: scan_code^ action: TermKeyAction.Release ... })
