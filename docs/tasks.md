@@ -5,6 +5,17 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T98 — Ctrl+Space inserts a sole completion candidate — done
+
+Matt asked on 20 December 2026 for Ctrl+Space completion to complete the word
+directly when there is only one option.
+
+- A manual (Ctrl+Space) completion whose list has exactly one candidate inserts
+  it as one undoable edit instead of opening the popup. Automatic
+  trigger-character lists are unchanged.
+- Native: `Ctrl+Space inserts a sole completion candidate but trigger lists
+  still show`.
+
 ## T96 — Fill in the method receiver after `fn (` — done
 
 Matt asked on 20 December 2026 for typing `fn (` inside an `impl` block to fill

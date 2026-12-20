@@ -15,9 +15,10 @@ pub AssistItem :: plex {
 }
 
 pub LanguageAssist :: plex {
-    kind            u32  -- c: completion, s: signature, h: hover
+    kind            u32   -- c: completion, s: signature, h: hover
     pending         bool
     sent            bool
+    manual          bool  -- Ctrl+Space asked; a sole candidate is inserted
     view_id         usize
     identity        u64
     revision        u64
@@ -93,6 +94,7 @@ impl LanguageAssist {
     pub clear :: fn (self: ^Self) {
         self.pending = no
         self.sent = no
+        self.manual = no
         self.kind = 0
         self.selected = 0
         self.parameter_start = 0

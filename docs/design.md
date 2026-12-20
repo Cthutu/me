@@ -2746,7 +2746,8 @@ covering selection preservation, boundaries, tiny views and chord cancellation.
 ## Nerd language assistance — 2 December 2026
 
 Insert mode requests completion on the server's advertised triggers (currently
-`.` and `{`); Ctrl+Space requests it manually. Further identifier input refreshes
+`.` and `{`); Ctrl+Space requests it manually and, when only one candidate
+matches, inserts it directly (T98). Further identifier input refreshes
 the list. Up/Down selects, Tab/Enter applies the selected entry as one undoable
 edit, and Escape dismisses without leaving Insert. Plain insertText and UTF-16
 textEdit ranges are supported. Snippets and additional-edit entries are omitted

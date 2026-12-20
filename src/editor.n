@@ -1733,6 +1733,25 @@ impl Editor {
             }
         }
         self.active_language().cancel_assist()
+        self.complete_sole_candidate(scratch)
+    }
+
+    -- A manual (Ctrl+Space) completion with only one candidate has nothing to
+    -- choose between, so it is inserted directly rather than shown as a list.
+    -- Automatic trigger-character lists still appear, so typing is never
+    -- rewritten unasked.
+    complete_sole_candidate :: fn (self: ^Self, scratch: ^arena) {
+        ui := ^self.assist_ui
+        on ui.kind != 'c'.as(u32) ||
+            !ui.manual ||
+            ui.pending ||
+            ui.items.count != 1 => return
+        on self.accept_assistance(scratch) {
+            _ok => {
+            }
+
+            error! => self.tell(error)
+        }
     }
 
     pub accept_assistance :: fn (self: ^Self, scratch: ^arena) -> void\string {
@@ -5817,6 +5836,7 @@ impl Editor {
                 self.workspace.active_view().interaction.state == Interaction.Insert => {
                 self.suppress_character = key.character != nil
                 self.schedule_assistance('c'.as(u32))
+                self.assist_ui.manual = self.assist_ui.kind != 0
                 return
             }
             on self.assist_ui.kind != 0 &&
@@ -10855,6 +10875,86 @@ test "language assistance cancels stale results and completion is undoable" {
     assert entry.text.text() == "obj.na"
 }
 
+test "Ctrl+Space inserts a sole completion candidate but trigger lists still show" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    entry := editor.workspace.active_document()
+    own(^entry.path, "/assist.n")
+    on entry.text.load("obj.na") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    view.state = Interaction.Insert
+    view.selection.collapse(6)
+    editor.language.has_completion = yes
+    control_space := TermKeyEvent { scan_code: TermScanCode.Space action: Press character: ' '.as(u32) modifiers: TERM_MOD_CONTROL ... }
+
+    -- Two candidates: the list stays open to choose from.
+    editor.key(^scratch, control_space)
+    assert editor.assist_ui.manual && editor.assist_ui.pending
+    on editor.assist_ui.parse("{\"result\":[{\"label\":\"name\"},{\"label\":\"nature\"}]}", ^entry.text) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    editor.assist_ui.pending = no
+    editor.complete_sole_candidate(^scratch)
+    assert entry.text.text() == "obj.na" && editor.assist_ui.items.count == 2
+    editor.cancel_assistance()
+    assert !editor.assist_ui.manual
+
+    -- An automatic request with one candidate still shows it.
+    editor.schedule_assistance('c'.as(u32))
+    assert !editor.assist_ui.manual
+    on editor.assist_ui.parse("{\"result\":[{\"label\":\"name\"}]}", ^entry.text) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    editor.assist_ui.pending = no
+    editor.complete_sole_candidate(^scratch)
+    assert entry.text.text() == "obj.na" && editor.assist_ui.items.count == 1
+    editor.cancel_assistance()
+
+    -- Ctrl+Space with one candidate inserts it as one undoable edit.
+    editor.key(^scratch, control_space)
+    on editor.assist_ui.parse("{\"result\":[{\"label\":\"name\"}]}", ^entry.text) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    editor.assist_ui.pending = no
+    editor.complete_sole_candidate(^scratch)
+    assert entry.text.text() == "obj.name" && editor.assist_ui.kind == 0
+    on editor.execute(^scratch, Command.Undo) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert entry.text.text() == "obj.na"
+}
+
 test "command recording crosses deliberate buffers and groups replay edits around commands" {
     editor : Editor
     editor.workspace.lock_fd = -1
@@ -12847,6 +12947,7 @@ test "fn ( in a Nerd impl or trait fills in the receiver, which Backspace remove
             area :: fn (self: ^Self, 
         }
         """
+
     -- `)` straight away closes a receiver-only list.
     run(^editor, ^scratch, Command.InsertText(")"))
     assert entry.text.text() == """
@@ -12854,6 +12955,7 @@ test "fn ( in a Nerd impl or trait fills in the receiver, which Backspace remove
             area :: fn (self: ^Self)
         }
         """
+
     -- One Backspace takes the whole receiver for a static function.
     load(entry, source)
     view.selection.collapse(27)
@@ -12864,6 +12966,7 @@ test "fn ( in a Nerd impl or trait fills in the receiver, which Backspace remove
             area :: fn(
         }
         """
+
     -- Once the caret has moved away, Backspace deletes one character again.
     run(^editor, ^scratch, Command.InsertText("x"))
     run(^editor, ^scratch, Command.Backspace)
@@ -12873,6 +12976,7 @@ test "fn ( in a Nerd impl or trait fills in the receiver, which Backspace remove
             area :: fn
         }
         """
+
     run(^editor, ^scratch, Command.InsertText("("))
     run(^editor,
         ^scratch,
@@ -12886,6 +12990,7 @@ test "fn ( in a Nerd impl or trait fills in the receiver, which Backspace remove
             area :: fn(self: ^Self,
         }
         """
+
     -- Traits take a receiver too, past nested and closed blocks.
     load(entry, """
         Shape :: trait {
@@ -12901,6 +13006,7 @@ test "fn ( in a Nerd impl or trait fills in the receiver, which Backspace remove
             area :: fn(self: ^Self, 
         }
         """
+
     -- Not outside impl or trait blocks, after other words, or in comments.
     others := [
         "main :: fn",
