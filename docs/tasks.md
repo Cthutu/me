@@ -159,7 +159,9 @@ delete words in Insert (WezTerm with the Kitty keyboard protocol).
 - Ctrl+Backspace already deletes a word whenever the terminal reports Ctrl
   with Backspace, including WezTerm's Kitty form `CSI 127:8;5;8u` (now a PTY
   case). The legacy `0x08` byte stays ordinary Backspace, as agreed earlier;
-  Matt's `:keys` output will show what his terminal actually sends.
+  Matt's `:keys` screenshot shows WezTerm reporting Ctrl, so `0x08` is not
+  involved. Replaying those events, with the Ctrl press and the releases,
+  deletes the word in ordinary Insert text, both now and before this task.
 - Native: `Ctrl+Delete deletes following words or selections as one
   mode-preserving edit`, keyboard mapping and recording codec cases. PTY:
   `word_delete` gains Ctrl+Delete and line-join cases.

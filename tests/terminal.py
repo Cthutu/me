@@ -1074,7 +1074,9 @@ def word_delete(binary, folder):
     path = folder / "words.txt"
     path.write_bytes(b"alpha beta")
     # Kitty forms, including WezTerm's with alternate keys and text.
-    for control_backspace in (b"\x1b[127;5u", b"\x1b[8;5u", b"\x1b[127:8;5;8u"):
+    # The last one is the Ctrl press, key and releases WezTerm reports.
+    for control_backspace in (b"\x1b[127;5u", b"\x1b[8;5u", b"\x1b[127:8;5;8u",
+                              b"\x1b[57442;1u\x1b[127:8;5;8u\x1b[127:8;5:3u\x1b[57442;5:3u"):
         path.write_bytes(b"alpha beta")
         with Session(binary, folder, "-r", "words.txt") as session:
             session.send(b"\x1b[F")
