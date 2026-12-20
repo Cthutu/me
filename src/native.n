@@ -167,6 +167,13 @@ on "linux" {
         return ""
     }
 
+    -- Seconds since the Unix epoch, for log timestamps.
+    pub unix_seconds :: fn () -> u64 {
+        time : TimeSpec
+        on sys_clock_gettime(0, ^time) != 0 || time.tv_sec < 0 => return 0
+        return time.tv_sec.as(u64)
+    }
+
     pub make_directory :: fn (scratch: ^arena, path: string) -> bool {
         status := syscall(SYS_MKDIR, zpath(scratch, path).as(usize).as(u64), 0x1c0, 0, 0, 0, 0).as(i64)
         on status >= 0 => return yes
@@ -441,6 +448,7 @@ on "linux" {
             -- `@/` names the project folder; everything else is left alone.
             assert project_path(^scratch, "@/src/main.n", "/work/me") == "/work"
                 +"/me/src/main.n"
+
             assert project_path(^scratch, "@/", "/work/me") == "/work/me/"
             assert project_path(^scratch, "@/x", "/") == "/x"
             assert project_path(^scratch, "@/x", "/work/me/") == "/work/me/x"
@@ -449,6 +457,7 @@ on "linux" {
             }
             assert expand_command_path(^scratch, "@/a", "/work/me")? == "/work/"
                 +"me/a"
+
             assert expand_command_path(^scratch, "plain", "/work/me")? == "plai"
                 +"n"
         }

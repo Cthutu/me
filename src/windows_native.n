@@ -50,6 +50,7 @@ on "windows" {
     }
     pub ffi "kernel32" {
         GetCurrentProcessId        () -> u32
+        GetSystemTimeAsFileTime    (time: ^u64)
         GetCurrentDirectoryW       (size: u32, buffer: ^u16) -> u32
         GetEnvironmentVariableW    (name: ^u16, buffer: ^u16, size: u32) -> u32
         CreateDirectoryW           (path: ^u16, security: ^void) -> i32
@@ -162,6 +163,16 @@ on "windows" {
             uid        : info.attributes
             ...
         }
+    }
+
+    -- Seconds since the Unix epoch, for log timestamps. FILETIME counts 100 ns
+    -- intervals from 1601.
+    pub unix_seconds :: fn () -> u64 {
+        time : u64 = 0
+        GetSystemTimeAsFileTime(^time)
+        seconds := time / 10000000
+        on seconds < 11644473600 => return 0
+        return seconds - 11644473600
     }
 
     pub make_directory :: fn (scratch: ^arena, path: string) -> bool {

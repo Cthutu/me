@@ -667,6 +667,7 @@ capability reporting, not detection of every terminal-specific protocol.
 | Command           | Behaviour                                                                                                                                         |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `:diagnostics`    | Show live diagnostics for the current mode                                                                                                        |
+| `:lsp-log`        | Open the language-server log (`~/.config/me/lsp.log`) at its newest entry                                                                         |
 | `:lsp-restart`    | Restart the current mode's language server after failure                                                                                          |
 | `:run` / `:build` | Same as F5 / F7                                                                                                                                   |
 | `:output`         | Reopen the latest command output                                                                                                                  |
@@ -906,7 +907,14 @@ or complete CommonMark container/nested-emphasis handling.
 T16 adds `.n` Nerd mode with incremental stateful lexical highlighting and a
 four-space indentation fallback. Named Nerd buffers start the installed
 `nerd lsp` from PATH. Live diagnostics show gutter markers and E/W status counts;
-`:diagnostics` shows details, and `:lsp-restart` retries a failed provider. Editing
+`:diagnostics` shows details, and `:lsp-restart` retries a failed provider. A
+failure is announced on the message line with its reason. ME appends an entry
+to `~/.config/me/lsp.log` when a server fails, when diagnostics are 30 seconds
+late, and on `:lsp-restart`: the time, server command, root, exit status or
+signal, open documents and the server's most recent stderr (long lines cut at
+400 bytes; stderr is captured on Linux only). The log is shared by all ME
+instances and trimmed to its newest half once it passes 1 MiB; `:lsp-log` opens
+it, so the file can be sent along with a bug report. Editing
 invalidates stale results immediately. The terminal stays responsive while the
 provider runs or fails. Definition navigation, rename, completion, signature
 help and hover are delivered; further provider configuration remains future work.

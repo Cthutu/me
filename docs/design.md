@@ -1942,7 +1942,10 @@ mode configuration schema:
   in the report. Diagnostic columns are explicitly labelled as UTF-16 units.
 - Show `!` in the affected line's gutter and E/W counts in the wide status line.
   Pending results show `LSP…`; failures show `LSP!`. `:diagnostics` displays
-  details, and `:lsp-restart` explicitly retries. Keep editing available after
+  details, and `:lsp-restart` explicitly retries. Announce a failure's reason on
+  the message line. Record failures, 30-second diagnostic stalls and manual
+  restarts with the server's recent stderr in `~/.config/me/lsp.log`, shown by
+  `:lsp-log` (T92). Keep editing available after
   malformed protocol input, crashes or timeouts (10 seconds). No automatic
   restart loop. Release the provider when no named Nerd buffers remain.
 - Use syscall-only child transport, isolate stdio from the terminal, preserve

@@ -1,0 +1,345 @@
+-- Persistent language-server log (T92). ME records server failures, stalls and
+-- manual restarts in ~/.config/me/lsp.log with the recent stderr of the server,
+-- so a failure can be reported after the fact. The file is shared by every ME
+-- instance and trimmed to its most recent entries.
+
+use native
+use std.files
+use std.text
+
+LOG_LIMIT  : usize : 1048576  -- Trim the log once it grows past this size...
+LOG_KEEP   : usize : 524288  -- ...keeping roughly this many recent bytes.
+LINE_LIMIT : usize : 400  -- Stderr bytes kept per line; messages carry whole
+                          --     documents.
+TAIL_LIMIT : usize : 32768  -- Recent stderr bytes kept in memory.
+
+push_text :: fn (bytes: ^[..]u8, text: string) {
+    for byte in text {
+        bytes.push(byte^)
+    }
+}
+
+-- A bounded tail of a server's stderr. Long lines are cut at LINE_LIMIT bytes
+-- (on a UTF-8 boundary) and marked with an ellipsis.
+pub StderrTail :: plex {
+    lines    [..]u8
+    partial  [..]u8
+    skipping bool
+}
+
+impl StderrTail {
+
+    pub feed :: fn (self: ^Self, bytes: []u8) {
+        for byte in bytes {
+            on byte^ == '\n' => {
+                self.finish()
+                again
+            }
+            on byte^ == '\r' => again
+            on self.partial.count < LINE_LIMIT {
+                yes   => self.partial.push(byte^)
+                else  => self.skipping = yes
+            }
+        }
+    }
+
+    finish :: fn (self: ^Self) {
+        on self.skipping => {
+            for self.partial.count > 0 &&
+                (self.partial[self.partial.count - 1] & 0xc0) == 0x80 {
+                _ := self.partial.pop()
+            }
+            on self.partial.count > 0 &&
+                self.partial[self.partial.count - 1] >= 0xc0 => {
+                _ := self.partial.pop()
+            }
+            push_text(^self.partial, "…")
+        }
+        for byte in self.partial {
+            self.lines.push(byte^)
+        }
+        self.lines.push('\n')
+        self.partial.clear()
+        self.skipping = no
+        on self.lines.count > TAIL_LIMIT => {
+            cut := self.lines.count - TAIL_LIMIT
+            for cut < self.lines.count &&
+                self.lines[cut - 1] != '\n' {
+                cut += 1
+            }
+            remaining := self.lines.count - cut
+            for index in [0 .. remaining] {
+                self.lines[index] = self.lines[cut + index]
+            }
+            self.lines.resize_undefined_to(remaining)
+        }
+    }
+
+    -- The kept lines, each indented, including any unfinished last line.
+    pub text :: fn (self: ^Self, scratch: ^arena) -> string {
+        output : [..]u8
+        defer output.free()
+        start := yes
+        for byte in self.lines {
+            on start => push_text(^output, "  ")
+            output.push(byte^)
+            start = byte^ == '\n'
+        }
+        on self.partial.count > 0 => {
+            push_text(^output, "  ")
+            for byte in self.partial {
+                output.push(byte^)
+            }
+            push_text(^output, "\n")
+        }
+        return scratch.pr(bytes_text(output))
+    }
+
+    pub empty :: fn (self: ^Self) => self.lines.count == 0 && self.partial.count == 0
+
+    pub clear :: fn (self: ^Self) {
+        self.lines.clear()
+        self.partial.clear()
+        self.skipping = no
+    }
+
+    pub release :: fn (self: ^Self) {
+        self.lines.free()
+        self.partial.free()
+    }
+
+}
+
+-- "YYYY-MM-DD HH:MM:SS UTC" for seconds since the Unix epoch (civil-from-days).
+pub utc_stamp :: fn (scratch: ^arena, seconds: u64) -> string {
+    days   := (seconds / 86400).as(i64)
+    clock  := seconds % 86400
+    z      := days + 719468
+    era    := z / 146097
+    doe    := z - era * 146097
+    yoe    := (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    doy    := doe - (365 * yoe + yoe / 4 - yoe / 100)
+    mp     := (5 * doy + 2) / 153
+    day    := doy - (153 * mp + 2) / 5 + 1
+    month  := on mp < 10 { yes => mp + 3 else => mp - 9 }
+    year   := yoe + era * 400 + (on month <= 2 { yes => 1 else => 0 })
+    hour   := clock / 3600
+    minute := clock / 60 % 60
+    second := clock % 60
+
+    return scratch.pr($"{year:04d}-{month:02d}-{day:02d} {hour:02d}:{minute:02d}:{second:02d} UTC")
+}
+
+pub lsp_log_path :: fn (scratch: ^arena) -> string\string {
+    return expand_home_path(scratch, "~/.config/me/lsp.log")
+}
+
+-- Where the newest entry starts: its "=== " header line, else the start.
+pub latest_lsp_entry :: fn (text: string) -> usize {
+    index := text.count
+    for index > 0 {
+        index -= 1
+        on (index == 0 || text[index - 1] == '\n') &&
+            text[index..].starts_with("=== ") => return index
+    }
+    return 0
+}
+
+-- The text kept when trimming: the last `keep` bytes, from a line start.
+pub trimmed_log :: fn (text: string, keep: usize) -> string {
+    on text.count <= keep => return text
+    cut := text.count - keep
+    for cut < text.count &&
+        text[cut - 1] != '\n' {
+        cut += 1
+    }
+    return text[cut..]
+}
+
+-- Appends one entry to the log, creating its folder and trimming old entries.
+pub write_lsp_log :: fn (scratch: ^arena, entry: string) -> void\string {
+    path   := lsp_log_path(scratch)?
+    config := expand_home_path(scratch, "~/.config")?
+
+    on !make_directory(scratch, config) ||
+        !make_directory(scratch, scratch.pr($"{config}/me")) => return "Cannot "
+        +"create ~/.config/me"!
+    write_lsp_log_at(scratch, path, entry, LOG_LIMIT, LOG_KEEP)?
+}
+
+write_lsp_log_at :: fn (scratch : ^arena,
+                        path    : string,
+                        entry   : string,
+                        limit   : usize,
+                        keep    : usize) -> void\string {
+    on file_info(path) {
+        info => on info.size > limit.as(u64) => {
+            on read_text(path, output_arena = scratch) {
+                text => {
+                    kept := trimmed_log(text, keep)
+                    on write_text(path, scratch.pr($"(older entries trimmed)\n{kept}")) {
+                        _success => {
+                        }
+
+                        _error! => return "Cannot trim the LSP log"!
+                    }
+                }
+
+                _error! => return "Cannot read the LSP log"!
+            }
+        }
+
+        _error! => {
+        }
+    }
+    on open(path, mode = FileMode.Append) {
+        file => {
+            handle := file
+            defer _ := handle.close()
+            on handle.write_all(entry.as([]u8)) {
+                _success => {
+                }
+
+                _error! => return "Cannot write the LSP log"!
+            }
+        }
+
+        _error! => return "Cannot open the LSP log"!
+    }
+}
+
+test "stderr tail keeps short lines and cuts long ones on a character boundary" {
+    tail : StderrTail
+    defer tail.release()
+    tail.feed("[lsp] one\r\n[lsp] two\n".as([]u8))
+    long : [..]u8
+    defer long.free()
+    for _ in [0 .. LINE_LIMIT - 1] {
+        long.push('x')
+    }
+    push_text(^long, "é and the rest of a long message\npartial")
+    tail.feed(long[..])
+    scratch : arena
+    defer scratch.done()
+    text := tail.text(^scratch)
+    assert text.starts_with("  [lsp] one\n  [lsp] two\n  xxx")
+    assert ends(text, """
+        x…
+          partial
+        """)
+    on text.utf8_validate() {
+        _valid => {
+        }
+
+        _invalid! => {
+            assert no, "stderr tail cut a character"
+        }
+    }
+}
+
+test "stderr tail keeps only the most recent lines" {
+    tail : StderrTail
+    defer tail.release()
+    scratch : arena
+    defer scratch.done()
+    for index in [0.as(usize) .. 5000] {
+        tail.feed(scratch.pr($"line {index}\n").as([]u8))
+    }
+    assert tail.lines.count <= TAIL_LIMIT
+    text := tail.text(^scratch)
+    assert text.starts_with("  line ") && ends(text, """
+          line 4999
+        """)
+    tail.clear()
+    assert tail.empty()
+}
+
+test "UTC timestamps" {
+    scratch : arena
+    defer scratch.done()
+    assert utc_stamp(^scratch, 0.as(u64)) == "1970-01-01 00:00:00 UTC"
+    assert utc_stamp(^scratch, 951782400) == "2000-02-29 00:00:00 UTC"
+    assert utc_stamp(^scratch, 1797750007) == "2026-12-20 07:00:07 UTC"
+}
+
+test {
+
+    has_text :: fn (text: string, part: string) -> bool {
+        on part.count > text.count => return no
+        for start in [0.as(usize) .. text.count - part.count + 1] {
+            on text[start..].starts_with(part) => return yes
+        }
+        return no
+    }
+
+    ends :: fn (text: string, suffix: string) => text.count >= suffix.count && text[text.count - suffix.count..] == suffix
+
+    log_test_path :: fn (scratch: ^arena) -> string {
+        on "linux" {
+            folder := environment(scratch, "TMPDIR")
+            on folder.count == 0 => folder = "/tmp"
+            return scratch.pr($"{folder}/me-lsp-log-test-{unix_seconds()}-{fingerprint(folder)}.log")
+        }
+        on "windows" {
+            return scratch.pr($"{environment(scratch, "TEMP")}/me-lsp-log-test-{unix_seconds()}.log")
+        }
+    }
+
+    exercise_log_file :: fn (scratch: ^arena, path: string) -> void\string {
+        write_lsp_log_at(scratch, path, """
+            first entry
+            """, 64, 32)?
+        write_lsp_log_at(scratch, path, """
+            second entry
+            """, 64, 32)?
+        assert read_file(scratch, path)? == """
+            first entry
+            second entry
+            """
+        for _ in [0 .. 4] {
+            write_lsp_log_at(scratch, path, """
+                another entry
+                """, 64, 32)?
+        }
+        text := read_file(scratch, path)?
+        assert text.starts_with("""
+            (older entries trimmed)
+            another entry
+            """)
+        assert !has_text(text, "first")
+    }
+
+}
+
+test "LSP log appends entries and trims from a line start" {
+    scratch : arena
+    defer scratch.done()
+    path := log_test_path(^scratch)
+    _    := remove(path)
+
+    on exercise_log_file(^scratch, path) {
+        _success => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    _ := remove(path)
+    assert trimmed_log("""
+        abc
+        def
+        ghi
+        """, 6) == """
+        ghi
+        """
+    assert latest_lsp_entry("""
+        === a
+        x
+        === b
+        y
+        """) == 8
+    assert latest_lsp_entry("""
+        no entries
+        """) == 0
+}

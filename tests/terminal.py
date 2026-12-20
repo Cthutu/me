@@ -3051,6 +3051,8 @@ while True:
         document = params["textDocument"]
         documents[document["uri"]] = document["text"]
         if mode == "death":
+            sys.stderr.write("[lsp] fake server giving up é\n" + "x" * 5000 + "\n")
+            sys.stderr.flush()
             sys.exit(3)
     elif method == "textDocument/didChange":
         documents[params["textDocument"]["uri"]] = params["contentChanges"][0]["text"]
@@ -3607,8 +3609,23 @@ def nerd_lsp_failures(binary, folder):
         environment = fake_nerd(case, mode)
         with Session(binary, case, "-r", path.name, environment=environment) as session:
             await_screen(session, b"LSP!")
+            await_screen(session, b"LSP failed")
+            log = (case / "home" / ".config" / "me" / "lsp.log").read_text()
+            assert "· Nerd LSP · ME process" in log and "main.n (version 1)" in log, log
+            if mode == "death":
+                assert "Failed: Nerd LSP exited" in log, log
+                assert "exited with status 3" in log, log
+                assert "  [lsp] fake server giving up é\n" in log, log
+                assert "x" * 300 + "…\n" in log and "x" * 500 not in log, log
+            else:
+                assert "Failed: Nerd LSP input limit exceeded" in log or "Failed:" in log, log
+                assert "still running; ME stopped it" in log, log
+            session.command("lsp-log")
+            await_screen(session, b"lsp.log")
+            assert b"Failed:" in screen(session), screen(session)
+            session.command("buffer 1")
             session.command("diagnostics")
-            assert b"lsp-restart" in screen(session)
+            assert b":lsp-log shows details" in screen(session), screen(session)
             session.normal()
             session.send("iX")
             session.send(b"\x13")
@@ -3617,6 +3634,8 @@ def nerd_lsp_failures(binary, folder):
             fake_nerd(case)
             session.command("lsp-restart")
             await_screen(session, b"E:0 W:0")
+            log = (case / "home" / ".config" / "me" / "lsp.log").read_text()
+            assert "Restarted with :lsp-restart" in log, log
             pid = int((case / "lsp.pid").read_text())
             os.kill(pid, signal.SIGSTOP)
             started = time.monotonic()

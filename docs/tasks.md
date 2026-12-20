@@ -5,6 +5,28 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T92 — Language-server failure log — done
+
+Matt reported on 20 December 2026 that LSP diagnostics often stopped until he
+restarted, with no way to pass the failure on. He agreed three changes:
+
+- A persistent log, `~/.config/me/lsp.log` (beside ME's other state). ME
+  appends an entry when a server fails, when diagnostics are 30 seconds late
+  (logged once per batch; the server is not stopped), and on `:lsp-restart`.
+  Each entry has the UTC time, provider, server command, root, how the process
+  ended (exit status or signal), open documents and the server's most recent
+  stderr. Stderr goes through a non-blocking pipe drained every tick (Linux;
+  Windows still discards it); only the last 32 KiB is kept, with lines cut at
+  400 bytes because Nerd logs whole documents. The file is trimmed to its
+  newest 512 KiB once it passes 1 MiB.
+- `:lsp-log` opens the log at its newest entry, re-reading it if unmodified.
+- A failure is announced on the message line with its reason; "unavailable"
+  messages and the Diagnostics panel name the reason and `:lsp-log`.
+- Automatic restart was deliberately left out until the log shows the causes.
+- Native: stderr tail bounds and UTF-8 cutting, UTC stamps, log append/trim,
+  log entry contents and one-shot announcements. PTY: `nerd_lsp_failures`
+  checks the logged exit status and stderr, the announcement, `:lsp-log` and
+  the restart entry.
 ## T91 — Ctrl+. opens code actions — done
 
 Matt asked on 20 December 2026 for Ctrl+. to open code actions in Insert and

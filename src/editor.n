@@ -24,6 +24,7 @@ use language_assist
 use language_syntax
 use language_tools
 use leader_menu
+use lsp_log
 use modes
 use motions
 use native
@@ -1243,7 +1244,7 @@ impl Editor {
             +"using code actions"!
         self.cancel_code_actions()
         language := self.language_for(mode)
-        on language.failed => return scratch.pr($"{language.provider_label()} LSP unavailable; use :lsp-restart")!
+        on language.failed => return scratch.pr($"{language.provider_label()} LSP unavailable ({bytes_text(language.error)}); use :lsp-restart")!
         -- Insert's completion popup gives way to the actions popup.
         self.cancel_assistance()
         on !language.ready => return "Language server is not ready"!
@@ -3058,6 +3059,10 @@ impl Editor {
         }
         on command == "diagnostics" => {
             self.open_lsp_issues()
+            return
+        }
+        on command == "lsp-log" => {
+            self.open_lsp_log(scratch)?
             return
         }
         on command == "lsp-restart" => {
@@ -5190,8 +5195,7 @@ impl Editor {
         self.diagnostic_popup.clear()
         self.cancel_definition()
         client := self.active_language()
-        on client.failed => return "Language server failed; :lsp-restart "
-            +"retries"!
+        on client.failed => return scratch.pr($"Language server failed ({bytes_text(client.error)}); :lsp-restart retries")!
         on !self.active_language().current(^self.workspace) => return "Diagnost"
             +"ics are "
             +"synchronising; try again when LSP is ready"!
@@ -5286,6 +5290,49 @@ impl Editor {
             yes   => report
             else  => "No language diagnostics"
         }
+    }
+
+    -- A language server that just failed says why on the message line (T92).
+    pub announce_language_failures :: fn (self: ^Self, scratch: ^arena) {
+        for mode in [FileMode.Nerd, FileMode.Python, FileMode.Json, FileMode.Yaml, FileMode.CSharp] {
+            notice := self.language_for(mode^).take_announcement(scratch)
+            on notice.count > 0 => self.tell(notice)
+        }
+    }
+
+    -- :lsp-log opens the language-server failure log (T92), re-reading it if
+    -- it is already open and unmodified.
+    pub open_lsp_log :: fn (self: ^Self, scratch: ^arena) -> void\string {
+        path := lsp_log_path(scratch)?
+        on metadata(scratch, path) == nil => {
+            self.tell("No language-server problems logged yet")
+            return
+        }
+        self.workspace.open_file(scratch, path)?
+        entry := self.workspace.active_document()
+        on !entry.modified() => {
+            on read_file(scratch, path) {
+                text => {
+                    on entry.text.load(text) {
+                        _success => {
+                        }
+
+                        _error! => {
+                        }
+                    }
+                }
+
+                _error! => {
+                }
+            }
+        }
+        self.workspace.active_view().interaction.place(^entry.text,
+                                                       latest_lsp_entry(entry.text.text()),
+                                                       no)
+        self.highlights = no
+        self.active_match = nil
+        self.changed()
+        self.tell(scratch.pr($"LSP log: {path} (newest entry shown)"))
     }
 
     pub open_lsp_issues :: fn (self: ^Self) {
@@ -7280,7 +7327,7 @@ test {
         own(^editor.workspace.folder, "/no-such-completion-folder")
         editor.prompt_open(':'.as(u32))
         editor.execute(^scratch, Command.Tab)?
-        assert editor.completion.active && editor.completion.items.count == 22
+        assert editor.completion.active && editor.completion.items.count == 23
         assert bytes_text(editor.prompt) == ""
         editor.prompt_insert("e")
         assert bytes_text(editor.prompt) == "e"

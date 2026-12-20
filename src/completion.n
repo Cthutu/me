@@ -42,6 +42,7 @@ COMMAND_NAMES :: [
     "keys",
     "kill",
     "kill!",
+    "lsp-log",
     "lsp-restart",
     "m",
     "output",

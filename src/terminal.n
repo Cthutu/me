@@ -230,6 +230,7 @@ impl Terminal {
         self.editor.json_language.poll(^self.scratch, ^self.editor.workspace)
         self.editor.yaml_language.poll(^self.scratch, ^self.editor.workspace)
         self.editor.csharp_language.poll(^self.scratch, ^self.editor.workspace)
+        self.editor.announce_language_failures(^self.scratch)
         self.editor.poll_navigation(^self.scratch)
         self.editor.poll_assistance(^self.scratch)
         self.editor.poll_rename(^self.scratch)

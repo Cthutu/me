@@ -3,6 +3,7 @@ use buffer
 use document
 use json
 use language_tools
+use lsp_log
 use modes
 use native
 
@@ -17,7 +18,55 @@ use std.time
 use windows_process
 use workspace
 
-O_NONBLOCK :: 0x800  -- Linux descriptor flag absent from the imported API.
+O_NONBLOCK         :: 0x800  -- Linux descriptor flag absent from the imported
+                             --     API.
+STALL_LOG_MS : u64 : 30000  -- Log (once) when diagnostics are this late.
+
+-- How a reaped child ended, from its wait status.
+pub exit_description :: fn (status: i32) -> string {
+    signal := status & 0x7f
+    on signal == 0 => return temp_arena.pr($"exited with status {(status >> 8) & 0xff}")
+    core := on (status & 0x80) != 0 {
+        yes   => " (core dumped)"
+        else  => ""
+    }
+    name := on signal {
+        6     => " (SIGABRT)"
+        9     => " (SIGKILL)"
+        11    => " (SIGSEGV)"
+        15    => " (SIGTERM)"
+        else  => ""
+    }
+    return temp_arena.pr($"killed by signal {signal}{name}{core}")
+}
+
+on "linux" {
+
+    NO_STDERR ::
+        """
+          (nothing)
+        """
+
+}
+
+on "windows" {
+
+    NO_STDERR ::
+        """
+          (not captured on Windows)
+        """
+
+}
+
+current_process :: fn () -> i64 {
+    on "linux" {
+        return syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0).as(i64)
+    }
+
+    on "windows" {
+        return GetCurrentProcessId().as(i64)
+    }
+}
 
 MAX_MESSAGE :: 1048576
 MAX_QUEUE   :: 8388608
@@ -349,6 +398,16 @@ pub NerdLsp :: plex {
     error                [..]u8
     started              Instant
     synced               Instant
+    -- Failure log (T92): the server's recent stderr and what it was running.
+    stderr_fd            i32
+    stderr_tail          StderrTail
+    command              [..]u8
+    root                 [..]u8
+    launched             Instant
+    reaped               bool
+    exit_status          [..]u8
+    stall_logged         u64
+    announce             bool
     body_start           usize
     body_length          usize
 }
@@ -563,6 +622,17 @@ impl NerdLsp {
             else => {
             }
         }
+        command := executable
+        for argument in args {
+            command = scratch.pr($"{command} {argument^}")
+        }
+        own(^self.command, command)
+        own(^self.root, root)
+        self.launched = now()
+        self.stderr_tail.clear()
+        self.exit_status.clear()
+        self.reaped = no
+        self.stall_logged = 0
         parent : i64 = 0
 
         on "linux" {
@@ -590,6 +660,13 @@ impl NerdLsp {
             sockets : [2]i32
 
             on syscall(SYS_SOCKETPAIR, 1, 0x80001, 0, sockets.data.as(usize).as(u64), 0, 0).as(i64) < 0 => return "Cannot create Nerd LSP transport"!
+            -- The server's stderr feeds the failure log; without a pipe it is
+            -- discarded as before.
+            errors : [2]i32 = [-1, -1]
+            on sys_pipe2(errors.data, O_CLOEXEC | O_NONBLOCK) < 0 => {
+                errors[0] = -1
+                errors[1] = -1
+            }
             parent = syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)
             process := sys_fork()
 
@@ -607,20 +684,40 @@ impl NerdLsp {
                 _           := sys_dup2(sockets[1], 0)
                 _           := sys_dup2(sockets[1], 1)
                 _           := sys_close(sockets[1])
-                quiet       := sys_open("/dev/null".cstr(), O_WRONLY, 0)
 
-                on quiet >= 0 => {
-                    _ := sys_dup2(quiet, 2)
-                    _ := sys_close(quiet)
+                on errors[1] >= 0 {
+                    yes => {
+                        _ := sys_dup2(errors[1], 2)
+                    }
+
+                    else => {
+                        quiet := sys_open("/dev/null".cstr(), O_WRONLY, 0)
+                        on quiet >= 0 => {
+                            _ := sys_dup2(quiet, 2)
+                            _ := sys_close(quiet)
+                        }
+                    }
                 }
                 _ := sys_execve(arguments[0], arguments.data, env.data)
                 sys_exit(127)
                 return
             }
             _ := sys_close(sockets[1])
+            on errors[1] >= 0 => {
+                _ := sys_close(errors[1])
+            }
             on process < 0 => {
                 _ := sys_close(sockets[0])
+                on errors[0] >= 0 => {
+                    _ := sys_close(errors[0])
+                }
                 return "Cannot start Nerd LSP"!
+            }
+            on errors[0] >= 0 => {
+                self.stderr_fd = errors[0]
+                -- Messages are logged whole; a large pipe keeps the server from
+                -- waiting on stderr between ticks.
+                _ := sys_fcntl(self.stderr_fd, 1031, 1048576)
             }
             self.process = process
             self.socket = sockets[0]
@@ -691,7 +788,18 @@ impl NerdLsp {
                     }
                 }
                 -- Reap even a stopped/crashed provider; graceful shutdown is bounded.
-                on !reaped => {
+                on !reaped &&
+                    self.reaped => {
+                    _ := syscall(SYS_KILL,
+                                 (-self.process).as(u64),
+                                 9,
+                                 0,
+                                 0,
+                                 0,
+                                 0)
+                }
+                on !reaped &&
+                    !self.reaped => {
                     _            := syscall(SYS_KILL, (-self.process).as(u64), 9, 0, 0, 0, 0)
                     _            := syscall(SYS_KILL, self.process.as(u64), 9, 0, 0, 0, 0)
                     status : i32
@@ -702,6 +810,10 @@ impl NerdLsp {
                     }
                 }
                 _ := sys_close(self.socket)
+            }
+            on self.stderr_fd > 0 => {
+                _ := sys_close(self.stderr_fd)
+                self.stderr_fd = 0
             }
         }
 
@@ -730,6 +842,7 @@ impl NerdLsp {
         self.has_signature = no
         self.has_hover = no
         self.process = 0
+        self.reaped = no
         self.ready = no
         self.valid = no
         self.barrier = 0
@@ -760,20 +873,118 @@ impl NerdLsp {
         self.action_reply.free()
         self.apply_id.free()
         self.apply_request.free()
+        self.stderr_tail.release()
+        self.command.free()
+        self.root.free()
+        self.exit_status.free()
         self.completion_triggers.free()
         self.signature_triggers.free()
     }
 
     pub restart :: fn (self: ^Self) {
+        on self.process != 0 ||
+            self.failed => {
+            scratch : arena
+            defer scratch.done()
+            self.drain_stderr()
+            self.log(^scratch, "Restarted with :lsp-restart")
+        }
         self.stop()
         self.failed = no
         self.error.clear()
+        self.announce = no
     }
 
     fail :: fn (self: ^Self, error: string) {
+        self.drain_stderr()
+        self.collect_exit()
+        self.drain_stderr()
+        own(^self.error, error)
+        scratch : arena
+        defer scratch.done()
+        self.log(^scratch, scratch.pr($"Failed: {error}"))
         self.stop(graceful = no)
         self.failed = yes
-        own(^self.error, error)
+        self.announce = yes
+    }
+
+    -- Reads whatever the server has written to stderr into the tail.
+    drain_stderr :: fn (self: ^Self) {
+        on "linux" {
+            buffer : [16384]u8
+            for self.stderr_fd > 0 {
+                count := sys_read(self.stderr_fd, ^buffer, buffer.count)
+                on count < 0 && last_error() == EINTR => again
+                on count <= 0 => break
+                self.stderr_tail.feed(buffer[..count.as(usize)])
+            }
+        }
+    }
+
+    -- Records how a server that has gone away ended, waiting briefly for it.
+    collect_exit :: fn (self: ^Self) {
+        on "linux" {
+            on self.process <= 0 || self.reaped => return
+            started := now()
+            for elapsed(started, now()) < from_ms(50) {
+                status : i32
+                on sys_waitpid(self.process, ^status, 1) == self.process => {
+                    self.reaped = yes
+                    own(^self.exit_status, exit_description(status))
+                    return
+                }
+                sleep_ms(1)
+            }
+            own(^self.exit_status, "still running; ME stopped it")
+        }
+    }
+
+    -- The log entry for an event, with the server's recent stderr.
+    pub log_entry :: fn (self    : ^Self,
+                         scratch : ^arena,
+                         event   : string,
+                         stamp   : string) -> string {
+        uptime := on self.launched == 0 {
+            yes   => "not started"
+            else  => lsp_elapsed(scratch, self.launched, now())
+        }
+        waiting := on self.barrier != 0 {
+            yes   => scratch.pr($"yes, for {lsp_elapsed(scratch, self.started, now())}")
+            else  => "no"
+        }
+        process := on self.exit_status.count > 0 {
+            yes   => bytes_text(self.exit_status)
+            else  => "running"
+        }
+        documents := ""
+        for document in self.documents {
+            documents = scratch.pr($"{documents}\n  {bytes_text(document.path)} (version {document.version})")
+        }
+        stderr := on self.stderr_tail.empty() {
+            yes   => NO_STDERR
+            else  => self.stderr_tail.text(scratch)
+        }
+        return scratch.pr($"=== {stamp} · {self.provider_label()} LSP · ME process {current_process()} ===\n{event}\nServer: {bytes_text(self.command)}\nRoot: {bytes_text(self.root)}\nProcess: {process}; up for {uptime}; ready: {self.ready}; awaiting diagnostics: {waiting}\nOpen documents: {self.documents.count}{documents}\nServer stderr (most recent last):\n{stderr}\n")
+    }
+
+    log :: fn (self: ^Self, scratch: ^arena, event: string) {
+        entry := self.log_entry(scratch,
+                                event,
+                                utc_stamp(scratch, unix_seconds()))
+        on write_lsp_log(scratch, entry) {
+            _success => {
+            }
+
+            _error! => {
+            }
+        }
+    }
+
+    -- A pending failure notice for the message line, taken once.
+    pub take_announcement :: fn (self: ^Self, scratch: ^arena) -> string {
+        on !self.announce => return ""
+        self.announce = no
+        return scratch.pr($"{self.provider_label()} LSP failed: {bytes_text(self.error)} · :lsp-log shows details, :lsp-restart retries")
     }
 
     pub cancel_definition :: fn (self: ^Self) {
@@ -1528,6 +1739,14 @@ impl NerdLsp {
             return
         }
         on self.failed => return
+        self.drain_stderr()
+        on self.barrier != 0 &&
+            self.barrier != self.stall_logged &&
+            elapsed(self.started, now()) >= from_ms(STALL_LOG_MS) => {
+            self.stall_logged = self.barrier
+            self.log(scratch,
+                     scratch.pr($"Stalled: no diagnostics {STALL_LOG_MS / 1000} s after the last change"))
+        }
         on self.process == 0 => {
             on self.start(scratch, bytes_text(workspace.folder)) {
                 _success => {
@@ -1669,7 +1888,7 @@ impl NerdLsp {
                      current   : Instant,
                      path      : string = "") -> string {
         provider := self.provider_label()
-        on self.failed => return scratch.pr($"{provider} LSP: {bytes_text(self.error)} · :lsp-restart retries")
+        on self.failed => return scratch.pr($"{provider} LSP: {bytes_text(self.error)} · :lsp-log shows details, :lsp-restart retries")
         named := no
         for entry in workspace.documents {
             on entry.file_mode() == self.file_mode() &&
@@ -2459,4 +2678,36 @@ test "JSON asynchronous diagnostics accept current versions and reject stale pub
     lsp_test_frame(^client, ^scratch, "{\"jsonrpc\":\"2.0\",\"id\":\"settings\",\"method\":\"workspace/configuration\",\"params\":{\"items\":[{\"section\":\"json\"},{\"section\":\"yaml\"}]}}")
     lsp_test_drain(^client, ^scratch, ^workspace, from_secs(1))
     assert !client.failed
+}
+
+test "LSP failure log entries describe the server, its documents and its stderr" {
+    assert exit_description(0x0300) == "exited with status 3"
+    assert exit_description(11 | 0x80) == "killed by signal 11 (SIGSEGV) (core "
+        +"dumped)"
+    assert exit_description(9) == "killed by signal 9 (SIGKILL)"
+    client : NerdLsp
+    defer client.release()
+    scratch : arena
+    defer scratch.done()
+    own(^client.command, "/usr/bin/nerd lsp")
+    own(^client.root, "/work")
+    own(^client.exit_status, "exited with status 1")
+    document : LspDocument
+    own(^document.path, "/work/main.n")
+    document.version = 4
+    client.documents.push(document)
+    client.stderr_tail.feed("""
+        [lsp] Received message
+        [lsp] MESSAGE: textDocument/didChange
+        """.as([]u8))
+    entry := client.log_entry(^scratch,
+                              "Failed: Nerd LSP exited",
+                              "2026-12-20 07:00:00 UTC")
+    assert entry == scratch.pr($"=== 2026-12-20 07:00:00 UTC · Nerd LSP · ME process {current_process()} ===\nFailed: Nerd LSP exited\nServer: /usr/bin/nerd lsp\nRoot: /work\nProcess: exited with status 1; up for not started; ready: no; awaiting diagnostics: no\nOpen documents: 1\n  /work/main.n (version 4)\nServer stderr (most recent last):\n  [lsp] Received message\n  [lsp] MESSAGE: textDocument/didChange\n\n")
+    assert client.take_announcement(^scratch) == ""
+    own(^client.error, "Nerd LSP exited")
+    client.announce = yes
+    assert client.take_announcement(^scratch) == "Nerd LSP failed: Nerd LSP "
+        +"exited · :lsp-log shows details, :lsp-restart retries"
+    assert client.take_announcement(^scratch) == ""
 }
