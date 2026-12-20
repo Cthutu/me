@@ -12,10 +12,6 @@
 
 - Swapping/moving windows
 
-## Diagnostics window
-
-- Allow F5/F7 to work when diagnostics window is showing
-
 ## New modes
 
 - Sidebar showing project directory and files with folding sections for quick search and open via `<space>f`, which toggles

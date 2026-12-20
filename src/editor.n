@@ -5546,6 +5546,21 @@ impl Editor {
         }
         on key.action != TermKeyAction.Release => self.diagnostic_popup.clear()
         on self.lsp_issues => {
+            -- F5 and F7 rerun or rebuild without closing the Diagnostics or
+            -- Output panel, so they can be pressed repeatedly (Matt, 20
+            -- December 2026).
+            on key.action != TermKeyAction.Release &&
+                (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_SHIFT | TERM_MOD_ALT)) == 0 &&
+                (key.scan_code == TermScanCode.F5 || key.scan_code == TermScanCode.F7) => {
+                self.suppress_character = key.character != nil
+                on self.run_mode_action(scratch, key.scan_code == TermScanCode.F7) {
+                    _success => {
+                    }
+
+                    error! => self.tell(error)
+                }
+                return
+            }
             self.lsp_issues_key(key)
             return
         }
@@ -10235,6 +10250,35 @@ test "diagnostic issues panel scrolls within bounds and consumes modal input" {
     assert !editor.lsp_issues
     editor.character(^scratch, 'i'.as(u32))
     assert editor.workspace.active_view().interaction.state == Interaction.Insert
+}
+
+test "F5 and F7 run and build while the diagnostics panel stays open" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    -- An unsaved file in a folder without a Justfile is refused before any
+    -- command starts, which shows the key reached Run/Build.
+    own(^editor.workspace.project, "/missing-me-run-test")
+    own(^editor.workspace.active_document().path, "/missing-me-run-test/run.py")
+    for scan_code in [TermScanCode.F5, TermScanCode.F7] {
+        editor.open_lsp_issues()
+        editor.tell("")
+        editor.key(^scratch, { scan_code: scan_code^ ... })
+        assert editor.lsp_issues && !editor.output_job.running
+        assert bytes_text(editor.message) == "Save the current file before Run "
+            +"or Build"
+        editor.tell("")
+        editor.key(^scratch,
+                   { scan_code: scan_code^ action: TermKeyAction.Release ... })
+        editor.key(^scratch,
+                   { scan_code: scan_code^ modifiers: TERM_MOD_CONTROL ... })
+        assert editor.lsp_issues && editor.message.count == 0
+    }
+    editor.key(^scratch, { scan_code: TermScanCode.Escape ... })
+    assert !editor.lsp_issues
 }
 
 test "language assistance cancels stale results and completion is undoable" {

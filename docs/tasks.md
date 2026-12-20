@@ -5,6 +5,17 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T88 — F5/F7 with the diagnostics panel open — done
+
+Matt asked on 20 December 2026 (from `features.md`) for F5 and F7 to work
+while the Diagnostics or Output panel is showing, so F5 can be pressed
+repeatedly without closing the panel.
+
+- Unmodified F5/F7 presses reach Run/Build while the panel is open; the panel
+  stays open and shows the new Output. A command still running reports that
+  Ctrl+G stops it, as before. Other keys keep their panel behaviour.
+- Native: `F5 and F7 run and build while the diagnostics panel stays open`.
+
 ## T87 — XML mode — done
 
 Matt asked on 18 December 2026 for XML support with an XML mode, and agreed:
