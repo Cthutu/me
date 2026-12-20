@@ -144,6 +144,7 @@ these letters remain literal text in Insert and prompts.
 | Normal Space a                      | Code actions at the caret or selection: pick one to apply its fix or refactoring                                                                                                |
 | Ctrl+.                              | Code actions as Space a, in Normal or Insert (Insert stays active); needs a terminal with the Kitty keyboard protocol                                                           |
 | F5 / F7                             | `just run` / `just build` when the project folder has a Justfile; otherwise run / build or lint the saved current file using its mode                                           |
+| F4 / Shift+F4                       | Open the next / previous file location from the last Output (Tab/Enter or click inside the panel)                                                                               |
 | `v`                                 | Select the current line; repeat to extend; switch an existing selection to line units                                                                                           |
 | `y` / `x` / `p`                     | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme                                                                                  |
 | `c` / `cc`                          | Change a selection / current line and enter Insert; line changes retain indentation and the line ending                                                                         |
@@ -969,6 +970,14 @@ inside Output stops the command. F5 and F7 work while Output is showing, so a
 finished command can be rerun without closing it. `:` commands can be entered while it shows, too. Only one command runs at a time, and captured
 output is limited to 4 MiB. Commands receive EOF on standard input; interactive
 programs need a separate terminal. `:run` and `:build` alias F5 and F7.
+
+File locations in Output and Diagnostics, such as `src/a.n:12:5`, `a.py:7`,
+`b.cs(30,9)` and Python's `File "a.py", line 7`, are shown as links when the
+file exists (relative paths are tried from the project folder, then ME's
+folder). Click one, or pick one with Tab/Shift+Tab and press Enter, to open it
+at that line and column and close the panel. With the panel closed, F4 and
+Shift+F4 step through the last Output's locations, showing each line in the
+message area. These jumps join Alt+Left/Right history.
 
 
 Development validation follows the [iteration test cadence](docs/testing.md):

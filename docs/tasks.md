@@ -5,6 +5,20 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T94 — Open file locations from Output — done
+
+Matt asked on 20 December 2026 for filenames in the diagnostics/Output panel to
+be detected so they can be opened, and chose click, Tab/Shift+Tab with Enter,
+and F4/Shift+F4 (see design §"Output file locations — T94").
+
+- Existing-file locations are painted as links; Tab highlights; Enter or a
+  click opens at line/column; F4/Shift+F4 step through Output with the panel
+  closed.
+- Native: `output locations cover common compiler, linter and traceback
+  formats`, `location lists keep existing files, step with wrapping and survive
+  growth`, `Output file locations open by click, Tab and Enter, and F4`,
+  `F4 and Shift+F4 step through file locations`.
+
 ## T93 — Selections include the caret's grapheme — done
 
 Matt asked on 20 December 2026 for selections to extend up to and including the

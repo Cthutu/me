@@ -12,6 +12,7 @@ use leader_menu
 use modes
 use native
 use nerd_lsp
+use output_locations
 use panes
 use picker
 use positions
@@ -98,6 +99,7 @@ MENU_EDGE    :: 0x597a9c.as(Colour)
 MENU_KEY     :: 0xa8dbef.as(Colour)
 MENU_CAP     :: 0x344d69.as(Colour)
 GUTTER_INK   :: 0xd6b35a.as(Colour)
+LINK         :: 0x73c8ce.as(Colour)  -- File locations in panels (T94).
 
 syntax_ink :: fn (style: SyntaxStyle) -> Colour {
     return on style {
@@ -1072,6 +1074,34 @@ impl Terminal {
         page    := on full > 2 { yes => full - 2 else => 1.as(usize) }
         maximum := on rows.count > page { yes => rows.count - page else => 0 }
 
+        -- File locations (T94) are painted as links, the Tab cursor
+        -- highlighted, and their cells recorded for clicks. Offsets index the
+        -- same ANSI-free text as `styled`, or nothing if the two differ.
+        list := self.editor.panel_locations(^self.scratch)
+        links := on bytes_text(list.text) == bytes_text(styled.bytes) {
+            yes   => list.items[..]
+            else  => list.items[..0]
+        }
+        self.editor.panel_hits.clear()
+        on self.editor.panel_reveal => {
+            self.editor.panel_reveal = no
+            on list.selected => [selected] {
+                on selected < links.count => {
+                    start := links[selected].start
+
+                    for index, text in rows {
+                        base := text.data.as(usize) - styled.bytes.data.as(usize)
+
+                        on start >= base &&
+                            start <= base + text.count => {
+                            on index < self.editor.lsp_issues_scroll => self.editor.lsp_issues_scroll = index
+                            on index >= self.editor.lsp_issues_scroll + page => self.editor.lsp_issues_scroll = index + 1 - page
+                            break
+                        }
+                    }
+                }
+            }
+        }
         self.editor.lsp_issues_maximum = maximum
         self.editor.lsp_issues_page = page
         on self.editor.lsp_issues_scroll > maximum => self.editor.lsp_issues_scroll = maximum
@@ -1094,25 +1124,56 @@ impl Terminal {
                 base           := text.data.as(usize) - styled.bytes.data.as(usize)
                 offset : usize = 0
                 column : usize = 0
+                -- Links are in text order, so one cursor serves the row.
+                link : usize = 0
 
+                for link < links.count && links[link].end <= base {
+                    link += 1
+                }
                 for offset < text.count && column < inner {
                     next  := next_character(text, offset)
                     cells := character_width(text, offset, column)
+                    ink   := styled.inks[base + offset]
+                    paper := styled.papers[base + offset]
 
                     on cells == 0 => cells = 1
                     on column + cells > inner => break
+                    for link < links.count &&
+                        links[link].end <= base + offset {
+                        link += 1
+                    }
+                    on link < links.count &&
+                        links[link].start <= base + offset => {
+                        ink = LINK
+                        on list.selected == link => {
+                            ink   = INK
+                            paper = SELECT
+                        }
+                        y     := content_top + row
+                        x     := padding + column
+                        count := self.editor.panel_hits.count
+
+                        on count > 0 && self.editor.panel_hits[count - 1].index == link && self.editor.panel_hits[count - 1].y == y && self.editor.panel_hits[count - 1].x + self.editor.panel_hits[count - 1].width == x {
+                            yes   => self.editor.panel_hits[count - 1].width += cells
+                            else  => self.editor.panel_hits.push(PanelHit { x y width: cells index: link })
+                        }
+                    }
                     self.character(padding + column,
                                    content_top + row,
                                    text[offset..next],
                                    cells,
-                                   styled.inks[base + offset],
-                                   styled.papers[base + offset])
+                                   ink,
+                                   paper)
                     column += cells
                     offset = next
                 }
             }
         }
-        on full > 2 => self.text(padding, top + full - 1, self.scratch.pr($"Esc close · ↑↓/PgUp/PgDn scroll · {self.editor.lsp_issues_scroll + 1}/{maximum + 1}"), MUTED, MENU_PAPER, inner)
+        hint := on links.count > 0 {
+            yes   => " · Tab/Enter or click opens a file"
+            else  => ""
+        }
+        on full > 2 => self.text(padding, top + full - 1, self.scratch.pr($"Esc close · ↑↓/PgUp/PgDn scroll{hint} · {self.editor.lsp_issues_scroll + 1}/{maximum + 1}"), MUTED, MENU_PAPER, inner)
     }
 
     -- Git mode's `?` popup: the same bottom panel as the Space menu, listing
@@ -2045,7 +2106,7 @@ pub input_hook :: fn (input: TermInput) {
             -- A left click focuses the pane under the pointer, returns to
             -- Normal and moves the caret to the clicked character (T86).
             -- Other buttons, drags and releases are ignored for now.
-            MouseDown(x, y, buttons) => on (buttons & TERM_MOUSE_LEFT) != 0 => terminal.editor.click(x.as(usize), y.as(usize))
+            MouseDown(x, y, buttons) => on (buttons & TERM_MOUSE_LEFT) != 0 => terminal.editor.click(^terminal.scratch, x.as(usize), y.as(usize))
 
             -- std.term reports a vertical notch as dy (positive is up) and a
             -- horizontal one as dx (positive is right): xterm's buttons 66/67
@@ -3560,4 +3621,83 @@ test "code actions open as a compact caret popup and the file picker hints Ctrl+
     assert found
     terminal.editor.picker.active = no
     terminal.editor.picking_files = no
+}
+
+test "Output file locations open by click, Tab and Enter, and F4" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    scratch : arena
+    defer scratch.done()
+    editor := ^terminal.editor
+    editor.workspace.add_empty()
+    -- Tests run from the repository root, so its files resolve.
+    root := on cwd(^scratch) {
+        folder => folder
+
+        _error! => {
+            assert no
+            return
+        }
+    }
+    own(^editor.workspace.project, root)
+    own(^editor.workspace.folder, root)
+    own(^editor.output_job.output, """
+        src/missing.n:1:1 gone
+        src/positions.n:3:5: note
+        see README.md:2
+        """)
+
+    show_output :: fn (terminal: ^Terminal) {
+        terminal.editor.open_lsp_issues()
+        terminal.editor.output_visible = yes
+        terminal.editor.lsp_issues_revealed = 0
+        terminal.paint(60, 20)
+    }
+
+    show_output(^terminal)
+    -- Missing files are plain text; existing ones are links.
+    assert editor.panel_hits.count == 2
+    first := editor.panel_hits[0]
+    assert first.width == "src/positions.n:3:5".count
+    assert terminal.cells[first.y * 60 + first.x].ink == LINK
+    assert terminal.cells[first.y * 60 + first.x].rune == 's'.as(u32)
+
+    -- Tab picks the first location, Shift+Tab steps back and wraps.
+    editor.key(^scratch, { scan_code: TermScanCode.Tab ... })
+    assert editor.output_links.selected == 0
+    editor.key(^scratch,
+               { scan_code: TermScanCode.Tab modifiers: TERM_MOD_SHIFT ... })
+    assert editor.output_links.selected == 1
+    terminal.paint(60, 20)
+    second := editor.panel_hits[1]
+    assert terminal.cells[second.y * 60 + second.x].paper == SELECT
+    editor.key(^scratch, { scan_code: TermScanCode.Enter ... })
+    assert !editor.lsp_issues
+    assert bytes_text(editor.workspace.active_document().path) == scratch.pr($"{root}/README.md")
+    doc  := ^editor.workspace.active_document().text
+    view := ^editor.workspace.active_view().interaction
+
+    assert view.selection.active == doc.line_start(1)
+
+    -- With the panel closed, F4 continues from there and wraps; Shift+F4
+    -- goes back.
+    editor.key(^scratch, { scan_code: TermScanCode.F4 ... })
+    doc  = ^editor.workspace.active_document().text
+    view = ^editor.workspace.active_view().interaction
+    assert bytes_text(editor.workspace.active_document().path) == scratch.pr($"{root}/src/positions.n")
+    assert view.selection.active == doc.line_start(2) + 4
+    assert bytes_text(editor.message) == "1/2: src/positions.n:3:5: note"
+    editor.key(^scratch,
+               { scan_code: TermScanCode.F4 modifiers: TERM_MOD_SHIFT ... })
+    assert bytes_text(editor.workspace.active_document().path) == scratch.pr($"{root}/README.md")
+
+    -- A click on a link opens it; a click elsewhere in the panel does not.
+    show_output(^terminal)
+    first = editor.panel_hits[0]
+    editor.click(^scratch, first.x + first.width, first.y + 1)
+    assert editor.lsp_issues
+    editor.click(^scratch, first.x + 3, first.y)
+    assert !editor.lsp_issues
+    assert bytes_text(editor.workspace.active_document().path) == scratch.pr($"{root}/src/positions.n")
 }

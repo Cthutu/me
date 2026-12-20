@@ -1,0 +1,385 @@
+use native
+
+files :: use std.files
+
+use std.text
+
+-- File locations in Output and Diagnostics panel text (T94, Matt, 20 December
+-- 2026). Offsets index the panel's plain text, after ANSI escapes are removed,
+-- so the painter, clicks, Tab/Enter and F4 all share one list.
+pub OutputLocation :: plex {
+    start      usize
+    end        usize
+    path_start usize
+    path_end   usize
+    line       usize
+    -- One-based character column; zero when the tool gave only a line.
+    column     usize
+    -- The existing regular file the path resolved to.
+    resolved   [..]u8
+}
+
+-- Characters that may appear in a reported path. Delimiters that tools put
+-- around a location end it, so `(src/a.n:3:4)` and `'x.py:2'` still match.
+path_byte :: fn (byte: u8) -> bool {
+    return on byte {
+        ' ', '\t', '\n', '\r', '"', '\'', '(', ')', '<', '>', '[', ']', '{', '}', ',', ';', ':', '|', '`', '='  => no
+        else                                                                                                    => yes
+    }
+}
+
+digit :: fn (byte: u8) => byte >= '0' && byte <= '9'
+
+letter :: fn (byte: u8) => (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z')
+
+-- The decimal number at `offset` and the offset just after it.
+number_at :: fn (text: string, offset: usize) -> (usize, usize) {
+    value : usize = 0
+    end           := offset
+
+    for end < text.count && digit(text[end]) {
+        on value < 100000000 => value = value * 10 + (text[end] - '0').as(usize)
+        end += 1
+    }
+    return (value, end)
+}
+
+-- Walks back from `end` over path characters, taking in a Windows drive prefix
+-- such as `C:`, and returns the path's first offset.
+path_start :: fn (text: string, end: usize) -> usize {
+    start := end
+
+    for start > 0 && path_byte(text[start - 1]) {
+        start -= 1
+    }
+    on start >= 2 &&
+        text[start - 1] == ':' &&
+        letter(text[start - 2]) &&
+        (start == 2 || !path_byte(text[start - 3])) &&
+        start < end &&
+        (text[start] == '\\' || text[start] == '/') => start -= 2
+    return start
+}
+
+-- A path worth checking on disk names a file with an extension or a folder, so
+-- times such as `12:30` and words before a colon are skipped cheaply.
+plausible_path :: fn (path: string) -> bool {
+    on path.count == 0 => return no
+    for byte in path.as([]u8) {
+        on byte^ == '.' || byte^ == '/' || byte^ == '\\' => return yes
+    }
+    return no
+}
+
+-- Every candidate location in `text`, in order and without overlaps:
+-- `path:line`, `path:line:column` (gcc, Nerd, rustc, ruff), `path(line)`,
+-- `path(line,column)` (MSVC, C#) and Python's `File "path", line N`. Candidates
+-- are not checked against the disk. Scanning starts at `from`, which should
+-- begin a line.
+pub scan_locations :: fn (text: string, from: usize = 0) -> [..]OutputLocation {
+    found  : [..]OutputLocation
+    offset                      := from
+
+    for offset < text.count {
+        byte := text[offset]
+
+        -- Python tracebacks: File "path", line N
+        on byte == 'F' &&
+            offset + 6 <= text.count &&
+            text[offset..offset + 6] == "File \"" => {
+            first := offset + 6
+            close := first
+
+            for close < text.count &&
+                text[close] != '"' &&
+                text[close] != '\n' {
+                close += 1
+            }
+            on close + 8 < text.count &&
+                text[close..close + 8] == "\", line " &&
+                digit(text[close + 8]) => {
+                (line, end) := number_at(text, close + 8)
+
+                on close > first &&
+                    line > 0 => {
+                    found.push(OutputLocation { start: first end path_start: first path_end: close line column: 0 ... })
+                    offset = end
+                    again
+                }
+            }
+        }
+        on (byte == ':' || byte == '(') &&
+            offset + 1 < text.count &&
+            digit(text[offset + 1]) => {
+            start := path_start(text, offset)
+
+            on start < offset &&
+                plausible_path(text[start..offset]) => {
+                (line, end) := number_at(text, offset + 1)
+
+                column : usize = 0
+                on byte == ':' &&
+                    end + 1 < text.count &&
+                    text[end] == ':' &&
+                    digit(text[end + 1]) => {
+                    (value, after) := number_at(text, end + 1)
+
+                    column = value
+                    end    = after
+                }
+                on byte == '(' => {
+                    on end + 1 < text.count &&
+                        text[end] == ',' &&
+                        digit(text[end + 1]) => {
+                        (value, after) := number_at(text, end + 1)
+
+                        column = value
+                        end    = after
+                    }
+                    on end < text.count && text[end] == ')' {
+                        yes => end += 1
+
+                        else => {
+                            offset += 1
+                            again
+                        }
+                    }
+                }
+                on line > 0 => {
+                    found.push(OutputLocation { start end path_start: start path_end: offset line column ... })
+                    offset = end
+                    again
+                }
+            }
+        }
+        offset += 1
+    }
+    return found
+}
+
+-- The existing regular file `path` names: absolute paths as given, relative
+-- ones from the project folder first and then the editor's folder.
+pub resolve_location :: fn (scratch : ^arena,
+                            path    : string,
+                            project : string,
+                            folder  : string) -> ?string {
+    candidates := on files.is_absolute(path) {
+        yes   => [path, ""]
+        else  => [scratch.pr($"{project}/{path}"), scratch.pr($"{folder}/{path}")]
+    }
+
+    for candidate in candidates {
+        on candidate^.count > 0 => {
+            on metadata(scratch, candidate^) => [info] {
+                on (info.mode & 0xf000) == 0x8000 => return candidate^
+            }
+        }
+    }
+    return nil
+}
+
+-- Where a location was painted in the panel, for mouse clicks.
+pub PanelHit :: plex {
+    x     usize
+    y     usize
+    width usize
+    index usize
+}
+
+-- The locations of one panel's text, recomputed only when that text changes.
+-- `selected` is the Tab/F4 cursor.
+pub LocationList :: plex {
+    text     [..]u8
+    items    [..]OutputLocation
+    selected ?usize
+}
+
+impl LocationList {
+
+    pub release :: fn (self: ^Self) {
+        self.text.free()
+        self.clear_items()
+        self.items.free()
+        self.selected = nil
+    }
+
+    clear_items :: fn (self: ^Self) {
+        for item in self.items {
+            item.resolved.free()
+        }
+        self.items.clear()
+    }
+
+    -- Rescans `text` when it differs from the last scan, keeping candidates
+    -- whose files exist. Returns yes when the list was rebuilt. A selection
+    -- survives output that only grew, as a running command's does.
+    pub refresh :: fn (self    : ^Self,
+                       scratch : ^arena,
+                       text    : string,
+                       project : string,
+                       folder  : string) -> bool {
+        on bytes_text(self.text) == text => return no
+        grew := text.count > self.text.count && text[..self.text.count] == bytes_text(self.text)
+
+        -- Output that only grew is rescanned from the start of its last,
+        -- possibly incomplete, line.
+        from : usize = 0
+        on grew {
+            yes => {
+                from = self.text.count
+                for from > 0 && self.text[from - 1] != '\n' {
+                    from -= 1
+                }
+                kept : usize = 0
+                for item in self.items {
+                    on item.start < from {
+                        yes => {
+                            self.items[kept] = item^
+                            kept += 1
+                        }
+
+                        else => item.resolved.free()
+                    }
+                }
+                self.items.resize_undefined_to(kept)
+            }
+
+            else => {
+                self.selected = nil
+                self.clear_items()
+            }
+        }
+        own(^self.text, text)
+        candidates := scan_locations(text, from = from)
+
+        defer candidates.free()
+        for candidate in candidates {
+            path := text[candidate.path_start..candidate.path_end]
+
+            on resolve_location(scratch, path, project, folder) {
+                resolved => {
+                    item := candidate^
+                    own(^item.resolved, resolved)
+                    self.items.push(item)
+                }
+
+                else => {
+                }
+            }
+        }
+        on self.selected => [index] {
+            on index >= self.items.count => self.selected = nil
+        }
+        return yes
+    }
+
+    -- Moves the cursor to the next (or previous) location, wrapping, and
+    -- returns it; nil when there are none.
+    pub step :: fn (self: ^Self, backwards: bool) -> ?usize {
+        on self.items.count == 0 => return nil
+        count := self.items.count
+        next := on self.selected {
+            index => on backwards {
+                yes   => (index + count - 1) % count
+                else  => (index + 1) % count
+            }
+
+            else => on backwards { yes => count - 1 else => 0 }
+        }
+        self.selected = next
+        return next
+    }
+
+    -- The index of the location covering byte `offset`, if any.
+    pub at :: fn (self: ^Self, offset: usize) -> ?usize {
+        for index, item in self.items {
+            on offset >= item.start && offset < item.end => return index
+        }
+        return nil
+    }
+
+    -- The whole output line holding location `index`, for the status line.
+    pub line_text :: fn (self: ^Self, index: usize) -> string {
+        text  := bytes_text(self.text)
+        item  := self.items[index]
+        first := item.start
+        last  := item.end
+
+        for first > 0 && text[first - 1] != '\n' {
+            first -= 1
+        }
+        for last < text.count &&
+            text[last] != '\n' &&
+            text[last] != '\r' {
+            last += 1
+        }
+        return text[first..last]
+    }
+
+}
+
+test "output locations cover common compiler, linter and traceback formats" {
+    text :=
+        """
+        src/editor.n:12:5: error: bad
+        """
+        +"warning at ./lib/a.py:7 in thing\n"
+        +"C:\\work\\b.cs(30,9): error CS0001\n"
+        +"  File \"tools/run.py\", line 42, in main\n"
+        +"Exit 1: at 12:30 nothing:3 here\n"
+        +"(src/c.n:4) and 'x.json:9'\n"
+    found := scan_locations(text)
+
+    defer found.free()
+    assert found.count == 6
+
+    path :: fn (text: string, item: OutputLocation) => text[item.path_start..item.path_end]
+
+    assert path(text, found[0]) == "src/editor.n" && found[0].line == 12 && found[0].column == 5
+    assert text[found[0].start..found[0].end] == "src/editor.n:12:5"
+    assert path(text, found[1]) == "./lib/a.py" && found[1].line == 7 && found[1].column == 0
+    assert path(text, found[2]) == "C:\\work\\b.cs" && found[2].line == 30 && found[2].column == 9
+    assert text[found[2].start..found[2].end] == "C:\\work\\b.cs(30,9)"
+    assert path(text, found[3]) == "tools/run.py" && found[3].line == 42
+    assert path(text, found[4]) == "src/c.n" && found[4].line == 4
+    assert path(text, found[5]) == "x.json" && found[5].line == 9
+}
+
+test "location lists keep existing files, step with wrapping and survive growth" {
+    scratch : arena
+    defer scratch.done()
+    -- Tests run from the repository root, so this module's own file exists.
+    root := on cwd(^scratch) {
+        folder => folder
+
+        _error! => {
+            assert no
+            return
+        }
+    }
+    list : LocationList
+    defer list.release()
+    assert list.refresh(^scratch, """
+        src/output_locations.n:2:1 error
+        src/missing.n:1 error
+        """, root, "/")
+    assert list.items.count == 1
+    assert bytes_text(list.items[0].resolved) == scratch.pr($"{root}/src/output_locations.n")
+    assert list.line_text(0) == "src/output_locations.n:2:1 error"
+    assert list.at(3) == 0 && list.at(30) == nil
+    assert !list.refresh(^scratch, bytes_text(list.text), root, "/")
+
+    assert list.step(no) == 0
+    assert list.refresh(^scratch, """
+        src/output_locations.n:2:1 error
+        src/missing.n:1 error
+        src/output_locations.n:1
+        """, root, "/")
+    assert list.selected == 0 && list.items.count == 2
+    assert list.step(no) == 1 && list.step(no) == 0 && list.step(yes) == 1
+    assert list.refresh(^scratch, """
+        src/output_locations.n:1
+        """, "/nowhere", root)
+    assert list.selected == nil && list.items.count == 1
+    assert list.step(yes) == 0
+}

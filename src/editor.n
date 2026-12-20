@@ -4,6 +4,7 @@ on "windows" {
 
 }
 
+use ansi
 use buffer
 use character_replace
 use characters
@@ -31,6 +32,7 @@ use native
 use navigation
 use nerd_lsp
 use nerd_syntax
+use output_locations
 use tool_process
 
 on "linux" {
@@ -289,6 +291,13 @@ pub Editor :: plex {
     lsp_issues_scroll         usize
     lsp_issues_maximum        usize
     lsp_issues_page           usize
+    -- File locations in the Output and Diagnostics panels (T94). Output keeps
+    -- its own list so the panel's Tab/Enter and F4 share one cursor.
+    output_links              LocationList
+    panel_links               LocationList
+    panel_hits                [..]PanelHit
+    -- Tab moved the panel cursor; the next paint scrolls it into view.
+    panel_reveal              bool
     picking_files             bool
     -- Ctrl+G in the file picker includes .gitignore'd files until exit (T78).
     show_ignored              bool
@@ -352,6 +361,9 @@ impl Editor {
         self.last_search.free()
         self.message.free()
         self.diagnostic_popup.free()
+        self.output_links.release()
+        self.panel_links.release()
+        self.panel_hits.free()
     }
 
     pub language_for :: fn (self: ^Self, mode: FileMode) -> ^NerdLsp {
@@ -631,8 +643,29 @@ impl Editor {
     -- moves the caret to the clicked character, collapsing any selection.
     -- A click on a pane's status line only focuses the pane. Clicks on a
     -- divider or the message area, and every click while a prompt, picker,
-    -- menu or panel owns the keyboard, are ignored, as the wheel's are.
-    pub click :: fn (self: ^Self, x: usize, y: usize) {
+    -- menu or panel owns the keyboard, are ignored, as the wheel's are. In
+    -- the Output and Diagnostics panel a click on a file location opens it
+    -- (T94); other panel clicks are ignored.
+    pub click :: fn (self: ^Self, scratch: ^arena, x: usize, y: usize) {
+        on self.lsp_issues => {
+            for hit in self.panel_hits {
+                on y == hit.y &&
+                    x >= hit.x &&
+                    x < hit.x + hit.width => {
+                    list := self.panel_locations(scratch)
+                    on hit.index < list.items.count => {
+                        on self.jump_to_location(scratch, list, hit.index) {
+                            _ok => {
+                            }
+
+                            error! => self.tell(error)
+                        }
+                    }
+                    return
+                }
+            }
+            return
+        }
         on self.prompt_kind != 0 ||
             self.picker.active ||
             self.leader ||
@@ -4370,6 +4403,11 @@ impl Editor {
                 return
             }
 
+            NextLocation(backwards) => {
+                self.step_location(scratch, backwards)?
+                return
+            }
+
             JumpBack => {
                 self.jump_history(scratch, backwards = yes)?
                 return
@@ -5351,7 +5389,90 @@ impl Editor {
         self.workspace.active_view().keyboard.suppress_text = no
     }
 
-    pub lsp_issues_key :: fn (self: ^Self, key: TermKeyEvent) {
+    -- The panel's file locations, refreshed against the text it shows:
+    -- Output's own list, shared with F4, or the list for the other panels.
+    pub panel_locations :: fn (self: ^Self, scratch: ^arena) -> ^LocationList {
+        list := on self.output_visible {
+            yes   => ^self.output_links
+            else  => ^self.panel_links
+        }
+        self.refresh_locations(scratch, list, self.panel_report(scratch))
+        return list
+    }
+
+    -- Offsets index the report without its ANSI escapes, as painted.
+    refresh_locations :: fn (self    : ^Self,
+                             scratch : ^arena,
+                             list    : ^LocationList,
+                             report  : string) {
+        plain := ansi_text(report, 0.as(Colour), 0.as(Colour))
+        defer plain.release()
+        _ := list.refresh(scratch,
+                          bytes_text(plain.bytes),
+                          self.workspace.project_folder(),
+                          bytes_text(self.workspace.folder))
+    }
+
+    -- Opens location `index` of `list` at its line and column in the focused
+    -- pane, closing the panel and recording the jump like other navigation.
+    pub jump_to_location :: fn (self    : ^Self,
+                                scratch : ^arena,
+                                list    : ^LocationList,
+                                index   : usize) -> void\string {
+        list.selected = index
+        item    := list.items[index]
+        path    := scratch.pr($"{bytes_text(item.resolved)}")
+        message := scratch.pr($"{index + 1}/{list.items.count}: {display_text(scratch, list.line_text(index), single_line = yes)}")
+
+        self.lsp_issues = no
+        self.diagnostic_popup.clear()
+        self.cancel_definition()
+        origin := self.current_location()
+        defer origin.release()
+        self.workspace.open_file(scratch, path)?
+        doc := ^self.workspace.active_document().text
+        line := on item.line > doc.lines.count {
+            yes   => doc.lines.count - 1
+            else  => item.line - 1
+        }
+        end      := doc.line_end(line)
+        position := doc.line_start(line)
+        column   := item.column
+
+        for column > 1 && position < end {
+            position = next_character(doc.text(), position)
+            column   -= 1
+        }
+        view := ^self.workspace.active_view().interaction
+        view.state = Interaction.Normal
+        view.place(doc, position, extend = no)
+        actual := self.current_location()
+        defer actual.release()
+        on origin.path.count > 0 &&
+            !origin.same(^actual) => self.jumps.record(^origin, ^actual)
+        -- `changed` clears the message line, so report afterwards.
+        self.changed()
+        self.tell(message)
+    }
+
+    -- F4 and Shift+F4: the next or previous file location in the panel on
+    -- screen, or in the last Output when no panel is showing (T94).
+    step_location :: fn (self      : ^Self,
+                         scratch   : ^arena,
+                         backwards : bool) -> void\string {
+        on !self.lsp_issues => self.refresh_locations(scratch, ^self.output_links, self.output_report(scratch))
+        list := on self.lsp_issues {
+            yes   => self.panel_locations(scratch)
+            else  => ^self.output_links
+        }
+        index := on list.step(backwards) {
+            value  => value
+            else   => return "No file locations in Output"!
+        }
+        self.jump_to_location(scratch, list, index)?
+    }
+
+    pub lsp_issues_key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
         on self.output_visible &&
             key.action != TermKeyAction.Release &&
             (key.character == 7 || (key.scan_code == TermScanCode.G && (key.modifiers & TERM_MOD_CONTROL) != 0)) => {
@@ -5361,6 +5482,28 @@ impl Editor {
         }
         on key.action == TermKeyAction.Release => return
         self.suppress_character = key.character != nil
+        -- Tab and Shift+Tab pick a file location; Enter opens it (T94).
+        on key.scan_code == TermScanCode.Tab &&
+            (key.modifiers == 0 || key.modifiers == TERM_MOD_SHIFT) => {
+            on self.panel_locations(scratch).step(key.modifiers == TERM_MOD_SHIFT) {
+                _index  => self.panel_reveal = yes
+                else    => self.tell("No file locations in this panel")
+            }
+            return
+        }
+        on key.scan_code == TermScanCode.Enter &&
+            key.modifiers == 0 => {
+            list := self.panel_locations(scratch)
+            on list.selected => [index] {
+                on self.jump_to_location(scratch, list, index) {
+                    _ok => {
+                    }
+
+                    error! => self.tell(error)
+                }
+            }
+            return
+        }
         on key.modifiers != 0 => return
         on self.lsp_issues_scroll > self.lsp_issues_maximum => self.lsp_issues_scroll = self.lsp_issues_maximum
         step := on key.scan_code == TermScanCode.PageUp || key.scan_code == TermScanCode.PageDown {
@@ -5654,7 +5797,20 @@ impl Editor {
                 }
                 return
             }
-            self.lsp_issues_key(key)
+            -- F4 and Shift+F4 open the next or previous file location.
+            on key.action != TermKeyAction.Release &&
+                (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) == 0 &&
+                key.scan_code == TermScanCode.F4 => {
+                self.suppress_character = key.character != nil
+                on self.step_location(scratch, (key.modifiers & TERM_MOD_SHIFT) != 0) {
+                    _ok => {
+                    }
+
+                    error! => self.tell(error)
+                }
+                return
+            }
+            self.lsp_issues_key(scratch, key)
             return
         }
         on key.action != TermKeyAction.Release &&

@@ -2683,6 +2683,27 @@ Ctrl+G in Output stops its process group. `:run`, `:build` and `:output` expose
 the operations and last output. Only one command runs at once; exit status is
 shown, output is bounded to 4 MiB, and quitting cancels the child process.
 
+## Output file locations — T94, 20 December 2026
+
+Matt asked for filenames in the Output/Diagnostics panel to be detected so they
+can be opened, and agreed all three proposed interactions:
+
+- Locations are shown as links in the panel; a mouse click on one opens it.
+- Tab/Shift+Tab move a highlighted location cursor (wrapping) and Enter opens
+  the highlighted location. Up/Down keep scrolling.
+- With the panel closed, F4/Shift+F4 open the next/previous location of the
+  last Output, wrapping. In an open panel they use that panel's locations.
+
+Opening a location closes the panel, opens the file in the focused pane at the
+line and column, reports `n/total: <output line>`, and joins Alt+Left/Right
+history. Implementation choices: recognised forms are `path:line`,
+`path:line:column`, `path(line)`, `path(line,column)` and Python's
+`File "path", line N`; the column is one-based in characters. A candidate needs
+a `.`, `/` or `\` in its path and must name an existing regular file, absolute
+or relative to the project folder first and then the editor's folder. The Output
+panel and F4 share one cursor; a growing Output keeps it. Links use the syntax
+link colour, as the terminal has no underline attribute in ME's renderer.
+
 ## Viewport controls — 2 December 2026
 
 Mousewheel scrolls the active document viewport by three lines per notch without

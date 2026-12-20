@@ -222,15 +222,17 @@ impl Keyboard {
         ctrl  := (key.modifiers & TERM_MOD_CONTROL) != 0
         shift := (key.modifiers & TERM_MOD_SHIFT) != 0
 
-        on (key.scan_code == TermScanCode.F2 || key.scan_code == TermScanCode.F5 || key.scan_code == TermScanCode.F7 || key.scan_code == TermScanCode.F8 || key.scan_code == TermScanCode.F12) &&
+        on (key.scan_code == TermScanCode.F2 || key.scan_code == TermScanCode.F4 || key.scan_code == TermScanCode.F5 || key.scan_code == TermScanCode.F7 || key.scan_code == TermScanCode.F8 || key.scan_code == TermScanCode.F12) &&
             !ctrl &&
-            (!shift || key.scan_code == TermScanCode.F12) &&
+            (!shift || key.scan_code == TermScanCode.F4 || key.scan_code == TermScanCode.F12) &&
             (key.modifiers & TERM_MOD_ALT) == 0 => {
             self.suppress_text = key.character != nil
             on self.count > 0 => {
                 self.count = 0
                 return Command.Error("Command does not accept a count")
             }
+            -- F4/Shift+F4 step through Output's file locations (T94).
+            on key.scan_code == TermScanCode.F4 => return Command.NextLocation(shift)
             -- Shift+F12 mirrors `Gd`: the definition opens in a new split.
             on shift => return Command.GotoDefinitionSplit
             return on key.scan_code {
@@ -1148,6 +1150,31 @@ test "navigation follow-ups map Normal keys and leave Insert characters literal"
         }
     }
     assert keyboard.key({ scan_code: TermScanCode.F2 action: TermKeyAction.Release ... }) == nil
+}
+
+test "F4 and Shift+F4 step through file locations" {
+    for shift in [no, yes] {
+        keyboard : Keyboard
+        modifiers := on shift^ {
+            yes   => TERM_MOD_SHIFT
+            else  => 0.as(u32)
+        }
+        on keyboard.key({ scan_code: TermScanCode.F4 modifiers ... }) {
+            command => on command {
+                NextLocation(backwards) => {
+                    assert backwards == shift^
+                }
+
+                else => {
+                    assert no
+                }
+            }
+
+            else => {
+                assert no
+            }
+        }
+    }
 }
 
 test "F5 F7 F8 and F12 aliases ignore modifiers and release actions, Shift+F12 splits" {
