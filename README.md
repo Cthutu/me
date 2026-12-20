@@ -15,7 +15,7 @@ precise, Notepad-level text editing with persistent continuation, shared buffer
 history, and independent view state. MS2 adds split panes and a file picker with
 cancellable discovery under the project folder. Nerd, JSON, YAML and C# have
 language-server diagnostics, definitions, completion, hover and signatures, with
-rename and formatting where their tools support them; Space a offers the
+rename and formatting where their tools support them; Space a (or Ctrl+.) offers the
 server's code actions (quick fixes and refactorings); C, Python and Markdown
 have highlighting modes, and XML has highlighting, tag-aware indentation and
 closing-tag completion with prettier formatting. Facets remain future work.
@@ -138,6 +138,7 @@ these letters remain literal text in Insert and prompts.
 | `f` then a character                | Label visible matches in the focused pane, then type a label to jump                                                                                                            |
 | F2                                  | Prompt for a Nerd symbol rename and apply on Enter                                                                                                                              |
 | Normal Space a                      | Code actions at the caret or selection: pick one to apply its fix or refactoring                                                                                                |
+| Ctrl+.                              | Code actions as Space a, in Normal or Insert (Insert stays active); needs a terminal with the Kitty keyboard protocol                                                           |
 | F5 / F7                             | `just run` / `just build` when the project folder has a Justfile; otherwise run / build or lint the saved current file using its mode                                           |
 | `v`                                 | Select the current line; repeat to extend; switch an existing selection to line units                                                                                           |
 | `y` / `x` / `p`                     | Copy / cut / paste using the internal typed clipboard; `x` without selection cuts one grapheme                                                                                  |
@@ -342,7 +343,8 @@ unavailable during macro recording; `*` and `%` are recordable semantic commands
 
 ## Code actions
 
-Normal **Space a** asks the buffer's language server for code actions
+Normal **Space a**, or **Ctrl+.** in Normal or Insert, asks the buffer's
+language server for code actions
 (`textDocument/codeAction`) at the caret, or over the selection when there is
 one. Diagnostics on the caret's line (or overlapping the selected lines) are sent
 back as context exactly as the server published them, so fixes that depend on

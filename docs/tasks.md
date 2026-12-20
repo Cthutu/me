@@ -5,6 +5,23 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T91 — Ctrl+. opens code actions — done
+
+Matt asked on 20 December 2026 for Ctrl+. to open code actions in Insert and
+Normal mode.
+
+- Ctrl+. runs the same request as Normal Space a, at the caret or over the
+  selection. In Insert the actions popup replaces any completion popup, and
+  Insert stays active after an action applies (one undo step, as before). A
+  count before it is refused; any `.` text the terminal pairs with it is not
+  typed.
+- It needs the Kitty keyboard protocol (WezTerm sends `CSI 46;5u`); legacy
+  terminals send a plain `.` for Ctrl+., which keeps its usual meaning. WezTerm
+  has no default binding for Ctrl+., so `~/.wezterm.lua` needed no change.
+- Native: `Ctrl+. asks for code actions in Insert and applies them without
+  leaving Insert` and a keyboard mapping case. PTY: `code_actions_transport`
+  opens and closes the popup with Ctrl+. in both modes.
+
 ## T90 — Ctrl+Delete deletes the next word — done
 
 Matt reported on 20 December 2026 that Ctrl+Backspace and Ctrl+Delete did not

@@ -1236,14 +1236,16 @@ impl Editor {
         on (!assisted_mode(mode) && mode != FileMode.Python) ||
             entry.path.count == 0 => return "Code actions need a named "
             +"language buffer"!
-        on self.workspace.active_view().interaction.state != Interaction.Normal ||
-            self.prompt_kind != 0 => return "Code actions need Normal mode "
-            +"with no prompt"!
+        -- Normal (Space a or Ctrl+.) and Insert (Ctrl+.) both ask.
+        on self.prompt_kind != 0 => return "Code actions are unavailable while "
+            +"a prompt is open"!
         on self.formatting.active => return "Wait for the current save before "
             +"using code actions"!
         self.cancel_code_actions()
         language := self.language_for(mode)
         on language.failed => return scratch.pr($"{language.provider_label()} LSP unavailable; use :lsp-restart")!
+        -- Insert's completion popup gives way to the actions popup.
+        self.cancel_assistance()
         on !language.ready => return "Language server is not ready"!
         selection := self.workspace.active_view().interaction.selection
         start := on selection.anchor < selection.active {
@@ -1476,7 +1478,6 @@ impl Editor {
 
             Listing, Resolving => {
                 on !self.actions.current(^self.workspace) ||
-                    self.workspace.active_view().interaction.state != Interaction.Normal ||
                     self.prompt_kind != 0 ||
                     self.picker.active => {
                     self.cancel_code_actions()
@@ -11441,6 +11442,50 @@ test "code actions send context, pick preferred fixes and apply undoable edits" 
     editor.poll_code_actions(^scratch)
     assert editor.actions.stage == CodeActionStage.Idle
     assert bytes_text(editor.message).starts_with("Code actions cancelled")
+}
+
+test "Ctrl+. asks for code actions in Insert and applies them without leaving Insert" {
+    editor : Editor
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    action_test_editor(^editor, ^scratch, """
+        main : fn () {}
+        """)
+    view := ^editor.workspace.active_view().interaction
+    view.state = Interaction.Insert
+    view.selection.collapse(9)
+    -- WezTerm's Kitty form of Ctrl+. may carry the `.` text; it never types it.
+    editor.key(^scratch,
+               TermKeyEvent { scan_code: Dot action: Press modifiers: TERM_MOD_CONTROL character: '.'.as(u32) ... })
+    editor.character(^scratch, '.'.as(u32))
+    assert editor.workspace.active_document().text.text() == """
+        main : fn () {}
+        """
+    assert editor.actions.stage == CodeActionStage.Listing
+    assert action_test_has(action_test_sent(^editor, ^scratch), "\"method\":\"text"
+        +"Document/codeAction\"")
+    id := editor.language.action_id
+    action_test_receive(^editor,
+                        ^scratch,
+                        scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":[\{\"title\":\"Change `:` to `::`\",\"kind\":\"quickfix\",\"edit\":\{\"changes\":\{\"file:///nonexistent-me-test/fix.n\":[\{\"range\":\{\"start\":\{\"line\":0,\"character\":5\},\"end\":\{\"line\":0,\"character\":6\}\},\"newText\":\"::\"\}]\}\}\}]\}"))
+    assert editor.picker.active && editor.picking_actions
+    action_test_enter(^editor, ^scratch)
+    assert editor.workspace.active_document().text.text() == """
+        main :: fn () {}
+        """
+    view = ^editor.workspace.active_view().interaction
+    assert view.state == Interaction.Insert && view.selection.active == 10
+    assert editor.actions.stage == CodeActionStage.Idle
+
+    -- Normal mode answers Ctrl+. too, once the server has the edited text.
+    action_test_attach(^editor, ^scratch)
+    view.state = Interaction.Normal
+    editor.key(^scratch,
+               TermKeyEvent { scan_code: Dot action: Press modifiers: TERM_MOD_CONTROL ... })
+    assert editor.actions.stage == CodeActionStage.Listing,
+        bytes_text(editor.message)
+    editor.cancel_code_actions()
 }
 
 test "code actions resolve lazily and run commands that apply server edits" {

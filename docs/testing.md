@@ -1,5 +1,13 @@
 # Test cadence
 
+## T91 — Ctrl+. code actions — 20 December 2026 (Linux, native + focussed PTY)
+
+`just check` passes and all 383 native tests pass, including the new `src.editor`
+test `Ctrl+. asks for code actions in Insert and applies them without leaving
+Insert` and the `src.keyboard` mapping test. The PTY check
+`code_actions_transport` passes on the debug binary; the full terminal suite
+was not run.
+
 ## T86 — Click to move the caret — 15 December 2026 (Linux, native)
 
 `just check` passes and all 371 native tests pass, including the new

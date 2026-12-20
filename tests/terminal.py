@@ -3145,6 +3145,19 @@ def code_actions_transport(binary, folder):
         assert [item["message"] for item in request["params"]["context"]["diagnostics"]] == ["Unknown BROKEN"], request
         session.send(b"\x1b", 0.2)
         assert b"Code actions" not in screen(session)
+        # Ctrl+. (Kitty form) opens them in Insert and Normal without typing.
+        session.send("i", 0.2)
+        session.send(b"\x1b[46;5u")
+        await_screen(session, b"Code actions")
+        session.send(b"\x1b", 0.2)
+        assert b"Code actions" not in screen(session)
+        session.send(b"\x1b", 0.2)
+        session.send(b"\x1b[46;5u")
+        await_screen(session, b"Code actions")
+        session.send(b"\x1b", 0.2)
+        assert b"Code actions" not in screen(session)
+        session.send(b"\x13", 0.3)
+        assert path.read_bytes() == b"main : fn () {}\nBROKEN\n", path.read_bytes()
         # Pick the fix on line one by filtering the picker.
         session.send(" a")
         await_screen(session, b"Code actions")

@@ -243,7 +243,7 @@ impl Keyboard {
         }
 
         on self.count > 0 &&
-            ((ctrl && (key.scan_code == TermScanCode.S || key.scan_code == TermScanCode.Z || key.scan_code == TermScanCode.R || key.scan_code == TermScanCode.D || key.scan_code == TermScanCode.W || key.scan_code == TermScanCode.N)) || key.scan_code == TermScanCode.Tab || key.scan_code == TermScanCode.Enter || key.scan_code == TermScanCode.Backspace || key.scan_code == TermScanCode.Delete) => {
+            ((ctrl && (key.scan_code == TermScanCode.S || key.scan_code == TermScanCode.Z || key.scan_code == TermScanCode.R || key.scan_code == TermScanCode.D || key.scan_code == TermScanCode.W || key.scan_code == TermScanCode.N || key.scan_code == TermScanCode.Dot)) || key.scan_code == TermScanCode.Tab || key.scan_code == TermScanCode.Enter || key.scan_code == TermScanCode.Backspace || key.scan_code == TermScanCode.Delete) => {
             self.count = 0
             self.suppress_text = key.character != nil
             return Command.Error("Command does not accept a count")
@@ -285,6 +285,14 @@ impl Keyboard {
                 D => {
                     self.suppress_text = key.character != nil
                     return Command.Duplicate
+                }
+
+                -- Ctrl+. asks for code actions in Normal and Insert, as Space a
+                -- does in Normal. It needs the Kitty keyboard protocol: legacy
+                -- terminals send a plain `.` for it.
+                Dot => {
+                    self.suppress_text = key.character != nil
+                    return Command.CodeActions
                 }
 
                 else => {
@@ -1303,4 +1311,15 @@ test "Ctrl+Delete deletes a word forwards while Delete and legacy DEL keep their
     assert keyboard.suppress_text
     keyboard.count = 2
     assert keyboard.key({ scan_code: TermScanCode.Delete modifiers: TERM_MOD_CONTROL ... }) == Command.Error("Command does not accept a count")
+}
+
+test "Ctrl+. asks for code actions while a plain . does not" {
+    keyboard : Keyboard
+    assert keyboard.key({ scan_code: TermScanCode.Dot modifiers: TERM_MOD_CONTROL ... }) == Command.CodeActions
+    assert keyboard.key({ scan_code: TermScanCode.Dot modifiers: TERM_MOD_CONTROL character: '.'.as(u32) ... }) == Command.CodeActions
+    assert keyboard.suppress_text
+    keyboard.suppress_text = no
+    assert keyboard.key({ scan_code: TermScanCode.Dot character: '.'.as(u32) ... }) != Command.CodeActions
+    keyboard.count = 2
+    assert keyboard.key({ scan_code: TermScanCode.Dot modifiers: TERM_MOD_CONTROL ... }) == Command.Error("Command does not accept a count")
 }
