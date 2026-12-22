@@ -44,8 +44,8 @@ can be tested separately before merging.
 Implementation choices on `shell-mode` (not separately agreed): Git Bash is
 found beside `git.exe` on PATH or under the usual Program Files and local
 application folders; PowerShell means `pwsh.exe` when on PATH, otherwise
-`powershell.exe`. The shell starts in the editor's startup folder until a project
-root exists. Terminal panes have no line-number gutter, so the shell's width is
+`powershell.exe`. New shells start in the project folder (T101).
+Terminal panes have no line-number gutter, so the shell's width is
 the pane's. Normal `p` pastes ME's clipboard into the shell. Scrollback keeps
 3,000 lines; resizing does not reflow earlier output.
 
@@ -1500,8 +1500,11 @@ Agreed with Matt on 15 December 2026:
 
 Implementation choices: a `.git` file (Git worktrees and submodules) counts as
 well as a `.git` folder. Detection runs once at startup. Continuation snapshots
-(keyed by startup folder), `:e` completion, relative command paths, new terminals and
-the buffer picker's labels keep using the startup folder.
+(keyed by startup folder), `:e` completion, relative command paths and the
+buffer picker's labels keep using the startup folder.
+
+**Terminal folder — T101.** New backtick shells use the project folder. Showing
+an existing terminal preserves the shell's current directory.
 
 **`@/` project paths — T82.** Agreed with Matt on 15 December 2026: a command-line
 path starting with `@/` is relative to the project folder, for opening, saving and

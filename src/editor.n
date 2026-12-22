@@ -508,10 +508,8 @@ impl Editor {
         self.changed()
     }
 
-    -- The folder a new terminal starts in. This is the single hook for a
-    -- project-root concept: until one exists it is the editor's startup folder.
     pub terminal_folder :: fn (self: ^Self) -> string {
-        return bytes_text(self.workspace.folder)
+        return self.workspace.project_folder()
     }
 
     pub terminal_document :: fn (self: ^Self) -> ?usize {
@@ -12775,6 +12773,16 @@ test "Git mode ? shows the key help popup and any key closes it" {
     for key in GIT_KEYS {
         assert key.label.count > 0
     }
+}
+
+test "backtick starts new shells in the project folder or falls back to the startup folder" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    own(^editor.workspace.folder, "/project/subfolder")
+    assert editor.terminal_folder() == "/project/subfolder"
+    own(^editor.workspace.project, "/project")
+    assert editor.terminal_folder() == "/project"
 }
 
 test "backtick hides the focused terminal and shows it again" {

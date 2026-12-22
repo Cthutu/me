@@ -5,6 +5,11 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T101 — Start backtick shells in the project folder — done
+
+New terminals use the project folder with the usual startup folder fallback.
+Hiding and showing a terminal keeps the running shell's directory.
+
 ## T100 — Run or build the active file with Ctrl+F5 or Ctrl+F7 — done
 
 Matt asked for Ctrl+F5 and Ctrl+F7 to use the active file's mode hooks even

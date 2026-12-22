@@ -1,5 +1,11 @@
 # Test cadence
 
+## T101 — Start shells in the project folder — 22 December 2026 (Windows)
+
+Both native tests selected by `nerd test main.n --filter backtick` passed.
+They cover a nested startup folder, the fallback without a project root
+and hiding and showing a running shell.
+
 ## T100 — Run or build the active file — 22 December 2026 (Linux)
 
 `just check` passes. Focussed native checks cover the function-key modifiers

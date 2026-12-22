@@ -604,7 +604,10 @@ Escape then **\`** from Insert) backtick hides it while the shell keeps running;
 the next backtick shows it again. Hiding the final pane switches to the most
 recently used other buffer. Linux runs `bash`; Windows runs Git
 Bash when installed, otherwise PowerShell (`pwsh`, then `powershell`). The shell
-starts in the editor's startup folder.
+starts in the project folder (the startup folder when no Git root is found).
+Hiding and showing a shell preserves its current directory. If a Bash startup
+script changes directory, it can check for a non-empty `ME_SOCKET` to skip
+that step in a connected ME shell.
 
 The `*terminal*` buffer starts in Insert, where keys, Alt combinations and pastes
 go to the shell and the caret sits on its cursor. **Escape** returns to Normal,
