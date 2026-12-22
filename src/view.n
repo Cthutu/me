@@ -78,8 +78,8 @@ pub Command :: enum {
     NextDiagnostic
     -- F4/Shift+F4: the next or previous file location in Output (T94).
     NextLocation(bool)
-    Run
-    Build
+    Run(bool)
+    Build(bool)
     NextWordInstance(usize)
     MatchBrace
     BeginFind

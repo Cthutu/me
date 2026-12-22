@@ -407,9 +407,10 @@ impl Editor {
         return self.language_for(self.workspace.active_document().file_mode())
     }
 
-    pub run_mode_action :: fn (self    : ^Self,
-                               scratch : ^arena,
-                               build   : bool) -> void\string {
+    pub run_mode_action :: fn (self      : ^Self,
+                               scratch   : ^arena,
+                               build     : bool,
+                               file_only : bool = no) -> void\string {
         on self.formatting.active => return "Wait for formatting to finish "
             +"before running a command"!
         entry := self.workspace.active_document()
@@ -418,7 +419,10 @@ impl Editor {
         -- hook: F5 runs `just run` and F7 `just build`, whatever the current
         -- file is (Matt, 15 December 2026). `--justfile` makes `just` run the
         -- recipe from the project folder, whatever ME's working directory.
-        justfile := find_justfile(scratch, self.workspace.project_folder())
+        justfile := on file_only {
+            yes   => ""
+            else  => find_justfile(scratch, self.workspace.project_folder())
+        }
         on justfile.count > 0 => {
             -- The current file may be part of the build, so it must be saved;
             -- an unnamed, unmodified buffer does not block the recipe.
@@ -4638,13 +4642,13 @@ impl Editor {
                 return
             }
 
-            Run => {
-                self.run_mode_action(scratch, no)?
+            Run(file_only) => {
+                self.run_mode_action(scratch, no, file_only = file_only)?
                 return
             }
 
-            Build => {
-                self.run_mode_action(scratch, yes)?
+            Build(file_only) => {
+                self.run_mode_action(scratch, yes, file_only = file_only)?
                 return
             }
 
@@ -6075,14 +6079,12 @@ impl Editor {
                 self.prompt_open(':'.as(u32))
                 return
             }
-            -- F5 and F7 rerun or rebuild without closing the Diagnostics or
-            -- Output panel, so they can be pressed repeatedly (Matt, 20
-            -- December 2026).
+            -- Run and Build shortcuts also work in Diagnostics and Output.
             on key.action != TermKeyAction.Release &&
-                (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_SHIFT | TERM_MOD_ALT)) == 0 &&
+                (key.modifiers & (TERM_MOD_SHIFT | TERM_MOD_ALT)) == 0 &&
                 (key.scan_code == TermScanCode.F5 || key.scan_code == TermScanCode.F7) => {
                 self.suppress_character = key.character != nil
-                on self.run_mode_action(scratch, key.scan_code == TermScanCode.F7) {
+                on self.run_mode_action(scratch, key.scan_code == TermScanCode.F7, file_only = (key.modifiers & TERM_MOD_CONTROL) != 0) {
                     _success => {
                     }
 
@@ -10971,7 +10973,7 @@ test "diagnostic issues panel scrolls within bounds and consumes modal input" {
     assert editor.workspace.active_view().interaction.state == Interaction.Insert
 }
 
-test "F5 and F7 run and build while the diagnostics panel stays open" {
+test "Run and Build shortcuts work while the diagnostics panel stays open" {
     editor : Editor
     editor.workspace.lock_fd = -1
     defer editor.release()
@@ -10984,18 +10986,20 @@ test "F5 and F7 run and build while the diagnostics panel stays open" {
     own(^editor.workspace.active_document().path, "/missing-me-run-test/run.py")
     for scan_code in [TermScanCode.F5, TermScanCode.F7] {
         editor.open_lsp_issues()
-        editor.tell("")
-        editor.key(^scratch, { scan_code: scan_code^ ... })
-        assert editor.lsp_issues && !editor.output_job.running
-        assert bytes_text(editor.message) == "Save the current file before Run "
-            +"or Build"
+        for modifiers in [0.as(u32), TERM_MOD_CONTROL] {
+            editor.tell("")
+            editor.key(^scratch,
+                       { scan_code: scan_code^ modifiers: modifiers^ ... })
+            assert editor.lsp_issues && !editor.output_job.running
+            assert bytes_text(editor.message) == "Save the current file before "
+                +"Run "
+                +"or Build"
 
-        editor.tell("")
-        editor.key(^scratch,
-                   { scan_code: scan_code^ action: TermKeyAction.Release ... })
-        editor.key(^scratch,
-                   { scan_code: scan_code^ modifiers: TERM_MOD_CONTROL ... })
-        assert editor.lsp_issues && editor.message.count == 0
+            editor.tell("")
+            editor.key(^scratch,
+                       { scan_code: scan_code^ modifiers: modifiers^ action: TermKeyAction.Release ... })
+            assert editor.lsp_issues && editor.message.count == 0
+        }
     }
     editor.key(^scratch, { scan_code: TermScanCode.Escape ... })
     assert !editor.lsp_issues

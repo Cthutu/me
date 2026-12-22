@@ -5,6 +5,17 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T100 — Run or build the active file with Ctrl+F5 or Ctrl+F7 — done
+
+Matt asked for Ctrl+F5 and Ctrl+F7 to use the active file's mode hooks even
+inside a project with a Justfile. The same saved-file checks and Output
+controls apply.
+
+- Native tests cover modifier dispatch and both shortcuts in Diagnostics.
+  The `justfile_commands` PTY check runs both project recipes, reports the
+  missing Markdown hook, and runs and builds a Nerd file whose name contains
+  spaces.
+
 ## T99 — Open files in the running ME from its shell — done
 
 Matt asked on 20 December 2026 whether `me file` in ME's shell mode could open

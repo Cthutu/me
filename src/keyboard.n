@@ -223,7 +223,7 @@ impl Keyboard {
         shift := (key.modifiers & TERM_MOD_SHIFT) != 0
 
         on (key.scan_code == TermScanCode.F2 || key.scan_code == TermScanCode.F4 || key.scan_code == TermScanCode.F5 || key.scan_code == TermScanCode.F7 || key.scan_code == TermScanCode.F8 || key.scan_code == TermScanCode.F12) &&
-            !ctrl &&
+            (!ctrl || key.scan_code == TermScanCode.F5 || key.scan_code == TermScanCode.F7) &&
             (!shift || key.scan_code == TermScanCode.F4 || key.scan_code == TermScanCode.F12) &&
             (key.modifiers & TERM_MOD_ALT) == 0 => {
             self.suppress_text = key.character != nil
@@ -236,8 +236,8 @@ impl Keyboard {
             -- Shift+F12 mirrors `Gd`: the definition opens in a new split.
             on shift => return Command.GotoDefinitionSplit
             return on key.scan_code {
-                F5    => Command.Run
-                F7    => Command.Build
+                F5    => Command.Run(ctrl)
+                F7    => Command.Build(ctrl)
                 F8    => Command.NextDiagnostic
                 F12   => Command.GotoDefinition
                 else  => Command.RenameSymbol
@@ -1177,7 +1177,7 @@ test "F4 and Shift+F4 step through file locations" {
     }
 }
 
-test "F5 F7 F8 and F12 aliases ignore modifiers and release actions, Shift+F12 splits" {
+test "F5 F7 F8 and F12 aliases handle modifiers and ignore release actions" {
     for scan_code in [TermScanCode.F5, TermScanCode.F7, TermScanCode.F8, TermScanCode.F12] {
         keyboard : Keyboard
         keyboard.goto_pending = yes
@@ -1191,12 +1191,12 @@ test "F5 F7 F8 and F12 aliases ignore modifiers and release actions, Shift+F12 s
                     assert scan_code^ == TermScanCode.F8
                 }
 
-                Run => {
-                    assert scan_code^ == TermScanCode.F5
+                Run(file_only) => {
+                    assert scan_code^ == TermScanCode.F5 && !file_only
                 }
 
-                Build => {
-                    assert scan_code^ == TermScanCode.F7
+                Build(file_only) => {
+                    assert scan_code^ == TermScanCode.F7 && !file_only
                 }
 
                 else => {
@@ -1213,11 +1213,38 @@ test "F5 F7 F8 and F12 aliases ignore modifiers and release actions, Shift+F12 s
             -- Shift+F12 is bound separately below.
             on scan_code^ == TermScanCode.F12 &&
                 modifiers^ == TERM_MOD_SHIFT.as(u32) => again
-            assert keyboard.key({ scan_code: scan_code^ modifiers: modifiers^ ... }) == nil
+            command := keyboard.key({
+                scan_code : scan_code^
+                modifiers : modifiers^
+                ...
+            })
+            on command {
+                value => on value {
+                    Run(file_only) => {
+                        assert file_only && modifiers^ == TERM_MOD_CONTROL && scan_code^ == TermScanCode.F5
+                    }
+
+                    Build(file_only) => {
+                        assert file_only && modifiers^ == TERM_MOD_CONTROL && scan_code^ == TermScanCode.F7
+                    }
+
+                    else => {
+                        assert no
+                    }
+                }
+
+                else => {
+                    assert modifiers^ != TERM_MOD_CONTROL || (scan_code^ != TermScanCode.F5 && scan_code^ != TermScanCode.F7)
+                }
+            }
         }
         -- Shift+F12 is the key alias of `Gd`; Ctrl/Alt with Shift stay unbound.
         on scan_code^ == TermScanCode.F12 => {
-            on keyboard.key({ scan_code: scan_code^ modifiers: TERM_MOD_SHIFT.as(u32) ... }) {
+            on keyboard.key({
+            scan_code : scan_code^
+            modifiers : TERM_MOD_SHIFT.as(u32)
+            ...
+        }) {
                 command => on command {
                     GotoDefinitionSplit => {
                     }
@@ -1231,11 +1258,23 @@ test "F5 F7 F8 and F12 aliases ignore modifiers and release actions, Shift+F12 s
                     assert no
                 }
             }
-            assert keyboard.key({ scan_code: scan_code^ modifiers: (TERM_MOD_SHIFT | TERM_MOD_CONTROL).as(u32) ... }) == nil
-            assert keyboard.key({ scan_code: scan_code^ modifiers: (TERM_MOD_SHIFT | TERM_MOD_ALT).as(u32) ... }) == nil
+            assert keyboard.key({
+                scan_code : scan_code^
+                modifiers : (TERM_MOD_SHIFT | TERM_MOD_CONTROL).as(u32)
+                ...
+            }) == nil
+            assert keyboard.key({
+                scan_code : scan_code^
+                modifiers : (TERM_MOD_SHIFT | TERM_MOD_ALT).as(u32)
+                ...
+            }) == nil
         }
         keyboard.count = 3
-        assert keyboard.key({ scan_code: scan_code^ action: TermKeyAction.Release ... }) == nil
+        assert keyboard.key({
+            scan_code : scan_code^
+            action    : TermKeyAction.Release
+            ...
+        }) == nil
         assert keyboard.count == 3
         on keyboard.key({ scan_code: scan_code^ ... }) {
             command => on command {

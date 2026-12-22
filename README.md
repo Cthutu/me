@@ -146,6 +146,7 @@ these letters remain literal text in Insert and prompts.
 | Normal Space a                      | Code actions at the caret or selection: pick one to apply its fix or refactoring                                                                                                |
 | Ctrl+.                              | Code actions as Space a, in Normal or Insert (Insert stays active); needs a terminal with the Kitty keyboard protocol                                                           |
 | F5 / F7                             | `just run` / `just build` when the project folder has a Justfile; otherwise run / build or lint the saved current file using its mode                                           |
+| Ctrl+F5 / Ctrl+F7                   | Run / build or lint the saved current file using its mode, even when the project folder has a Justfile |
 | F4 / Shift+F4                       | Open the next / previous file location from the last Output (Tab/Enter or click inside the panel)                                                                               |
 | `v`                                 | Select the current line; repeat to extend; switch an existing selection to line units                                                                                           |
 | `y` / `x` / `p`                     | Copy / cut / paste using the internal typed clipboard; `y` clears the selection and reports how many characters it copied; `x` without selection cuts one grapheme              |
@@ -183,7 +184,7 @@ shorter mode badge; wide panes also show diagnostic counts. Retry `gd` or F12
 once `LSP` is ready. Use `Space d d` or `:diagnostics` to open the Diagnostics
 panel. It slides up from the bottom and shows server state, failure details or
 current diagnostics. Up/Down, PageUp/PageDown and Home/End scroll; Escape closes
-it. F5 and F7 still run and build while it is open, replacing it with Output. Typing `:` opens the command line below it without closing it; Escape cancels the command line first and then closes the panel. Long messages wrap, and the panel updates as diagnostics arrive. Opening is
+it. The Run and Build shortcuts also work while it is open, replacing it with Output. Typing `:` opens the command line below it without closing it; Escape cancels the command line first and then closes the panel. Long messages wrap, and the panel updates as diagnostics arrive. Opening is
 manual. Diagnostic location labels use decoded local filenames. `Space d n`
 (also F8) / `Space d p` jump through current diagnostics in filename/position
 order, wrapping at the ends. These jumps join Alt+Left/Right cursor history;
@@ -985,17 +986,19 @@ retains edits.
 
 If the project folder contains a `Justfile` (or `justfile`/`.justfile`), F5
 runs `just run` and F7 runs `just build` there, whatever the current file's mode.
-Otherwise F5 runs the current saved file: `nerd run <file>` or `uv run <file>`. F7 invokes
-`nerd build <file>` or `ruff check <file>`. Python execution requires `uv` on PATH.
-Save changes first; these commands do not save automatically. Other modes report
+Otherwise F5 and F7 use the current file's mode. Ctrl+F5 and Ctrl+F7 always use
+the current file's mode, including in projects with a Justfile. For Nerd this
+runs `nerd run <file>` or `nerd build <file>`. For Python this runs
+`uv run <file>` or `ruff check <file>`. Python execution requires `uv` on PATH.
+Save changes before running either command. Other modes report
 that the hook is unavailable. Commands inherit ME's working directory and
 environment and receive literal filename arguments, including spaces.
 
 The Output overlay captures both output streams and shows the command and exit
 code. Escape hides it while the command continues; `:output` reopens it. Ctrl+G
-inside Output stops the command. F5 and F7 work while Output is showing, so a
-finished command can be rerun without closing it. `:` commands can be entered while it shows, too. Only one command runs at a time, and captured
-output is limited to 4 MiB. Commands receive EOF on standard input; interactive
+inside Output stops the command. The Run and Build shortcuts and `:` commands
+work while Output is open. Only one command runs at a time, and captured output
+is limited to 4 MiB. Commands receive EOF on standard input; interactive
 programs need a separate terminal. `:run` and `:build` alias F5 and F7.
 
 File locations in Output and Diagnostics, such as `src/a.n:12:5`, `a.py:7`,

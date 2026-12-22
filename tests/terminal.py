@@ -3423,6 +3423,22 @@ def justfile_commands(binary, folder):
         await_screen(session, b"Save the current file")
         session.normal()
         session.send(b"\x1a")
+
+        session.send(b"\x1b[15;5~")  # Ctrl+F5
+        await_screen(session, b"Markdown has no Run hook")
+
+        source = start / "run with spaces.n"
+        source.write_text('use std.io\nmain :: fn () { prn("FILE-RUN") }\n')
+        session.command("e " + source.name)
+        session.send("i")
+        session.send(b"\x1b[15;5~")  # Ctrl+F5 in Insert
+        await_screen(session, b"nerd run")
+        await_screen(session, b"FILE-RUN", seconds=30)
+        await_screen(session, b"Exit 0", seconds=30)
+        session.send(b"\x1b[18;5~")  # Ctrl+F7 from Output
+        await_screen(session, b"nerd build")
+        await_screen(session, b"Exit 0", seconds=30)
+        session.normal()
         session.quit()
     assert path.read_bytes() == b"# Notes\n"
 

@@ -1,5 +1,19 @@
 # Test cadence
 
+## T100 — Run or build the active file — 22 December 2026 (Linux)
+
+`just check` passes. Focussed native checks cover the function-key modifiers
+and the Run and Build shortcuts in Diagnostics. Seven focussed PTY checks
+pass, including `justfile_commands`, `mode_commands` and `python_mode`. The
+full native run reached the existing project-discovery test, whose assumption
+that `/tmp` has no `.git` marker does not hold in this environment.
+
+The daily Nerd gate on `21645f74` passed 85 stages, failed two and skipped two.
+In debug and release,
+`tests/lsp/completion.lsp` expects a module list without the new `pulse` and
+`wasapi` entries. The daily summary is at
+`/tmp/me-nerd-gate.zgyHrI/_test-results/20261222T001626Z-af424eda/summary.json`.
+
 ## T99 — Opening files from ME's shell — 20 December 2026 (Linux, native + focussed PTY)
 
 All 402 native tests pass, including the four T99 tests. Focussed PTY checks

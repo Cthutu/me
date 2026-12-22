@@ -2716,6 +2716,11 @@ started with `--justfile <path>` so the recipe runs from the project folder; a
 modified current file must still be saved first, but an unnamed buffer is
 allowed. A missing `run` or `build` recipe is reported by `just` in Output.
 
+Ctrl+F5 and Ctrl+F7 (T100) always use the active file's Run and Build hooks,
+respectively. They skip Justfile lookup and use the same saved-file checks,
+working directory and Output panel as the existing mode hooks. They also
+work while Diagnostics or Output is open.
+
 Capture stdout/stderr asynchronously in a sliding Output panel with the same
 scrolling and Escape dismissal as Diagnostics. Escape hides a running command;
 Ctrl+G in Output stops its process group. `:run`, `:build` and `:output` expose
