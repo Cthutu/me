@@ -5,11 +5,17 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
-## T103 — Show source method names and explicit arguments in signature help — agreed
+## T103 — Show source method names and explicit arguments in signature help — done
 
 Matt reported on 26 December 2026 that method signature help shows an internal
 name such as `__impl_FrameSystem_poll` and highlights the implicit receiver.
 Show the source method name and highlight the explicit argument being entered.
+
+Fixed in Nerd `8252ca88`, published on `agent/main` and installed directly from
+`~/nerd`. Signature recovery retains receiver type facts while an argument is
+unfinished. Instance calls hide the implicit receiver; type-qualified calls
+retain an explicit receiver and show the source method name. All 24 Linux LSP
+fixtures pass in debug and release; two Windows-only fixtures are skipped.
 
 ## T102 — Complete Nerd delimiter pairs on Enter — done
 

@@ -1,5 +1,16 @@
 # Test cadence
 
+## T103 — Method signature help — 26 December 2026 (Linux)
+
+Nerd `8252ca88` is published on `agent/main` and installed from `~/nerd`.
+Both compiler profiles pass all 24 Linux LSP fixtures; two Windows-only fixtures
+are skipped. `method-signature-recovery.lsp` checks partially typed first/later
+arguments, local/imported methods and type-qualified calls. The installed
+compiler also returns `poll(frame: ^Frame) -> i32` for an unfinished
+`system.poll(^fra` call, with active parameter zero and a range over `frame`.
+No ME rendering change is needed. Reuse today's daily Nerd gate below rather
+than repeating it; this documentation-only ME round adds no native/PTY run.
+
 ## T102 — Nerd delimiter completion — 26 December 2026 (Linux)
 
 The native `Nerd Enter supplies missing delimiter partners and reuses existing

@@ -2820,6 +2820,12 @@ Shift+K opens hover text; PgUp/PgDn scrolls long help and Escape dismisses.
 Markdown documentation is shown as readable source text, not interpreted HTML.
 Popups are bounded to their document pane, including tiny terminals.
 
+T103 (26 December 2026): Nerd method signatures use the source method name,
+including while typing an unfinished argument. An instance call omits the
+implicit receiver and highlights the explicit argument being entered. A
+type-qualified call retains its explicitly supplied receiver. This is supplied
+by Nerd's signature-help response; ME uses the provider's parameter ranges.
+
 Requests wait asynchronously for document synchronisation. Replies are matched
 by request ID and discarded when the document identity/revision, pane, cursor
 or editing mode changes. Individual requests expire after ten seconds without

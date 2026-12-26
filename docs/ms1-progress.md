@@ -1,5 +1,13 @@
 # MS1 progress
 
+## T103 — Source method signatures — 26 December 2026
+
+Nerd `8252ca88` fixes signature recovery for unfinished method arguments. ME's
+existing popup receives source method names and explicit-argument ranges,
+without an internal implementation name or implicit receiver highlight for
+instance calls. The fix is published on Nerd main and installed from `~/nerd`;
+debug/release LSP and installed-provider evidence is in testing.md.
+
 ## T102 — Nerd delimiter completion — 26 December 2026
 
 Nerd Enter supplies a missing closing brace, bracket or parenthesis, retaining
