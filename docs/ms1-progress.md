@@ -1,5 +1,13 @@
 # MS1 progress
 
+## T109 — Complete only freshly typed openers — 26 December 2026
+
+Nerd's missing-partner generation now requires Enter immediately after typing
+an opening delimiter in the same view/revision/caret. Every intervening command
+clears that state. Returning to the top of an existing scope keeps indentation
+without inserting another closer; existing-pair splitting and closer reuse are
+preserved. Native opener and terminal indentation regressions pass; see testing.md.
+
 ## T108 — Large LSP documents — 26 December 2026
 
 LSP messages now allow 16 MiB of encoded JSON with a separate 32 MiB queue.

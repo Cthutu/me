@@ -5,6 +5,20 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T109 — Complete only freshly typed Nerd opening delimiters — done
+
+Matt reported on 26 December 2026 that returning to the top of an existing
+scope and pressing Enter inserts another closing brace. Generate a missing
+partner only when Enter immediately follows typing the opening delimiter.
+Preserve existing indentation and matching-closer reuse, including brackets
+and parentheses. Navigation, mode changes, paste and other commands must not
+rearm completion for an existing opener.
+
+The pending opener is tied to its view, revision and caret and consumed by the
+next command. Eleven focussed native newline/indentation checks and the
+extended intelligent_indentation PTY scenario pass, including fresh openers,
+existing scopes, loaded unmatched openers and cancellation after other edits.
+
 ## T108 — Support large LSP documents without stopping the provider — done
 
 Matt reported on 26 December 2026 that Vulkan's 3,096,572-byte generated Nerd

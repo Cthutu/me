@@ -392,9 +392,10 @@ scroll-away is preserved until caret motion or editing reveals it.
 Enter and `o`/`O` preserve leading whitespace. Nerd adds one indent step after
 opening delimiters, separates matching delimiter pairs on Enter, and outdents
 closing delimiters typed after leading whitespace. Strings and comments are
-recognised by the Nerd lexer. Enter after a Nerd opener supplies a missing
-`}`, `]` or `)` on its own line. Typing a matching closer already under the
-caret, or following an otherwise empty body line, reuses it without duplicating
+recognised by the Nerd lexer. Enter immediately after typing a Nerd opener
+supplies a missing `}`, `]` or `)` on its own line. Returning to an existing opener keeps
+normal indentation without generating another closer. Typing a matching closer
+already under the caret, or following an otherwise empty body line, reuses it without duplicating
 it. Existing tab indentation is retained. Markdown
 continues bullet/numbered lists, quotes and task items (new tasks are unchecked);
 Enter on an empty item ends it. Fenced/indented code uses ordinary indentation.

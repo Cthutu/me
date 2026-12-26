@@ -1,5 +1,28 @@
 # Test cadence
 
+## T109 — Fresh opening delimiters only — 26 December 2026 (Linux)
+
+`just check`, formatting and the debug build pass. All three native tests selected
+by `newlines` pass, alongside eight selected by `indent`. They exercise typed
+opening braces, brackets and parentheses, CRLF/tab preservation, lexical
+exclusions, matching-closer reuse, one-operation generated newline undo/redo, and loaded unmatched openers.
+The new regression also verifies movement away/back, Escape/re-entering Insert,
+undo/redo, inserted whitespace/backspace and paste/backspace cannot rearm an
+old opener. The fixture explicitly re-enters Insert after undo/redo, which
+returns ME to Normal. Native runs are sequential because concurrent source-test
+runs share generated filenames; an initial concurrent attempt collided during
+linking. No compiler change is indicated.
+
+The `intelligent_indentation` PTY scenario passes with the fake Nerd provider,
+including fresh `{`/`[`/`(` completion, reusing typed matching closers, revisiting
+a populated brace scope and opening a file containing an unmatched opener.
+It checks saved bytes, retained indentation, undo/redo, Markdown/plain text and
+multi-line-call behaviour. The fake provider leaves fixture text unformatted.
+
+This is the first implementation round since T108's 418-test broad native
+baseline. Full ME native/terminal suites and today's Nerd daily gate were not
+repeated for this focussed correction.
+
 ## T108 — Large LSP documents — 26 December 2026 (Linux)
 
 `just check`, formatting, Python syntax checks and the debug build pass.

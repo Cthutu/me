@@ -227,11 +227,20 @@ pub MethodReceiver :: plex {
     end      usize
 }
 
+-- Only the next command after typing an opener may generate its partner.
+pub TypedOpener :: plex {
+    active   bool
+    view     usize
+    revision u64
+    end      usize
+}
+
 -- Typed after `fn (` in an `impl` or `trait` block of a Nerd file (T96).
 METHOD_RECEIVER :: "self: ^Self, "
 
 pub Editor :: plex {
     method_receiver           MethodReceiver
+    typed_opener              TypedOpener
     assist_ui                 LanguageAssist
     renaming                  RenameSession
     actions                   CodeActionSession
@@ -3707,7 +3716,10 @@ impl Editor {
     }
 
     -- Enter and line-opening commands create one edit, including indentation.
-    newline :: fn (self: ^Self, scratch: ^arena, key: u32) -> void\string {
+    newline :: fn (self     : ^Self,
+                   scratch  : ^arena,
+                   key      : u32,
+                   complete : bool = no) -> void\string {
         entry   := self.workspace.active_document()
         doc     := ^entry.text
         view    := ^self.workspace.active_view().interaction
@@ -3845,6 +3857,7 @@ impl Editor {
                                                                                               self.indent_width())
             paired = !opening && ((opener == '{' && closer == '}') || (opener == '[' && closer == ']') || (opener == '(' && closer == ')'))
             on mode == FileMode.Nerd &&
+                complete &&
                 !opening &&
                 view.selection.empty() &&
                 opener != 0 &&
@@ -4595,6 +4608,8 @@ impl Editor {
     execute_inner :: fn (self    : ^Self,
                          scratch : ^arena,
                          command : Command) -> void\string {
+        opener := self.typed_opener
+        self.typed_opener = TypedOpener { ... }
         on command {
             CommandLine(text) => {
                 self.prompt_open(':'.as(u32), initial = text)
@@ -5014,6 +5029,7 @@ impl Editor {
         self.method_receiver = MethodReceiver { ... }
         -- Only the very next command may act on a filled-in receiver.
         receiver_next := receiver.active && receiver.view == invoking_view && receiver.revision == old_revision && view.selection.empty() && view.selection.active == receiver.end
+        opener_next   := opener.active && opener.view == invoking_view && opener.revision == old_revision && view.selection.empty() && view.selection.active == opener.end
 
         on command {
             Move { direction, count, extend } => {
@@ -5160,7 +5176,7 @@ impl Editor {
                     }
                 }
                 on !reused => on text == "\n" {
-                    yes => self.newline(scratch, 0)?
+                    yes => self.newline(scratch, 0, complete = opener_next)?
 
                     else => {
                         payload := text
@@ -5206,6 +5222,15 @@ impl Editor {
                             _error! => return "Cannot insert text"!
                         }
                         on filled => self.method_receiver = MethodReceiver {
+                            active   : yes
+                            view     : invoking_view
+                            revision : doc.storage.revision()
+                            end      : view.selection.active
+                        }
+                        on entry.file_mode() == FileMode.Nerd &&
+                            !filled &&
+                            text.count == 1 &&
+                            (text[0] == '{' || text[0] == '[' || text[0] == '(') => self.typed_opener = TypedOpener {
                             active   : yes
                             view     : invoking_view
                             revision : doc.storage.revision()
@@ -10185,7 +10210,8 @@ test {
                         position : usize,
                         key      : u32,
                         after    : string,
-                        caret    : usize) -> void\string {
+                        caret    : usize,
+                        typed    : bool = no) -> void\string {
         editor : Editor
         editor.workspace.lock_fd = -1
         defer editor.release()
@@ -10195,7 +10221,11 @@ test {
         assert editor.workspace.active_view().interaction.state == Interaction.Normal
         entry := editor.workspace.active_document()
         own(^entry.path, path)
-        on entry.text.load(before) {
+        source := on typed {
+            yes   => scratch.pr($"{before[..position - 1]}{before[position..]}")
+            else  => before
+        }
+        on entry.text.load(source) {
             _success => {
             }
 
@@ -10203,6 +10233,12 @@ test {
         }
         current := ^editor.workspace.active_view().interaction
         current.place(^entry.text, position, no)
+        on typed => {
+            current.state = Interaction.Insert
+            current.place(^entry.text, position - 1, no)
+            editor.execute(^scratch, Command.InsertText(before[position - 1..position]))?
+            assert entry.text.text() == before
+        }
         on key == 0 {
             yes => {
                 current.state = Interaction.Insert
@@ -10213,7 +10249,7 @@ test {
         }
         assert entry.text.text() == after, entry.text.text()
         assert current.selection.active == caret && current.state == Interaction.Insert
-        assert entry.text.history.count == 1 && editor.dirty
+        assert entry.text.history.count == (on typed { yes => 2.as(usize) else => 1.as(usize) }) && editor.dirty
         editor.execute(^scratch, Command.Undo)?
         assert entry.text.text() == before && current.selection.active == position
         editor.execute(^scratch, Command.Redo)?
@@ -10224,7 +10260,7 @@ test {
         check_indent("plain.txt", "    text", 0, 0, "\n    text", 1)?
         check_indent("plain.txt", "\t  text", 7, 0, "\t  text\n\t  ", 11)?
         check_indent("main.n", "main :: fn() {}", 14, 0, "main :: fn() {\n    \n}", 19)?
-        check_indent("main.n", "    { -- note", 13, 0, "    { -- note\n        \n    }", 22)?
+        check_indent("main.n", "    { -- note", 13, 0, "    { -- note\n        ", 22)?
         check_indent("main.n", "    \"{\"", 7, 0, "    \"{\"\n    ", 12)?
         check_indent("main.n", "    -- {", 8, 0, "    -- {\n    ", 13)?
         check_indent("main.n", "\t{", 1, 'o'.as(u32), "\t{\n\t\t", 5)?
@@ -10252,7 +10288,7 @@ test "intelligent newlines preserve source endings and form single undo units" {
     }
 }
 
-test "Nerd Enter supplies missing delimiter partners and reuses existing ones" {
+test "Nerd Enter newlines supply missing delimiter partners and reuse existing ones" {
     on exercise_nerd_pairs() {
         _ok => {
         }
@@ -10263,25 +10299,111 @@ test "Nerd Enter supplies missing delimiter partners and reuses existing ones" {
     }
 }
 
+test "Nerd Enter newlines complete only a freshly typed opening delimiter" {
+    on check_indent("main.n", "{", 1, 0, "{\n    ", 6) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on check_indent("main.n", "[", 1, 0, "[\n    ", 6) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    on check_indent("main.n", "(", 1, 0, "(\n    ", 6) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    scratch : arena
+    defer scratch.done()
+    for interruption in [0 .. 5] {
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        editor.workspace.add_empty()
+        entry := editor.workspace.active_document()
+        own(^entry.path, "main.n")
+        view := ^editor.workspace.active_view().interaction
+        view.state = Interaction.Insert
+        on editor.execute(^scratch, Command.InsertText("{")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        commands := on interruption {
+            0 => [
+                Command.Move { direction : Direction.Left  count : 1 extend : no },
+                Command.Move { direction : Direction.Right count : 1 extend : no },
+            ]
+
+            1     => [Command.Escape, Command.EnterInsert('i'.as(u32))]
+            2     => [Command.Undo, Command.Redo]
+            3     => [Command.InsertText(" "), Command.Backspace]
+            else  => [Command.PasteText(" "), Command.Backspace]
+        }
+        for command in commands {
+            on editor.execute(^scratch, command^) {
+                _ok => {
+                }
+
+                error! => {
+                    assert no, error
+                }
+            }
+        }
+        assert entry.text.text() == "{" && view.selection.active == 1
+        on view.state == Interaction.Normal => on editor.execute(^scratch, Command.EnterInsert('i'.as(u32))) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        on editor.execute(^scratch, Command.InsertText("\n")) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        assert entry.text.text() == "{\n    ", entry.text.text()
+    }
+}
+
 test {
 
     exercise_nerd_pairs :: fn () -> void\string {
-        check_indent("main.n", "{", 1, 0, "{\n    \n}", 6)?
-        check_indent("main.n", "items := [", 10, 0, "items := [\n    \n]", 15)?
-        check_indent("main.n", "call(", 5, 0, "call(\n    \n)", 10)?
-        check_indent("main.n", "\t{", 2, 0, "\t{\n\t\t\n\t}", 5)?
-        check_indent("main.n", "{\r\n", 1, 0, "{\r\n    \r\n}\r\n", 7)?
+        check_indent("main.n", "{", 1, 0, "{\n    \n}", 6, typed = yes)?
+        check_indent("main.n", "items := [", 10, 0, "items := [\n    \n]", 15, typed = yes)?
+        check_indent("main.n", "call(", 5, 0, "call(\n    \n)", 10, typed = yes)?
+        check_indent("main.n", "\t{", 2, 0, "\t{\n\t\t\n\t}", 5, typed = yes)?
+        check_indent("main.n", "{\r\n", 1, 0, "{\r\n    \r\n}\r\n", 7, typed = yes)?
         check_indent("main.n", "{  }", 1, 0, "{\n    \n}", 6)?
         check_indent("main.n", "{\n}", 1, 0, "{\n    \n}", 6)?
         check_indent("main.n", "[\n    []\n]", 1, 0, "[\n    \n    []\n]", 6)?
-        check_indent("main.n", "{\n    -- }", 1, 0, "{\n    \n}\n    -- }", 6)?
-        check_indent("main.n", "{\n    \"}\"", 1, 0, "{\n    \n}\n    \"}\"", 6)?
+        check_indent("main.n", "{\n    -- }", 1, 0, "{\n    \n}\n    -- }", 6, typed = yes)?
+        check_indent("main.n", "{\n    \"}\"", 1, 0, "{\n    \n}\n    \"}\"", 6, typed = yes)?
         check_indent("main.n", "-- {", 4, 0, """
             -- {
-            """, 5)?
+            """, 5, typed = yes)?
         check_indent("main.n", "\"{", 2, 0, """
             "{
-            """, 3)?
+            """, 3, typed = yes)?
         check_indent("main.n", "{value", 1, 0, "{\n    value", 6)?
         check_indent("data.json", "[", 1, 0, "[\n  ", 4)?
         check_indent("plain.txt", "{", 1, 0, """
@@ -13333,6 +13455,7 @@ on "linux" {
         editor.poll_remote(^scratch)
         assert remote_reply(^scratch, failed) == "!src: Cannot open a "
             +"non-regular file\0.\0=\0"
+
         assert editor.workspace.active_document().terminal_mode && editor.workspace.documents.count == 2
         waiting := remote_request(^editor, ^scratch, yes, ["Justfile"])
         defer close_handle(waiting)

@@ -3984,6 +3984,18 @@ def intelligent_indentation(binary, folder):
         assert nerd.read_bytes() == b"main :: fn() {\n    answer := 42\n    \n}"
         session.send(b"\x12\x13")
         assert nerd.read_bytes() == expected
+        # Revisit the existing scope: Enter must not generate another closer.
+        session.command("1")
+        session.send("A\r")
+        session.send(b"\x13")
+        assert nerd.read_bytes() == b"main :: fn() {\n    \n    answer := 42\n}", nerd.read_bytes()
+        session.quit()
+    # An unmatched opener loaded from disk must not be treated as just typed.
+    nerd.write_bytes(b"main :: fn() {")
+    with Session(binary, folder, "-r", nerd.name, environment=environment) as session:
+        session.send("A\r")
+        session.send(b"\x13")
+        assert nerd.read_bytes() == b"main :: fn() {\n    ", nerd.read_bytes()
         session.quit()
     for opener, closer in [("[", "]"), ("(", ")")]:
         nerd.write_bytes(b"")

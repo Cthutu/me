@@ -2057,9 +2057,9 @@ Initial intelligent-indentation defaults (not a general formatting engine):
   Terminal paste still lacks std.term boundary events, so its newlines trigger
   indentation like ordinary key input.
 
-T102 (26 December 2026) extends Nerd Enter after a code `{`, `[` or `(`:
-if its matching closer is missing, create it on a following line at the
-opener's indentation, leaving the caret on the indented body line. Reuse an
+T102/T109 (26 December 2026) extend Nerd Enter immediately after typing a code
+`{`, `[` or `(`: if its matching closer is missing, create it on a following
+line at the opener's indentation, leaving the caret on the indented body line. Reuse an
 existing matching closer, including one on a later line. Typing a code `}`,
 `]` or `)` already under the caret advances past it without inserting another
 character when it has a matching opener. On an otherwise empty body line,
@@ -2068,7 +2068,12 @@ the intervening empty line and retaining the closer's indentation.
 Strings/comments, other file modes,
 literal paste and Normal `o`/`O` retain their existing behaviour. Generated
 newlines and the closer form one undoable edit; advancing past a closer adds
-no history entry; removing an intervening empty line is undoable.
+no history entry; removing an intervening empty line is undoable. T109 ties
+missing-partner generation to the immediately preceding opening-delimiter
+insertion in the same view/revision/caret. Any intervening command, including
+navigation, Escape/re-entering Insert, undo/redo or paste, cancels that state.
+Returning to an existing opener only applies normal newline indentation;
+splitting/reusing an existing matching pair remains available.
 
 Mode configuration and broader Markdown nesting/renumbering remain future work.
 
