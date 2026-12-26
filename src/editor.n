@@ -3685,6 +3685,27 @@ impl Editor {
         self.dirty = yes
     }
 
+    -- Nerd's lexical exclusions are shared with structural brace navigation.
+    nerd_matching_delimiter :: fn (self: ^Self, position: usize) -> ?usize {
+        entry                    := self.workspace.active_document()
+        _                        := entry.update_syntax()
+        excluded : [..]TextRange
+
+        defer excluded.free()
+        on entry.nerd_syntax => [cache] {
+            for line, row in cache.lines {
+                for span in row.spans {
+                    on span.style == SyntaxStyle.String ||
+                        span.style == SyntaxStyle.Comment => excluded.push(TextRange {
+                        start : entry.text.line_start(line) + span.start
+                        end   : entry.text.line_start(line) + span.end
+                    })
+                }
+            }
+        }
+        return matching_brace(^entry.text, position, excluded[..])
+    }
+
     -- Enter and line-opening commands create one edit, including indentation.
     newline :: fn (self: ^Self, scratch: ^arena, key: u32) -> void\string {
         entry   := self.workspace.active_document()
@@ -3724,9 +3745,10 @@ impl Editor {
             yes   => leading(doc.text()[line_start..line_end], limit - line_start)
             else  => leading(doc.text()[anchor_start..doc.line_end(anchor)], doc.line_end(anchor) - anchor_start)
         }
-        prefix := base
-        paired := no
-        mode   := entry.file_mode()
+        prefix                    := base
+        paired                    := no
+        generated_closer : string = ""
+        mode                      := entry.file_mode()
 
         on mode != FileMode.PlainText => {
             _ := entry.update_syntax()
@@ -3822,6 +3844,19 @@ impl Editor {
                                                                                               base,
                                                                                               self.indent_width())
             paired = !opening && ((opener == '{' && closer == '}') || (opener == '[' && closer == ']') || (opener == '(' && closer == ')'))
+            on mode == FileMode.Nerd &&
+                !opening &&
+                view.selection.empty() &&
+                opener != 0 &&
+                right == line_end &&
+                self.nerd_matching_delimiter(last - 1) == nil => {
+                generated_closer = on opener {
+                    '{'   => "}"
+                    '['   => "]"
+                    else  => ")"
+                }
+                paired = yes
+            }
         }
         -- XML (T87): Enter after an unfinished start tag indents; between
         -- `<a>` and `</a>` the closing tag moves to its own line at the base.
@@ -3855,7 +3890,7 @@ impl Editor {
             else  => scratch.pr($"{ending}{prefix}")
         }
         caret := start + (on above { yes => prefix.count else => payload.count })
-        on paired => payload = scratch.pr($"{payload}{ending}{base}")
+        on paired => payload = scratch.pr($"{payload}{ending}{base}{generated_closer}")
         on doc.edit({ start end }, payload) {
             _change => {
             }
@@ -5068,7 +5103,63 @@ impl Editor {
             InsertText(text) => {
                 on view.state != Interaction.Insert => return "Enter Insert "
                     +"before typing text"!
-                on text == "\n" {
+                reused := no
+                -- Reuse a matched closer, including after an empty body line.
+                on entry.file_mode() == FileMode.Nerd &&
+                    view.selection.empty() &&
+                    text.count == 1 &&
+                    (text[0] == '}' || text[0] == ']' || text[0] == ')') => {
+                    position   := view.selection.active
+                    line_start := doc.line_start(doc.line_at(position))
+                    prefix     := doc.text()[line_start..position]
+                    right      := position
+
+                    on leading(prefix, prefix.count).count == prefix.count => {
+                        for right < doc.content.count &&
+                            (whitespace(doc.content[right]) ||
+                                doc.content[right] == '\r' ||
+                                doc.content[right] == '\n') {
+                            right += 1
+                        }
+                    }
+                    on right < doc.content.count &&
+                        doc.content[right] == text[0] &&
+                        self.nerd_matching_delimiter(right) != nil => {
+                        on receiver_next && text == ")" {
+                            yes => {
+                                on doc.edit({
+                                start : position - 2
+                                end   : position
+                            }, "") {
+                                    _ok => {
+                                    }
+
+                                    _error! => return "Cannot complete method "
+                                        +"receiver"!
+                                }
+                                right -= 2
+                            }
+
+                            else => on right != position => {
+                                closer_start := doc.line_start(doc.line_at(right))
+                                indent       := scratch.pr($"{doc.text()[closer_start..right]}")
+
+                                on doc.edit({ start: line_start end: right }, indent) {
+                                    _ok => {
+                                    }
+
+                                    _error! => return "Cannot reuse closing "
+                                        +"delimiter"!
+                                }
+                                right = line_start + indent.count
+                            }
+                        }
+                        view.place(doc, right + 1, no)
+                        self.dirty = yes
+                        reused = yes
+                    }
+                }
+                on !reused => on text == "\n" {
                     yes => self.newline(scratch, 0)?
 
                     else => {
@@ -10127,7 +10218,7 @@ test {
         check_indent("plain.txt", "    text", 0, 0, "\n    text", 1)?
         check_indent("plain.txt", "\t  text", 7, 0, "\t  text\n\t  ", 11)?
         check_indent("main.n", "main :: fn() {}", 14, 0, "main :: fn() {\n    \n}", 19)?
-        check_indent("main.n", "    { -- note", 13, 0, "    { -- note\n        ", 22)?
+        check_indent("main.n", "    { -- note", 13, 0, "    { -- note\n        \n    }", 22)?
         check_indent("main.n", "    \"{\"", 7, 0, "    \"{\"\n    ", 12)?
         check_indent("main.n", "    -- {", 8, 0, "    -- {\n    ", 13)?
         check_indent("main.n", "\t{", 1, 'o'.as(u32), "\t{\n\t\t", 5)?
@@ -10151,6 +10242,204 @@ test "intelligent newlines preserve source endings and form single undo units" {
 
         error! => {
             assert no, error
+        }
+    }
+}
+
+test "Nerd Enter supplies missing delimiter partners and reuses existing ones" {
+    on exercise_nerd_pairs() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}
+
+test {
+
+    exercise_nerd_pairs :: fn () -> void\string {
+        check_indent("main.n", "{", 1, 0, "{\n    \n}", 6)?
+        check_indent("main.n", "items := [", 10, 0, "items := [\n    \n]", 15)?
+        check_indent("main.n", "call(", 5, 0, "call(\n    \n)", 10)?
+        check_indent("main.n", "\t{", 2, 0, "\t{\n\t\t\n\t}", 5)?
+        check_indent("main.n", "{\r\n", 1, 0, "{\r\n    \r\n}\r\n", 7)?
+        check_indent("main.n", "{  }", 1, 0, "{\n    \n}", 6)?
+        check_indent("main.n", "{\n}", 1, 0, "{\n    \n}", 6)?
+        check_indent("main.n", "[\n    []\n]", 1, 0, "[\n    \n    []\n]", 6)?
+        check_indent("main.n", "{\n    -- }", 1, 0, "{\n    \n}\n    -- }", 6)?
+        check_indent("main.n", "{\n    \"}\"", 1, 0, "{\n    \n}\n    \"}\"", 6)?
+        check_indent("main.n", "-- {", 4, 0, """
+            -- {
+            """, 5)?
+        check_indent("main.n", "\"{", 2, 0, """
+            "{
+            """, 3)?
+        check_indent("main.n", "{value", 1, 0, "{\n    value", 6)?
+        check_indent("data.json", "[", 1, 0, "[\n  ", 4)?
+        check_indent("plain.txt", "{", 1, 0, """
+            {
+            """, 2)?
+    }
+
+}
+
+test "typing a matched Nerd closer advances without another edit" {
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    scratch : arena
+    defer scratch.done()
+    editor.workspace.add_empty()
+    entry := editor.workspace.active_document()
+    view  := ^editor.workspace.active_view().interaction
+
+    Case :: plex {
+        path            string
+        before          string
+        caret           usize
+        typed           string
+        after           string
+        skipped         bool
+        caret_reduction usize
+    }
+    cases := [
+        Case {
+            path            : "main.n"
+            before          : "{\n    \n}"
+            caret           : 7
+            typed           : "}"
+            after           : "{\n    \n}"
+            skipped         : yes
+            caret_reduction : 0
+        },
+        Case {
+            path            : "main.n"
+            before          : "[[]]"
+            caret           : 2
+            typed           : "]"
+            after           : "[[]]"
+            skipped         : yes
+            caret_reduction : 0
+        },
+        Case {
+            path            : "main.n"
+            before          : "f(())"
+            caret           : 3
+            typed           : ")"
+            after           : "f(())"
+            skipped         : yes
+            caret_reduction : 0
+        },
+        Case {
+            path            : "main.n"
+            before          : "}"
+            caret           : 0
+            typed           : "}"
+            after           : "}}"
+            skipped         : no
+            caret_reduction : 0
+        },
+        Case {
+            path            : "main.n"
+            before          : "[)"
+            caret           : 1
+            typed           : ")"
+            after           : "[))"
+            skipped         : no
+            caret_reduction : 0
+        },
+        Case {
+            path            : "main.n"
+            before          : "\"{}\""
+            caret           : 2
+            typed           : "}"
+            after           : "\"{}}\""
+            skipped         : no
+            caret_reduction : 0
+        },
+        Case {
+            path            : "main.n"
+            before          : "-- {}"
+            caret           : 4
+            typed           : "}"
+            after           : "-- {}}"
+            skipped         : no
+            caret_reduction : 0
+        },
+        Case {
+            path            : "plain.txt"
+            before          : "()"
+            caret           : 1
+            typed           : ")"
+            after           : "())"
+            skipped         : no
+            caret_reduction : 0
+        },
+        Case {
+            path            : "main.n"
+            before          : "    {\n        \n    }"
+            caret           : 14
+            typed           : "}"
+            after           : "    {\n    }"
+            skipped         : no
+            caret_reduction : 4
+        },
+        Case {
+            path            : "main.n"
+            before          : "[\r\n    \r\n]"
+            caret           : 7
+            typed           : "]"
+            after           : "[\r\n]"
+            skipped         : no
+            caret_reduction : 4
+        },
+    ]
+    for sample in cases {
+        own(^entry.path, sample.path)
+        on entry.text.load(sample.before) {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        view.state = Interaction.Insert
+        view.place(^entry.text, sample.caret, no)
+        on editor.execute(^scratch, Command.InsertText(sample.typed)) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+        assert entry.text.text() == sample.after, sample.before
+        assert view.selection.active == sample.caret + 1 - sample.caret_reduction
+        assert entry.text.history.count == (on sample.skipped { yes => 0.as(usize) else => 1.as(usize) })
+        on !sample.skipped => {
+            on editor.execute(^scratch, Command.Undo) {
+                _ok => {
+                }
+
+                error! => {
+                    assert no, error
+                }
+            }
+            assert entry.text.text() == sample.before
+            assert view.selection.active == sample.caret
+            on editor.execute(^scratch, Command.Redo) {
+                _ok => {
+                }
+
+                error! => {
+                    assert no, error
+                }
+            }
+            assert entry.text.text() == sample.after
+            assert view.selection.active == sample.caret + 1 - sample.caret_reduction
         }
     }
 }
@@ -13323,6 +13612,13 @@ test "fn ( in a Nerd impl or trait fills in the receiver, which Backspace remove
             area :: fn (self: ^Self)
         }
         """
+
+    -- An existing closing parenthesis is reused after dropping the separator.
+    load(entry, "impl Shape {\n    area :: fn )\n}")
+    view.selection.collapse(28)
+    run(^editor, ^scratch, Command.InsertText("("))
+    run(^editor, ^scratch, Command.InsertText(")"))
+    assert entry.text.text() == "impl Shape {\n    area :: fn (self: ^Self)\n}"
 
     -- One Backspace takes the whole receiver for a static function.
     load(entry, source)

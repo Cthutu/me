@@ -1,5 +1,14 @@
 # MS1 progress
 
+## T102 — Nerd delimiter completion — 26 December 2026
+
+Nerd Enter supplies a missing closing brace, bracket or parenthesis, retaining
+the existing indentation. Matching closers are reused when typed, including
+after an empty body line. Generated edits and whitespace removal retain the
+shared history/caret behaviour. The source-test fixtures require Nerd
+`5b769914` (multiline test discovery), published on main and installed from
+`~/nerd`. Focussed native and PTY evidence is in testing.md.
+
 ## T58–T60 — Buffers and PATH discovery — 8 December 2026
 
 Buffer commands, checked Y/N discard confirmation, per-buffer information and

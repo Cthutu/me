@@ -5,6 +5,25 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T103 — Show source method names and explicit arguments in signature help — agreed
+
+Matt reported on 26 December 2026 that method signature help shows an internal
+name such as `__impl_FrameSystem_poll` and highlights the implicit receiver.
+Show the source method name and highlight the explicit argument being entered.
+
+## T102 — Complete Nerd delimiter pairs on Enter — done
+
+Matt requested matching closing braces, brackets and parentheses on 26 December
+2026. Enter after a code opener keeps the existing indentation and supplies a
+missing closer on its own line. Existing matching closers are reused. Typing a
+matching code closer under the caret advances past it without inserting another.
+Strings, comments, other modes and literal paste keep their existing behaviour.
+
+Native checks cover missing/existing partners, lexical exclusions, tabs, CRLF,
+undo/redo and the existing method-receiver fill-in. The focussed
+`intelligent_indentation` PTY scenario passes with generated pairs and closer
+reuse. See testing.md for the compiler prerequisite and daily-gate evidence.
+
 ## T101 — Start backtick shells in the project folder — done
 
 New terminals use the project folder with the usual startup folder fallback.

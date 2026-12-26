@@ -3917,15 +3917,29 @@ def intelligent_indentation(binary, folder):
     nerd.write_bytes(b"")
     environment = fake_nerd(folder)
     with Session(binary, folder, "-r", nerd.name, environment=environment) as session:
-        session.send("imain :: fn() {\ranswer := 42\r}")
+        session.send("imain :: fn() {\r")
+        session.send(b"\x13")
+        assert nerd.read_bytes() == b"main :: fn() {\n    \n}", nerd.read_bytes()
+        session.send("ianswer := 42\r}")
         session.send(b"\x13")
         expected = b"main :: fn() {\n    answer := 42\n}"
         assert nerd.read_bytes() == expected, nerd.read_bytes()
         session.send(b"\x1a\x13")
-        assert nerd.read_bytes() == b"main :: fn() {\n    answer := 42\n    "
+        assert nerd.read_bytes() == b"main :: fn() {\n    answer := 42\n    \n}"
         session.send(b"\x12\x13")
         assert nerd.read_bytes() == expected
         session.quit()
+    for opener, closer in [("[", "]"), ("(", ")")]:
+        nerd.write_bytes(b"")
+        with Session(binary, folder, "-r", nerd.name, environment=environment) as session:
+            session.send("i" + opener + "\r")
+            session.send(b"\x13")
+            assert nerd.read_text() == opener + "\n    \n" + closer
+            # Move to the generated closer, then type it: no duplicate.
+            session.send("j0i" + closer)
+            session.send(b"\x13")
+            assert nerd.read_text() == opener + "\n    \n" + closer
+            session.quit()
     nerd.write_bytes(b"{}")
     with Session(binary, folder, "-r", nerd.name, environment=environment) as session:
         session.send("li\rX")

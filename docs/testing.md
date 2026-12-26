@@ -1,5 +1,27 @@
 # Test cadence
 
+## T102 — Nerd delimiter completion — 26 December 2026 (Linux)
+
+The native `Nerd Enter supplies missing delimiter partners and reuses existing
+ones` regression covers braces, brackets and parentheses, existing partners on
+the same/later lines, lexical exclusions, tabs, CRLF and undo/redo. The closer
+regression checks advancing without an edit and undoable reuse of a later
+closing line. Existing indentation tests pass (7 selected checks); focussed
+Nerd checks pass (8 selected tests), including receiver fill-in with an existing
+closing parenthesis. The `intelligent_indentation` PTY scenario passes, covering
+typed input, generated pairs, closer reuse and undo/redo. `just check`, formatting
+and the debug build pass.
+The full native and terminal suites were not repeated for this round.
+
+Nerd's daily gate at `8071e3e3` completed: 85 stages passed, two failed and two
+were skipped. Both failures are `tests/llvm/arrays.ll` snapshot expectations
+after the upstream slice-temporary change; the runtime regression passes.
+Evidence: `/home/matt/nerd/_test-results/20261226T125309Z-a118e6ed/summary.json`.
+The multiline source-test discovery blocker was fixed in Nerd `5b769914`,
+published on `agent/main` and installed directly from `~/nerd`. Its new
+regression and 16 existing source-test command fixtures pass in debug/release;
+the packed-literal fixture also passes.
+
 ## T101 — Start shells in the project folder — 22 December 2026 (Windows)
 
 Both native tests selected by `nerd test main.n --filter backtick` passed.
