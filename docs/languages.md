@@ -62,6 +62,16 @@ flow. Start ME in the project/solution folder for C# project discovery; a lone
 `.csx` file need not have project semantic information. Versioned stale diagnostic
 publications are rejected; servers omitting versions cannot offer that guarantee.
 
+Large source files use bounded full-content LSP snapshots: up to 16 MiB of
+encoded JSON per message and a 32 MiB outgoing queue. JSON escaping counts
+against the message limit. Oversized documents and documents beyond the
+32-document provider limit report a local exclusion; the provider continues
+serving supported documents. Shrinking an excluded document retries it.
+Oversized incoming messages are drained and reported without stopping the
+server. Queue pressure defers document snapshots until output drains.
+`:diagnostics` and `:lsp-log` show limit notices; see [design.md](design.md) for
+parser, diagnostic-storage and other presentation bounds.
+
 Formatting on save uses the destination filename for configuration lookup, feeds
 unsaved text to the formatter and retains revision/conflict checks and the
 undoable format edit. Missing or failed formatters leave the file unsaved.

@@ -5,6 +5,27 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T108 — Support large LSP documents without stopping the provider — done
+
+Matt reported on 26 December 2026 that Vulkan's 3,096,572-byte generated Nerd
+bindings exceed ME's didOpen limit and cause it to terminate a healthy server.
+Support large didOpen/didChange messages, review framing/queue/JSON and other
+limits, replace the expensive document-symbol synchronisation barrier where
+appropriate, and preserve bounded non-blocking transport. Individual document
+limits must not stop the provider; distinguish size rejection from queue
+exhaustion. Verify the real VkInstance definition chain, restart with both
+files open, language services and unsaved edits to the large document.
+Nerd a8c0f5a0 is installed and independently verified; do not repeat today's
+Nerd full suite or modify Nerd for this client-side failure.
+
+Implemented 16 MiB encoded messages, a separate 32 MiB output queue, direct
+escaped-text append and deferred snapshot batches. Oversized documents/replies
+and diagnostic bounds are isolated and reported; supported documents retain
+the provider. An EOF definition probe replaces the large documentSymbol barrier.
+All 418 ME native tests and six focussed PTY scenarios pass, including the real
+main.n → VkInstance → VkInstance_T chain, restart, completion, hover, diagnostic
+error/clear and unsaved edits/undo. See testing.md for scope and evidence.
+
 ## T107 — Restore mouse input after closing Run output — done
 
 Matt reported on 26 December 2026 that clicks and wheel input stop after F5

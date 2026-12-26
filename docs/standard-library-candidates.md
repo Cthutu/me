@@ -125,7 +125,10 @@ descriptor ownership, directory-link cycles and exact invalid/control-byte filen
 
 `src/json.n` provides a strict bounded UTF-8 JSON reader with arena-owned decoded
 strings, checked escapes/surrogate pairs, duplicate-key rejection and indexed
-subtrees. `json_quote` escapes outgoing protocol strings. The current standard
+subtrees. `json_quote` escapes outgoing protocol strings; T108 adds exact encoded-size
+preflight (`json_quote_size`) and direct dynamic-buffer append
+(`json_quote_append`) so large document snapshots avoid intermediate escaped
+copies. The reader has explicit 16 MiB/262,144-node/depth-32/member-256 bounds. The current standard
 library inventory has no JSON module; this implementation serves LSP transport
 without selecting JSON for ME configuration. Native protocol and round-trip
 checks evaluate it locally before any standard-library proposal.

@@ -951,8 +951,12 @@ failure is announced on the message line with its reason. ME appends an entry
 to `~/.config/me/lsp.log` when a server fails, when diagnostics are 30 seconds
 late, and on `:lsp-restart`: the time, server command, root, exit status or
 signal, open documents and the server's most recent stderr (long lines cut at
-400 bytes; stderr is captured on Linux only). The log is shared by all ME
-instances and trimmed to its newest half once it passes 1 MiB; `:lsp-log` opens
+400 bytes; stderr is captured on Linux only). Transport-limit notices are
+also logged. Messages allow 16 MiB of encoded JSON, with a separate 32 MiB
+outgoing queue. An oversized document is excluded locally while supported
+documents retain their server; shrinking it retries synchronisation. See
+[language tools](docs/languages.md) for the bounded transport policy.
+The log is shared by all ME instances and trimmed to its newest half once it passes 1 MiB; `:lsp-log` opens
 it, so the file can be sent along with a bug report. Editing
 invalidates stale results immediately. The terminal stays responsive while the
 provider runs or fails. Definition navigation, rename, completion, signature

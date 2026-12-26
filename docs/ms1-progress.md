@@ -1,5 +1,21 @@
 # MS1 progress
 
+## T108 — Large LSP documents — 26 December 2026
+
+LSP messages now allow 16 MiB of encoded JSON with a separate 32 MiB queue.
+Snapshot preflight/direct append and output cursors avoid intermediate source
+copies and repeated large shifts; backpressure defers snapshots. Oversized
+documents, replies and diagnostic payloads report local limits while the
+provider continues serving supported documents. A small EOF definition probe
+replaces Nerd's documentSymbol synchronisation barrier. Parser, transport and
+retained diagnostic storage remain explicitly bounded; see design.md.
+
+All 418 native tests and six focussed PTY scenarios pass, including the real
+3,096,572-byte Vulkan bindings, both definition jumps, restart with both files,
+completion, hover, diagnostics and unsaved edits/undo. See testing.md for the
+acceptance procedure and Linux scope. Nerd a8c0f5a0 was used unchanged; its
+full suite was not repeated.
+
 ## T107 — Mouse input after closing Output — 26 December 2026
 
 Escape previously hid the shared Output/Diagnostics panel without clearing the

@@ -1967,15 +1967,45 @@ mode configuration schema:
 - Keep transport non-blocking in the terminal loop, with 250 ms synchronisation,
   bounded queues/headers/JSON/messages and UTF-16 positions. Percent-encode file
   URIs without losing filename bytes. Sanitise diagnostic text for presentation.
-  Limits: 32 open Nerd documents, 1 MiB messages, 8 MiB outgoing queue, 128
-  diagnostic files and 128 diagnostics per file. Exceeding a bound reports a
-  provider failure; it never changes source text.
+  T108 bounds: 32 synchronised documents per provider, 16 MiB per encoded
+  outgoing/incoming JSON message, 32 MiB of queued output and 4 KiB headers.
+  JSON parsing permits 262,144 nodes, nesting depth 32 and 256 members per
+  object. Source size alone is not the message size: escaping and the protocol
+  envelope count towards the limit. Preflight full-content didOpen/didChange
+  size before allocating the encoded snapshot; append escaped source directly
+  to the queue. Defer further snapshots under backpressure, advancing versions
+  only after queueing. Batch snapshots at 8 MiB (one larger permitted message
+  may cross that threshold). Reads, writes and stderr draining each have a
+  64 KiB poll budget; process at most four JSON messages per poll. Advance an
+  output cursor rather than repeatedly shifting a large queued snapshot.
+  Incoming storage is bounded to one maximum message plus header/read slack;
+  drain oversized bodies incrementally without retaining them.
+- A document exceeding its encoded size bound is excluded locally, with its
+  path, actual size and limit reported in diagnostics/logs. Close its server
+  snapshot if already open; retry after a later edit fits. Additional documents
+  beyond the descriptor limit are excluded locally. Other documents keep their
+  provider and language services. Distinguish individual message-size failure
+  from queue exhaustion; neither silently drops a queued snapshot. Oversized or
+  over-complex replies fail pending requests locally and preserve the stream
+  for subsequent messages. Invalid framing/JSON and process/I/O failures still
+  stop the provider. These policies never change source text.
+- Diagnostics retain at most 128 files and 128 entries per file, 8192-byte
+  short messages, 64 related entries and approximately 64 KiB of details per
+  entry. Retained message/detail/raw payloads total at most 8 MiB per snapshot
+  (previous and pending snapshots are separately bounded). Omit or truncate
+  excess entries with a report/log notice instead of stopping the provider;
+  empty Nerd publications consume no retained file slot. Other bounded UI and
+  edit-review policies remain separate, including completion's 256 entries and
+  rename's 8 MiB snapshot budget.
 - Installed Nerd currently publishes diagnostics without document versions and
   analyses synchronously in its sequential message loop. A subsequent
-  documentSymbol request acknowledges the exact synchronisation batch. Retain
-  diagnostics only when every open named Nerd path/identity/revision still matches that
-  batch, including dependency buffers. This barrier is Nerd-specific, not a
-  guarantee for arbitrary LSP providers. Imported-file diagnostics may appear
+  definition request at line 2147483647, character zero acknowledges the exact
+  synchronisation batch. Nerd clamps it to EOF and returns null or one location,
+  avoiding documentSymbol's potentially enormous generated-binding tree. Retry
+  this small acknowledgement after a rejected incoming message. Retain
+  diagnostics only when every synchronised named Nerd path/identity/revision
+  still matches that batch, including dependency buffers. This barrier is
+  Nerd-specific, not a guarantee for arbitrary LSP providers. Imported-file diagnostics may appear
   in the report. Diagnostic columns are explicitly labelled as UTF-16 units.
 - Show `!` in the affected line's gutter and E/W counts in the wide status line.
   Pending results show `LSP…`; failures show `LSP!`. `:diagnostics` displays

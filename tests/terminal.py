@@ -3057,12 +3057,12 @@ while True:
         if (root / "actions.json").exists():
             capabilities["codeActionProvider"] = {"resolveProvider": True}
         send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": capabilities}})
-    elif method == "initialized" and mode == "malformed":
-        sys.stdout.buffer.write(b"Content-Length: 1048577\r\n\r\n")
-        sys.stdout.buffer.flush()
     elif method == "textDocument/didOpen":
         document = params["textDocument"]
         documents[document["uri"]] = document["text"]
+        if mode == "malformed":
+            sys.stdout.buffer.write(b"Content-Length: broken\r\n\r\n")
+            sys.stdout.buffer.flush()
         if mode == "death":
             sys.stderr.write("[lsp] fake server giving up é\n" + "x" * 5000 + "\n")
             sys.stderr.flush()
@@ -3071,7 +3071,7 @@ while True:
         documents[params["textDocument"]["uri"]] = params["contentChanges"][0]["text"]
     elif method == "textDocument/didClose":
         documents.pop(params["textDocument"]["uri"], None)
-    elif method == "textDocument/documentSymbol":
+    elif method == "textDocument/definition" and params.get("position", {}).get("line") == 2147483647:
         if mode == "gated" and not (root / "analysis.release").exists():
             gate("analysis")
         if mode == "slow":
@@ -3347,7 +3347,7 @@ def language_assistance(binary, folder):
     path = folder / "assist.n"
     path.write_text("Point :: plex { value i32 }\nmain :: fn () {\n    point: Point\n    point\n}\n")
     with Session(binary, folder, "-r", path.name) as session:
-        await_screen(session, b"LSP")
+        await_screen(session, b"E:", seconds=25)
         session.send("jjjA.")
         await_screen(session, b"Completion", seconds=25)
         session.send(b"\t")
@@ -3365,7 +3365,7 @@ def language_assistance(binary, folder):
         session.quit()
     path.write_text("add :: fn (a: i32, b: i32) -> i32 { return a + b }\nmain :: fn () {\n    add\n}\n")
     with Session(binary, folder, "-r", path.name) as session:
-        await_screen(session, b"LSP")
+        await_screen(session, b"E:", seconds=25)
         session.send("jjA(")
         await_screen(session, b"b: i32", seconds=25)
         assert b"Argument" not in screen(session) and b"Signature" not in screen(session)
@@ -3373,6 +3373,11 @@ def language_assistance(binary, folder):
         await_screen(session, b"b: i32", seconds=25)
         session.normal()
         session.quit("q!")
+
+
+def large_lsp_documents(binary, folder):
+    from large_lsp_scenarios import run
+    return run(binary, folder, Session, screen)
 
 
 def mouse_short_file(binary, folder):
@@ -3698,7 +3703,7 @@ def nerd_lsp_failures(binary, folder):
                 assert "  [lsp] fake server giving up é\n" in log, log
                 assert "x" * 300 + "…\n" in log and "x" * 500 not in log, log
             else:
-                assert "Failed: Nerd LSP input limit exceeded" in log or "Failed:" in log, log
+                assert "Failed: Invalid Nerd LSP content length" in log, log
                 assert "still running; ME stopped it" in log, log
             session.command("lsp-log")
             await_screen(session, b"lsp.log")
@@ -3834,7 +3839,7 @@ def nerd_definition_transport(binary, folder):
         await_screen(session, b"No further cursor position")
         session.quit()
     messages = [json.loads(line) for line in (folder / "lsp.log").read_text().splitlines()]
-    definitions = [message for message in messages if message["method"] == "textDocument/definition"]
+    definitions = [message for message in messages if message["method"] == "textDocument/definition" and message["params"]["position"]["line"] != 2147483647]
     assert definitions[0]["params"]["position"] == {"line": 0, "character": 1}
     assert definitions[0]["params"]["textDocument"]["uri"] == main.as_uri()
     assert main.read_text() == "source\nnext\n" and target.read_text() == "first\na😀éZ\n"
@@ -4644,7 +4649,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, large_lsp_documents, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

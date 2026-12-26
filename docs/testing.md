@@ -1,5 +1,43 @@
 # Test cadence
 
+## T108 — Large LSP documents — 26 December 2026 (Linux)
+
+`just check`, formatting, Python syntax checks and the debug build pass.
+`nerd test main.n --filter nerd_lsp` passes all 20 transport tests, and the
+focussed JSON run passes three tests. New regressions cover multi-megabyte
+encoded didOpen/didChange bodies and escaping, a small EOF barrier, unchanged
+versions under queue backpressure, separate message/queue errors, output
+compaction, document exclusion/shrink recovery, the 32-document boundary,
+large incoming replies, incremental oversized-frame discard followed by a
+valid reply, JSON node exhaustion and diagnostic-count truncation.
+
+The broad `just test` run passes **418 tests**. This is the seventh implementation
+round since T99 and refreshes the broad native baseline because transport and
+JSON affect every provider. The full terminal suite was not repeated. Focussed
+PTY checks pass: `nerd_diagnostics`, `lsp_slow_pending`, `nerd_lsp_failures`,
+`nerd_definition_transport`, `language_assistance` and `large_lsp_documents`.
+These process/socket checks run outside the restricted network sandbox.
+Fixtures now send malformed framing after didOpen, distinguish EOF probes from
+user definition requests, and wait for initialisation before typing assistance
+triggers. The acceptance helper checks destination cursor lines rather than
+merely noticing nearby visible declarations, selects buffers explicitly and
+respects individually undoable typed characters.
+
+The real-provider acceptance run uses installed Nerd a8c0f5a0, actual
+`/home/matt/life/weeks/01/main.n` and installed `std/vulkan/api.n` (3,096,572
+bytes). It verifies VkInstance → API alias → opaque VkInstance_T, restarts with
+both files open, and verifies hover, completion, definition after a full-content
+unsaved edit, and hover after undo. An unsaved unknown type in the large buffer
+produces a real diagnostic; undo clears it to E:0 W:0. Neither source file changes
+on disk. The helper defaults to a temporary Vulkan main and accepts
+`ME_LARGE_LSP_MAIN` for this exact project; it skips only if Nerd/bindings are
+unavailable. Its run with that variable passes all acceptance steps.
+
+No Nerd source or installation changes were made. Today's Nerd full compiler
+suite was not repeated, as explicitly requested. Windows transport bounds use
+the existing non-blocking Child read/write facilities; Windows execution is
+not claimed by this Linux validation.
+
 ## T107 — Mouse input after Run output — 26 December 2026 (Linux)
 
 The new `mouse_after_run` PTY check reproduces the reported failure on the
