@@ -413,6 +413,239 @@ impl MarkdownSyntax {
 
 }
 
+-- A display projection for documentation; buffer highlighting retains source.
+pub MarkdownText :: plex {
+    bytes  [..]u8
+    styles [..]SyntaxStyle
+}
+
+impl MarkdownText {
+
+    pub release :: fn (self: ^Self) {
+        self.bytes.free()
+        self.styles.free()
+    }
+
+    append :: fn (self: ^Self, text: string, style: SyntaxStyle) {
+        for byte in text {
+            self.bytes.push(byte^)
+            self.styles.push(style)
+        }
+    }
+
+    plain :: fn (self: ^Self, text: string, style: SyntaxStyle) {
+        offset : usize = 0
+        for offset < text.count {
+            on text[offset] == '\\' &&
+                offset + 1 < text.count => {
+                byte := text[offset + 1]
+                on (byte >= 33 && byte <= 47) ||
+                    (byte >= 58 && byte <= 64) ||
+                    (byte >= 91 && byte <= 96) ||
+                    (byte >= 123 && byte <= 126) => offset += 1
+            }
+            self.append(text[offset..offset + 1], style)
+            offset += 1
+        }
+    }
+
+    inline :: fn (self  : ^Self,
+                  text  : string,
+                  base  : SyntaxStyle,
+                  depth : usize = 0) {
+        on depth >= 16 => {
+            self.plain(text, base)
+            return
+        }
+        parsed : MarkdownLine
+        defer parsed.release()
+        parsed.inline(text, 0, text.count)
+        start : usize = 0
+        for span in parsed.spans {
+            self.plain(text[start..span.start], base)
+            part := text[span.start..span.end]
+            on span.style {
+                Code => {
+                    size := run_end(part, 0, part.count)
+                    body := part[size..part.count - size]
+                    -- CommonMark code spans discard one surrounding space.
+                    non_space := no
+                    for byte in body {
+                        on byte^ != ' ' => non_space = yes
+                    }
+                    on body.count >= 2 &&
+                        body[0] == ' ' &&
+                        body[body.count - 1] == ' ' &&
+                        non_space => body = body[1..body.count - 1]
+                    self.append(body, SyntaxStyle.Code)
+                }
+
+                Emphasis, Strong => {
+                    size := run_end(part, 0, part.count)
+                    self.inline(part[size..part.count - size],
+                                span.style,
+                                depth = depth + 1)
+                }
+
+                Link => {
+                    first := on part[0] == '!' { yes => 2.as(usize) else => 1.as(usize) }
+                    end   := first
+
+                    for end < part.count && part[end] != ']' {
+                        on part[end] == '\\' && end + 1 < part.count => end += 1
+                        end += 1
+                    }
+                    label  := part[first..end]
+                    target := part[end + 2..part.count - 1]
+
+                    self.inline(label, SyntaxStyle.Link, depth = depth + 1)
+                    on target.count > 0 &&
+                        target != label => {
+                        self.append(" (", SyntaxStyle.Text)
+                        self.plain(target, SyntaxStyle.Link)
+                        self.append(")", SyntaxStyle.Text)
+                    }
+                }
+
+                else => self.plain(part, base)
+            }
+            start = span.end
+        }
+        self.plain(text[start..], base)
+    }
+
+}
+
+pub render_markdown :: fn (text: string) -> MarkdownText {
+    result : MarkdownText
+    cache  : MarkdownSyntax
+
+    defer cache.release()
+    starts : [..]usize
+    defer starts.free()
+    starts.push(0)
+    for index, byte in text {
+        on byte^ == '\n' => starts.push(index + 1)
+    }
+    _ := cache.update(text, starts[..], 1, 0, 0)
+    for index, row in cache.lines {
+        first          := starts[index]
+        line           := text[first..first + row.length]
+        marker : usize = 0
+
+        for marker < line.count &&
+            (space(line[marker]) ||
+                line[marker] == '>') {
+            marker += 1
+        }
+        closing := row.input.fence != 0 && row.output.fence == 0 && marker < line.count && line[marker] == row.input.fence && run_end(line, marker, line.count) - marker >= row.input.fence_size
+
+        on (row.input.fence == 0 && row.output.fence != 0) ||
+            closing ||
+            row.setext => again
+        indent : usize = 0
+        begin  : usize = 0
+
+        for begin < line.count &&
+            (line[begin] == ' ' ||
+                line[begin] == '\t') {
+            indent += on line[begin] == '\t' { yes => 4 - indent % 4 else => 1 }
+            begin  += 1
+        }
+        code := row.input.fence != 0 && row.output.fence != 0 || indent > 3
+        on {
+            code => {
+                -- Fenced code is literal; indented code loses its block margin.
+                cut     : usize = 0
+                removed : usize = 0
+
+                on row.input.fence == 0 => {
+                    for cut < begin && removed < 4 {
+                        removed += on line[cut] == '\t' { yes => 4 - removed % 4 else => 1 }
+                        cut     += 1
+                    }
+                }
+                result.append(line[cut..], SyntaxStyle.Code)
+            }
+            cache.line_style(index, begin) == SyntaxStyle.Heading => {
+                end := line.count
+                on begin < end &&
+                    line[begin] == '#' => {
+                    begin = run_end(line, begin, end)
+                    for begin < end && space(line[begin]) {
+                        begin += 1
+                    }
+                    hashes := end
+                    for hashes > begin && line[hashes - 1] == '#' {
+                        hashes -= 1
+                    }
+                    on hashes < end &&
+                        hashes > begin &&
+                        space(line[hashes - 1]) => {
+                        end = hashes - 1
+                        for end > begin && space(line[end - 1]) {
+                            end -= 1
+                        }
+                    }
+                }
+                result.inline(line[begin..end], SyntaxStyle.Heading)
+            }
+            row.spans.count > 0 && row.spans[0].style == SyntaxStyle.Rule => result.append("────────", SyntaxStyle.Rule)
+            else => {
+                begin = 0
+                for span in row.spans {
+                    on span.style != SyntaxStyle.Marker => again
+                    result.inline(line[begin..span.start], SyntaxStyle.Text)
+                    part := line[span.start..span.end]
+                    on part {
+                        ">"            => result.append("│", SyntaxStyle.Marker)
+                        "-", "+", "*"  => result.append("•", SyntaxStyle.Marker)
+                        else           => result.append(part, SyntaxStyle.Marker)
+                    }
+                    begin = span.end
+                }
+                result.inline(line[begin..], SyntaxStyle.Text)
+            }
+        }
+        on index + 1 < starts.count => result.append("\n", SyntaxStyle.Text)
+    }
+    for result.bytes.count > 0 &&
+        result.bytes[result.bytes.count - 1] == '\n' {
+        _ := result.bytes.pop()
+        _ := result.styles.pop()
+    }
+    return result
+}
+
+test "hover Markdown renders prose and literal code with byte-aligned styles" {
+    rendered := render_markdown("# Title **bold**\r\n\r\n```nerd\r\nvalue := \"**literal**\"\r\n```\r\n\r\n- Use `value` and *care*.\r\n> [Docs](https://example.test)\r\n")
+    defer rendered.release()
+    text := rendered.bytes[..].as(string)
+    assert text == "Title bold\n\nvalue := \"**literal**\"\n\n• Use value and care.\n│ Docs (https://example.test)",
+        text
+    assert rendered.styles.count == text.count
+    assert rendered.styles[0] == SyntaxStyle.Heading
+    assert rendered.styles[syntax_position(text, "bold")] == SyntaxStyle.Strong
+    assert rendered.styles[syntax_position(text, "value :=")] == SyntaxStyle.Code
+    assert rendered.styles[syntax_position(text, "care")] == SyntaxStyle.Emphasis
+    assert rendered.styles[syntax_position(text, "Docs")] == SyntaxStyle.Link
+}
+
+test "hover Markdown keeps malformed markers escapes Unicode and nested code indentation" {
+    rendered := render_markdown("**strong _inner_** ` *literal* `\n\nnot **closed and \\*literal\\* snake_case 😀\n\n    first\n        nested")
+    defer rendered.release()
+    text := rendered.bytes[..].as(string)
+    assert text == "strong inner *literal*\n\nnot **closed and *literal* snake_case 😀\n\nfirst\n    nested",
+        text
+    assert rendered.styles.count == text.count
+    assert rendered.styles[syntax_position(text, "inner")] == SyntaxStyle.Emphasis
+    assert rendered.styles[syntax_position(text, "*literal*")] == SyntaxStyle.Code
+    heading := render_markdown("Title\n=====\n\n---\n\n1. ordered")
+    defer heading.release()
+    assert heading.bytes[..].as(string) == "Title\n\n────────\n\n1. ordered"
+    assert heading.styles[0] == SyntaxStyle.Heading
+}
+
 test {
 
     syntax_position :: fn (text: string, needle: string) -> usize {

@@ -1,10 +1,12 @@
 use characters
 use document
 use json
+use markdown
 use native
 use navigation
 use search
 use std.text
+use syntax
 
 pub AssistItem :: plex {
     label  string
@@ -29,6 +31,7 @@ pub LanguageAssist :: plex {
     scroll          usize
     items           [..]AssistItem
     text            [..]u8
+    styles          [..]SyntaxStyle
     pool            arena
 }
 
@@ -62,24 +65,54 @@ position :: fn (reader: ^Json, node: usize, doc: ^Document) -> usize\string {
     return cursor_position(doc, line.as(usize), column.as(usize))?
 }
 
-pub markup_text :: fn (reader: ^Json, node: usize, output: ^[..]u8) {
+append_markup :: fn (output : ^[..]u8,
+                     styles : ^[..]SyntaxStyle,
+                     text   : string,
+                     style  : SyntaxStyle) {
+    for byte in text {
+        output.push(byte^)
+        styles.push(style)
+    }
+}
+
+pub markup_text :: fn (reader : ^Json,
+                       node   : usize,
+                       output : ^[..]u8,
+                       styles : ^[..]SyntaxStyle) {
     on node >= reader.nodes.count => return
     on reader.nodes[node].kind {
         String => {
-            text  := reader.text(node)
-            start := output.count
-
-            output.resize_undefined_to(start + text.count)
-            output^[start..] = text.as([]u8)
+            rendered := render_markdown(reader.text(node))
+            defer rendered.release()
+            for index, byte in rendered.bytes {
+                output.push(byte^)
+                styles.push(rendered.styles[index])
+            }
         }
 
-        Object => markup_text(reader, reader.field(node, "value"), output)
+        Object => {
+            value    := reader.field(node, "value")
+            language := reader.field(node, "language")
+            kind     := reader.text(reader.field(node, "kind"))
+
+            on {
+                language < reader.nodes.count          => append_markup(output, styles, reader.text(value), SyntaxStyle.Code)
+                kind == "markdown" || kind.count == 0  => markup_text(reader, value, output, styles)
+                else                                   => append_markup(output, styles, reader.text(value), SyntaxStyle.Text)
+            }
+        }
 
         Array => {
             child := node + 1
             for child < reader.nodes[node].after {
-                markup_text(reader, child, output)
-                output.push('\n')
+                before := output.count
+                on before > 0 => append_markup(output, styles, "\n\n", SyntaxStyle.Text)
+                begin := output.count
+                markup_text(reader, child, output, styles)
+                on output.count == begin => {
+                    output.resize_undefined_to(before)
+                    styles.resize_undefined_to(before)
+                }
                 child = reader.nodes[child].after
             }
         }
@@ -102,12 +135,14 @@ impl LanguageAssist {
         self.scroll = 0
         self.items.clear()
         self.text.clear()
+        self.styles.clear()
         self.pool.reset()
     }
 
     pub release :: fn (self: ^Self) {
         self.items.free()
         self.text.free()
+        self.styles.free()
         self.pool.done()
     }
 
@@ -121,7 +156,12 @@ impl LanguageAssist {
         on result >= reader.nodes.count ||
             reader.nodes[result].kind == JsonKind.Null => return
         on self.kind == 'h'.as(u32) => {
-            markup_text(^reader, reader.field(result, "contents"), ^self.text)
+            self.text.clear()
+            self.styles.clear()
+            markup_text(^reader,
+                        reader.field(result, "contents"),
+                        ^self.text,
+                        ^self.styles)
             return
         }
         on self.kind == 's'.as(u32) => {
@@ -311,6 +351,53 @@ test "language assistance parses completion edits hover and signatures" {
             assert no, error
         }
     }
+}
+
+test "hover Markdown respects plaintext and legacy language-tagged code" {
+    doc : Document
+    defer doc.release()
+    ui : LanguageAssist
+    defer ui.release()
+    ui.kind = 'h'.as(u32)
+    on ui.parse("{\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"# "
+    +"Heading\\n\\n**bold** and `code`\"\}\}\}", ^doc) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert bytes_text(ui.text) == "Heading\n\nbold and code"
+    assert ui.styles.count == ui.text.count
+    assert ui.styles[0] == SyntaxStyle.Heading && ui.styles[9] == SyntaxStyle.Strong
+    on ui.parse("{\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"**literal**"
+    +" `code`\"\}\}\}", ^doc) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert bytes_text(ui.text) == "**literal** `code`"
+    for style in ui.styles {
+        assert style^ == SyntaxStyle.Text
+    }
+    on ui.parse("{\"result\":{\"contents\":[\"**Description**\",{\"language\":\"nerd\",\"v"
+    +"alue\":\"value := \\\"**literal**\\\"\"\},null]\}\}", ^doc) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    assert bytes_text(ui.text) == "Description\n\nvalue := \"**literal**\"",
+        bytes_text(ui.text)
+    assert ui.styles[0] == SyntaxStyle.Strong && ui.styles[13] == SyntaxStyle.Code
+    ui.clear()
+    assert ui.text.count == 0 && ui.styles.count == 0
 }
 
 test "signature ranges honour overloads UTF16 labels and invalid metadata" {

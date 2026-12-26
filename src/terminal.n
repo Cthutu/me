@@ -816,7 +816,7 @@ impl Terminal {
                 index := row - title_rows + (on ui.items.count == 0 { yes => ui.scroll else => 0 })
                 on index < content.count => {
                     part := content[index]
-                    on signature {
+                    on signature || (ui.kind == 'h'.as(u32) && ui.styles.count == ui.text.count) {
                         yes => {
                             base           := part.data.as(usize) - ui.text.data.as(usize)
                             offset : usize = 0
@@ -828,12 +828,14 @@ impl Terminal {
 
                                 on cells == 0 => cells = 1
                                 on column + cells > inner => break
-                                active := base + offset < ui.parameter_end && base + next > ui.parameter_start
+                                active := signature && base + offset < ui.parameter_end && base + next > ui.parameter_start
+                                ink    := on signature { yes => INK else => syntax_ink(ui.styles[base + offset]) }
+
                                 self.character(left + 1 + column,
                                                top + row,
                                                part[offset..next],
                                                cells,
-                                               INK,
+                                               ink,
                                                on active { yes => SELECT else => paper })
                                 column += cells
                                 offset = next
@@ -3568,6 +3570,68 @@ test {
         return no
     }
 
+}
+
+test "hover popup paints Markdown styles and keeps scrolling within narrow panes" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    entry := terminal.editor.workspace.active_document()
+    own(^entry.path, "/hover.n")
+    on entry.text.load("value") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    terminal.paint(80, 24)
+    terminal.editor.language.has_hover = yes
+    terminal.editor.schedule_assistance('h'.as(u32))
+    on terminal.editor.assist_ui.parse("{\"result\":{\"contents\":{\"kind\":\"markdown"
+    +"\",\"value\":\"# Heading\\n\\n**Strong** and `code` with "
+    +"[Docs](https://example.test).\\n\\n```nerd\\nvalue := "
+    +"42\\n```\\n\\nfirst\\nsecond\\nthird\\nfourth\\nfifth\\nlast\"\}\}\}", ^entry.text) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+    terminal.editor.assist_ui.pending = no
+    terminal.paint(80, 24)
+    heading := no
+    strong  := no
+    code    := no
+    link    := no
+
+    for cell in terminal.cells {
+        on cell.paper != MENU_PAPER => again
+        on cell.ink == syntax_ink(SyntaxStyle.Heading) => heading = yes
+        on cell.ink == syntax_ink(SyntaxStyle.Strong) => strong = yes
+        on cell.ink == syntax_ink(SyntaxStyle.Code) => code = yes
+        on cell.ink == syntax_ink(SyntaxStyle.Link) => link = yes
+    }
+    assert heading && strong && code && link
+    for row in [0.as(usize) .. terminal.height] {
+        assert !row_has(^terminal, row, "```") && !row_has(^terminal, row, "**")
+    }
+    for width in [18.as(usize), 8] {
+        terminal.editor.assist_ui.scroll = 999
+        terminal.paint(width^, 9)
+        last := no
+        for row in [0.as(usize) .. terminal.height] {
+            on row_has(^terminal, row, "last") => last = yes
+        }
+        assert last
+        for glyph in terminal.glyphs {
+            assert glyph.x < width^ && glyph.y < 9
+        }
+    }
+    assert entry.text.text() == "value"
 }
 
 test "code actions open as a compact caret popup and the file picker hints Ctrl+G" {

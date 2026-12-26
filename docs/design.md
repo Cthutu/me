@@ -2816,8 +2816,11 @@ bounded to 256 matching entries and the visible page follows selection.
 
 Signature help follows advertised trigger/retrigger characters and subsequent
 argument typing. T61 shows only the signature, highlighting the active argument. Normal
-Shift+K opens hover text; PgUp/PgDn scrolls long help and Escape dismisses.
-Markdown documentation is shown as readable source text, not interpreted HTML.
+`Z` opens hover text (T54); PgUp/PgDn scrolls long help and Escape dismisses.
+T104 renders hover Markdown as styled terminal text: headings, emphasis, inline
+and fenced code, lists, quotes and links. Delimiters are hidden; link destinations
+remain readable. Plaintext and legacy language-tagged code values remain literal.
+The source-buffer Markdown highlighter continues to display source characters.
 Popups are bounded to their document pane, including tiny terminals.
 
 T103 (26 December 2026): Nerd method signatures use the source method name,

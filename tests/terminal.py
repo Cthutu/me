@@ -3354,6 +3354,8 @@ def language_assistance(binary, folder):
         session.send(b"\x1b", .2)
         session.send("hZ")
         await_screen(session, b"Hover", seconds=25)
+        shown = screen(session)
+        assert b"```" not in shown, shown
         session.send(b"\x1b", .2)
         session.send(b"\x13")
         deadline = time.monotonic() + 15

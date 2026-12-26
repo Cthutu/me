@@ -1,5 +1,22 @@
 # Test cadence
 
+## T104 — Markdown symbol information — 26 December 2026 (Linux)
+
+`just check`, formatting and the debug build pass. All five `src/markdown.n`
+tests pass, including the new display-projection regressions. The focussed
+main-module `hover` run passes six tests, covering Markdown, plaintext/legacy
+LSP contents, styles, Unicode, literal code, narrow panes and scrolling; the
+existing signature-popup regression also passes. The two focussed signature
+protocol tests pass.
+
+The real installed-Nerd `language_assistance` PTY scenario passes, including
+completion, Z hover with no visible code fences, and signature help. It runs
+outside the restricted network sandbox: the sandboxed attempt cannot send to
+the LSP Unix socket and fails before completion appears. No compiler or
+transport change was needed. This is the fourth implementation round since
+the last broad native run (T99); full native/terminal suites were not repeated.
+Today's Nerd daily-gate result remains the one recorded under T102.
+
 ## T103 — Method signature help — 26 December 2026 (Linux)
 
 Nerd `8252ca88` is published on `agent/main` and installed from `~/nerd`.

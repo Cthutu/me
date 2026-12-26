@@ -5,6 +5,19 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T104 — Render Markdown in symbol information — done
+
+Matt requested formatted symbol information on 26 December 2026 because the
+hover popup currently shows raw Markdown. Render headings, emphasis, code,
+lists, quotes and links with terminal styling; hide their markup delimiters,
+retain readable link destinations and preserve plaintext/code contents.
+Keep the existing Z binding, pane bounds, scrolling and dismissal.
+
+The display projection reuses ME's Markdown lexer and carries byte-aligned
+styles through wrapping. Native tests cover the projection, LSP content kinds,
+colours, narrow panes and scrolling; the real Nerd `language_assistance` PTY
+scenario and the existing signature-popup regression pass. See testing.md.
+
 ## T103 — Show source method names and explicit arguments in signature help — done
 
 Matt reported on 26 December 2026 that method signature help shows an internal

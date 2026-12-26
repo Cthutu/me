@@ -1,5 +1,13 @@
 # MS1 progress
 
+## T104 — Formatted symbol information — 26 December 2026
+
+The Z popup now renders Markdown headings, emphasis, code, lists, quotes and
+links using ME's terminal colours, hiding formatting delimiters and retaining
+readable link destinations. Plaintext and legacy language-tagged code are
+preserved. The display projection reuses the existing Markdown lexer without
+altering buffer text. Native and real-provider PTY evidence is in testing.md.
+
 ## T103 — Source method signatures — 26 December 2026
 
 Nerd `8252ca88` fixes signature recovery for unfinished method arguments. ME's

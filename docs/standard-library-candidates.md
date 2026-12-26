@@ -27,6 +27,17 @@ library. Runtime code uses Nerd/Linux syscalls, without added external libraries
 | Bounded child stderr capture | `std.process` was not used here; ME's provider transport is syscall-level | `NerdLsp.start` gives the server a non-blocking `pipe2` stderr enlarged with `F_SETPIPE_SZ`, drained each tick into `lsp_log.StderrTail` (last 32 KiB, 400-byte lines) (T92); PTY `nerd_lsp_failures`. Application-specific for now |
 | Validating persistent history codec | No editor-specific history format is expected in the library; generic bounded codec helpers may be reusable | `src/codec.n`, workspace envelope/checksum, native malformed/replay tests and PTY corrupted-snapshot retention |
 
+## Styled Markdown display — local candidate
+
+`src/markdown.n:render_markdown` projects documentation into UTF-8 display text
+and byte-aligned syntax styles. It reuses ME's Markdown lexer to distinguish
+literal code from prose and leaves buffer source highlighting unchanged.
+`src/language_assist.n` applies it to Markdown hover contents while preserving
+plaintext and legacy language-tagged code. No external library or standard-library
+change is introduced. Evaluation: application-specific terminal presentation for
+now; native projection/protocol/popup and PTY checks assess whether a generic
+styled-text renderer would be useful later.
+
 ## Unicode case folding and generic fuzzy list — local candidates
 
 `src/picker.n` owns a reusable fuzzy-list model with query/caret, stable consumer
