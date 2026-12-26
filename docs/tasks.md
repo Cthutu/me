@@ -5,6 +5,17 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T105 — Verify Linux clicks and mousewheel input — done
+
+Matt reported on 26 December 2026 that clicking and scrolling do not work on
+Linux, and requested that the mousewheel also work when the file is shorter
+than the pane. Matt confirmed that scrolling may put the final line at the
+top while leaving the caret in place, and subsequently confirmed that mouse
+input works in WezTerm. No configuration or production-code change was needed.
+Real PTY checks verify clicks and wheel input, including the short-file limit;
+the same behaviour was reproduced with the executable from the older running
+session. See testing.md.
+
 ## T104 — Render Markdown in symbol information — done
 
 Matt requested formatted symbol information on 26 December 2026 because the

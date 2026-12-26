@@ -1,5 +1,19 @@
 # Test cadence
 
+## T105 — Linux mouse verification — 26 December 2026
+
+The real PTY `viewport_controls` and new `mouse_short_file` checks pass. The
+latter verifies tracking/SGR enable sequences, down/up wheel input for a
+four-line file in a 24-row terminal, the final-line-at-top limit, an unchanged
+caret, and press/release clicks returning from Insert to Normal at the clicked
+character. Editing there confirms the actual byte position.
+
+The same temporary click/short-file scenario passes against the executable
+from Matt's older running ME process. His Linux WezTerm configuration contains
+no mouse overrides; Matt confirmed mouse input works. No production-code or
+configuration fix was required. This is a verification-only round; reuse T104's
+build and native checks and today's Nerd daily gate. Full suites were not run.
+
 ## T104 — Markdown symbol information — 26 December 2026 (Linux)
 
 `just check`, formatting and the debug build pass. All five `src/markdown.n`

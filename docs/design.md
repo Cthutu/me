@@ -2787,6 +2787,10 @@ With split panes (15 December 2026) the wheel scrolls the pane under the pointer
 without moving focus; over a divider or the message area it scrolls the focused
 pane.
 
+T105 (26 December 2026): vertical scrolling works even when the document is
+shorter than the pane. The final document line may reach the top, revealing
+blank space below it; scrolling stops there and leaves the caret in place.
+
 Left click (T86, 15 December 2026): a click focuses the pane under the pointer,
 switches it to Normal (from Insert, including a terminal pane) and collapses the
 selection at the clicked character. Pending counts and prefixes, completion and

@@ -1033,7 +1033,8 @@ error. Empty/no-newline buffers display LF as their default.
 ### Viewport and Nerd assistance
 
 - Mousewheel scrolls the pane under the pointer without moving the cursor or
-  focus. A horizontal wheel or trackpad swipe, or Shift+wheel, scrolls it
+  focus, even if the file fits in the pane; the final line may reach the top.
+  A horizontal wheel or trackpad swipe, or Shift+wheel, scrolls it
   sideways 8 columns per notch, stopping at the first column and once the
   longest visible line's end is in view; the next caret movement or edit brings
   the caret back into view; Normal `zz` centres it, `zt` places it near the top,
