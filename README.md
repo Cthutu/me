@@ -1049,6 +1049,7 @@ error. Empty/no-newline buffers display LF as their default.
   Up/Down selects, Tab/Enter accepts, Escape closes.
 - Function calls show a compact signature popup with the active argument highlighted.
 - Normal `Z` opens symbol hover; PgUp/PgDn scrolls and Escape closes.
+  The title and controls sit below the information, on the popup's bottom row.
   Markdown headings, emphasis, code, lists, quotes and links use terminal
   colours with their formatting markers hidden. Link destinations remain
   readable; provider plaintext and language-tagged code stay literal.

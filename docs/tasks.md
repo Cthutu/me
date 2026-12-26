@@ -5,6 +5,16 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T106 — Put the hover title below its content — done
+
+Matt requested moving the hover title to the bottom of the popup on 26 December
+2026. Keep the label and controls on a fixed final row, with styled and
+scrollable information above it.
+
+Eight focussed popup native tests and the real Nerd `language_assistance` PTY
+check pass. The hover regression verifies the title below the heading and
+immediately below the final scrolled content row in narrow panes.
+
 ## T105 — Verify Linux clicks and mousewheel input — done
 
 Matt reported on 26 December 2026 that clicking and scrolling do not work on

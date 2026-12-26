@@ -738,8 +738,10 @@ impl Terminal {
             bounds.width == 0 ||
             bounds.height < 2 => return
         on ui.items.count == 0 && ui.text.count == 0 => return
-        signature  := ui.kind == 's'.as(u32)
-        title_rows := on signature { yes => 0.as(usize) else => 1.as(usize) }
+        signature     := ui.kind == 's'.as(u32)
+        hover         := ui.kind == 'h'.as(u32)
+        title_rows    := on signature { yes => 0.as(usize) else => 1.as(usize) }
+        content_start := on hover { yes => 0.as(usize) else => title_rows }
 
         width := on bounds.width > 80 {
             yes   => 80.as(usize)
@@ -803,8 +805,10 @@ impl Terminal {
         }
         self.glyphs.resize_undefined_to(kept)
         for row in [0.as(usize) .. height] {
-            selected := ui.items.count > 0 && row >= title_rows && start + row - title_rows == ui.selected
-            paper := on row < title_rows {
+            content_row := row >= content_start && row < content_start + height - title_rows
+            selected    := ui.items.count > 0 && content_row && start + row - content_start == ui.selected
+
+            paper := on !content_row {
                 yes => MENU_CAP
 
                 else => on selected { yes => SELECT else => MENU_PAPER }
@@ -812,11 +816,11 @@ impl Terminal {
             for x in [left .. left + width] {
                 self.set(x, top + row, ' '.as(u32), INK, paper)
             }
-            on row >= title_rows => {
-                index := row - title_rows + (on ui.items.count == 0 { yes => ui.scroll else => 0 })
+            on content_row => {
+                index := row - content_start + (on ui.items.count == 0 { yes => ui.scroll else => 0 })
                 on index < content.count => {
                     part := content[index]
-                    on signature || (ui.kind == 'h'.as(u32) && ui.styles.count == ui.text.count) {
+                    on signature || (hover && ui.styles.count == ui.text.count) {
                         yes => {
                             base           := part.data.as(usize) - ui.text.data.as(usize)
                             offset : usize = 0
@@ -854,7 +858,11 @@ impl Terminal {
 
             else => "Hover - PgUp/PgDn scroll, Esc close"
         }
-        self.text(left + 1, top, title, MENU_KEY, MENU_CAP, inner)
+        title_y := on hover {
+            yes   => top + height - 1
+            else  => top
+        }
+        self.text(left + 1, title_y, title, MENU_KEY, MENU_CAP, inner)
     }
 
     -- Code actions use a compact list at the caret, like completion, rather
@@ -3572,7 +3580,7 @@ test {
 
 }
 
-test "hover popup paints Markdown styles and keeps scrolling within narrow panes" {
+test "hover popup paints Markdown styles and keeps its footer below scrolling content" {
     terminal : Terminal
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
@@ -3616,17 +3624,32 @@ test "hover popup paints Markdown styles and keeps scrolling within narrow panes
         on cell.ink == syntax_ink(SyntaxStyle.Link) => link = yes
     }
     assert heading && strong && code && link
+    heading_row : ?usize
+    footer_row  : ?usize
+
     for row in [0.as(usize) .. terminal.height] {
         assert !row_has(^terminal, row, "```") && !row_has(^terminal, row, "**")
+        on row_has(^terminal, row, "Heading") => heading_row = row
+        on row_has(^terminal, row, "Hover -") => footer_row = row
     }
+    assert heading_row != nil && footer_row != nil
+    assert (heading_row \ 999) < (footer_row \ 0)
     for width in [18.as(usize), 8] {
         terminal.editor.assist_ui.scroll = 999
         terminal.paint(width^, 9)
-        last := no
+        last             := no
+        last_row : usize = 0
+
+        footer_row = nil
         for row in [0.as(usize) .. terminal.height] {
-            on row_has(^terminal, row, "last") => last = yes
+            on row_has(^terminal, row, "last") => {
+                last     = yes
+                last_row = row
+            }
+            on row_has(^terminal, row, "Hover") => footer_row = row
         }
         assert last
+        assert footer_row != nil && (footer_row \ 999) == last_row + 1
         for glyph in terminal.glyphs {
             assert glyph.x < width^ && glyph.y < 9
         }

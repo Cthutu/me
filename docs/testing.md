@@ -1,5 +1,15 @@
 # Test cadence
 
+## T106 — Hover footer — 26 December 2026 (Linux)
+
+`just check`, formatting and the debug build pass. All eight native tests selected
+by `nerd test main.n --filter popup` pass, including completion, signature and
+hover presentation. The hover assertions check the title below the information
+and its fixed position after the final content row while scrolling narrow panes.
+The real installed-Nerd `language_assistance` PTY check passes outside the
+restricted network sandbox. This is the fifth implementation round since T99;
+the full native/terminal suites and today's Nerd daily gate were not repeated.
+
 ## T105 — Linux mouse verification — 26 December 2026
 
 The real PTY `viewport_controls` and new `mouse_short_file` checks pass. The

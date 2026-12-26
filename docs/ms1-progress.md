@@ -1,5 +1,11 @@
 # MS1 progress
 
+## T106 — Hover footer — 26 December 2026
+
+The Z popup places its title and control hint on a fixed bottom row, with
+styled and scrollable information above it. Focussed native popup and real
+Nerd PTY checks pass; see testing.md.
+
 ## T104 — Formatted symbol information — 26 December 2026
 
 The Z popup now renders Markdown headings, emphasis, code, lists, quotes and

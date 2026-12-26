@@ -2825,6 +2825,8 @@ T104 renders hover Markdown as styled terminal text: headings, emphasis, inline
 and fenced code, lists, quotes and links. Delimiters are hidden; link destinations
 remain readable. Plaintext and legacy language-tagged code values remain literal.
 The source-buffer Markdown highlighter continues to display source characters.
+T106 places the hover label and controls on the popup's fixed bottom row,
+below the scrollable information.
 Popups are bounded to their document pane, including tiny terminals.
 
 T103 (26 December 2026): Nerd method signatures use the source method name,
