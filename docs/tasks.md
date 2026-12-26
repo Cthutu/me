@@ -5,6 +5,17 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T107 — Restore mouse input after closing Run output — done
+
+Matt reported on 26 December 2026 that clicks and wheel input stop after F5
+followed by Escape to close the output/diagnostics panel. Fix panel dismissal
+so it releases mouse input, preserving the agreed short-file scrolling limit.
+
+Closing the shared panel now clears both its open flag and the Output flag.
+Native checks cover key/character Escape and restored click/wheel input; real
+PTY checks cover F5 followed by Escape, F4 and Tab+Enter location navigation.
+Captured Output and its file-location list remain available.
+
 ## T106 — Put the hover title below its content — done
 
 Matt requested moving the hover title to the bottom of the popup on 26 December
@@ -25,6 +36,7 @@ input works in WezTerm. No configuration or production-code change was needed.
 Real PTY checks verify clicks and wheel input, including the short-file limit;
 the same behaviour was reproduced with the executable from the older running
 session. See testing.md.
+T107 records the subsequently reproduced F5/Escape state-specific failure.
 
 ## T104 — Render Markdown in symbol information — done
 

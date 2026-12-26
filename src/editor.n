@@ -5774,6 +5774,12 @@ impl Editor {
         self.workspace.active_view().keyboard.suppress_text = no
     }
 
+    -- Closing the shared panel also clears its Output presentation state.
+    close_lsp_issues :: fn (self: ^Self) {
+        self.lsp_issues = no
+        self.output_visible = no
+    }
+
     -- The panel's file locations, refreshed against the text it shows:
     -- Output's own list, shared with F4, or the list for the other panels.
     pub panel_locations :: fn (self: ^Self, scratch: ^arena) -> ^LocationList {
@@ -5809,7 +5815,7 @@ impl Editor {
         path    := scratch.pr($"{bytes_text(item.resolved)}")
         message := scratch.pr($"{index + 1}/{list.items.count}: {display_text(scratch, list.line_text(index), single_line = yes)}")
 
-        self.lsp_issues = no
+        self.close_lsp_issues()
         self.diagnostic_popup.clear()
         self.cancel_definition()
         origin := self.current_location()
@@ -5913,7 +5919,7 @@ impl Editor {
             return
         }
         on key.scan_code {
-            Escape  => self.lsp_issues = no
+            Escape  => self.close_lsp_issues()
             Home    => self.lsp_issues_scroll = 0
             End     => self.lsp_issues_scroll = self.lsp_issues_maximum
 
@@ -6614,7 +6620,7 @@ impl Editor {
         on self.lsp_issues &&
             self.prompt_kind == 0 => {
             on self.output_visible && rune == 7 => self.output_job.cancel()
-            on rune == 27 => self.lsp_issues = no
+            on rune == 27 => self.close_lsp_issues()
             on rune == ':'.as(u32) => self.prompt_open(':'.as(u32))
             return
         }

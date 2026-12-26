@@ -1,5 +1,21 @@
 # Test cadence
 
+## T107 — Mouse input after Run output — 26 December 2026 (Linux)
+
+The new `mouse_after_run` PTY check reproduces the reported failure on the
+previous debug build: F5 followed by Escape hides Output, but wheel input leaves
+the first line at the top. Its hidden `output_visible` flag still blocks both
+clicks and wheel input.
+
+After the fix, `just check`, formatting and the debug build pass. The focussed
+native `Run output` regression passes for key and character Escape, verifying
+both flags clear and clicks/wheel input reach the underlying view. Both PTY
+checks selected by `mouse_` pass: `mouse_short_file` and `mouse_after_run`.
+The latter runs the real Justfile recipe and closes Output through Escape, F4
+and Tab+Enter before checking the final-line-at-top limit, unchanged caret and
+an edit at the clicked position. This is the sixth implementation round since
+T99; full native/terminal suites and today's Nerd daily gate were not repeated.
+
 ## T106 — Hover footer — 26 December 2026 (Linux)
 
 `just check`, formatting and the debug build pass. All eight native tests selected

@@ -3202,6 +3202,50 @@ test "wheel events preserve cursor and assistance popup stays bounded" {
     assert entry.text.text() == "obj.na\n1\n2\n3\n4\n5\n6\n7\n8\n9"
 }
 
+test "closing Run output releases mouse input for key and character Escape" {
+    terminal : Terminal
+    terminal.editor.workspace.lock_fd = -1
+    defer terminal.release()
+    terminal.editor.workspace.add_empty()
+    doc := ^terminal.editor.workspace.active_document().text
+    on doc.load("first\nsecond\nthird\nfourth") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^terminal.editor.workspace.active_view().interaction
+    for character_escape in [no, yes] {
+        view.top = 0
+        view.place(doc, 0, no)
+        view.state = Interaction.Insert
+        terminal.paint(80, 24)
+        terminal.editor.open_output()
+        terminal.paint(80, 24)
+        events := [
+            on character_escape^ {
+                yes   => TermInputEvent.Character(27)
+                else  => TermInputEvent.Key({ scan_code: TermScanCode.Escape action: TermKeyAction.Press ... })
+            },
+        ]
+        input_hook({ events: events[..] user_data: ^terminal ... })
+        assert !terminal.editor.lsp_issues && !terminal.editor.output_visible
+        terminal.paint(80, 24)
+        events[0] = TermInputEvent.MouseWheel(5, 3, 0, -1)
+        input_hook({ events: events[..] user_data: ^terminal ... })
+        assert view.top == 3 && view.selection.active == 0
+        events[0] = TermInputEvent.MouseWheel(5, 3, 0, 1)
+        input_hook({ events: events[..] user_data: ^terminal ... })
+        terminal.paint(80, 24)
+        events[0] = TermInputEvent.MouseDown(5, 1, TERM_MOUSE_LEFT)
+        input_hook({ events: events[..] user_data: ^terminal ... })
+        assert view.selection.active == 8 && view.state == Interaction.Normal
+    }
+    assert doc.text() == "first\nsecond\nthird\nfourth" && doc.history.count == 0
+}
+
 test "the mouse wheel scrolls the pane under the pointer without moving focus" {
     terminal : Terminal
     terminal.editor.workspace.lock_fd = -1

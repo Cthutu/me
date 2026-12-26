@@ -2791,6 +2791,10 @@ T105 (26 December 2026): vertical scrolling works even when the document is
 shorter than the pane. The final document line may reach the top, revealing
 blank space below it; scrolling stops there and leaves the caret in place.
 
+T107 (26 December 2026): dismissing Output with Escape or by following a file
+location releases its input ownership. The captured command output and its
+file-location list remain available for `:output` and F4 navigation.
+
 Left click (T86, 15 December 2026): a click focuses the pane under the pointer,
 switches it to Normal (from Insert, including a terminal pane) and collapses the
 selection at the clicked character. Pending counts and prefixes, completion and

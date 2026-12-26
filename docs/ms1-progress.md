@@ -1,5 +1,12 @@
 # MS1 progress
 
+## T107 — Mouse input after closing Output — 26 December 2026
+
+Escape previously hid the shared Output/Diagnostics panel without clearing the
+Output flag, leaving clicks and wheel input blocked. All panel dismissal paths
+now clear both flags, including following a file location. The native and real
+F5/Justfile PTY regressions pass; see testing.md.
+
 ## T106 — Hover footer — 26 December 2026
 
 The Z popup places its title and control hint on a fixed bottom row, with
