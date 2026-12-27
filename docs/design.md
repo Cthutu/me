@@ -2075,6 +2075,19 @@ navigation, Escape/re-entering Insert, undo/redo or paste, cancels that state.
 Returning to an existing opener only applies normal newline indentation;
 splitting/reusing an existing matching pair remains available.
 
+T111 (26 December 2026) preserves the original owner of an enclosing closer
+while a new inner pair is typed. For example, from `(|)`, typing `(` then `)`
+produces `(()|)` rather than consuming the original outer `)`. The policy
+applies to all three delimiter kinds and to Enter-generated inner partners;
+those partners remain reusable. Original pair endpoints follow reported text
+edits, including undo/redo and changes from other shared views. Tracking is
+runtime-only, with one record per tracked surviving original closer; closed
+buffers, deleted endpoints and unobserved source replacements are discarded.
+It does not reinterpret a newly loaded malformed file's original intentions.
+Lexical exclusions are shared with structural matching. The backward opener
+scan uses source bytes and skips whole ordered comment/string spans; partner
+validation reuses structural matching.
+
 Mode configuration and broader Markdown nesting/renumbering remain future work.
 
 

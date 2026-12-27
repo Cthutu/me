@@ -395,8 +395,9 @@ closing delimiters typed after leading whitespace. Strings and comments are
 recognised by the Nerd lexer. Enter immediately after typing a Nerd opener
 supplies a missing `}`, `]` or `)` on its own line. Returning to an existing opener keeps
 normal indentation without generating another closer. Typing a matching closer
-already under the caret, or following an otherwise empty body line, reuses it without duplicating
-it. Existing tab indentation is retained. Markdown
+already under the caret, or following an otherwise empty body line, reuses it
+without duplicating it. Typing a new inner pair preserves the original outer
+closer. Existing tab indentation is retained. Markdown
 continues bullet/numbered lists, quotes and task items (new tasks are unchecked);
 Enter on an empty item ends it. Fenced/indented code uses ordinary indentation.
 Each generated newline and its indentation form one undo operation.

@@ -5,13 +5,21 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
-## T111 — Preserve enclosing delimiters while typing nested pairs — agreed
+## T111 — Preserve enclosing delimiters while typing nested pairs — done
 
 Matt reported on 26 December 2026 that typing inside an existing matched pair
 can consume its original outer closer. Investigate closer reuse for braces,
 parentheses and brackets, and preserve the enclosing pair when a newly typed
 inner delimiter needs its own closer. Follow T110, with regression tests and
 the normal development, commit, push and installation workflow.
+Matt confirmed: from `(|)`, typing `(` then `)` must produce `(()|)`,
+preserving the original outer closer.
+
+Original enclosing-pair ownership now follows source edits, so each typed inner
+pair receives its own closer. Generated inner partners and the eventual outer
+closer remain reusable. All 424 native tests pass; the broad terminal run passes
+118 scenarios with one optional-tooling skip, and final-build nested/indentation
+checks pass. See testing.md for build scope and verification evidence.
 
 ## T110 — Escape after empty or pending completion — done
 

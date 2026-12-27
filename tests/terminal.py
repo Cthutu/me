@@ -4100,6 +4100,34 @@ def intelligent_indentation(binary, folder):
         session.quit()
 
 
+def nested_delimiters(binary, folder):
+    """Closing a newly typed inner pair preserves the original enclosing closer."""
+    path = folder / "main.n"
+    environment = fake_nerd(folder)
+    for opener, closer in [("(", ")"), ("[", "]"), ("{", "}")]:
+        for body in ["", "value"]:
+            path.write_text(opener + closer)
+            with Session(binary, folder, "-r", path.name, environment=environment) as session:
+                session.send("li" + opener + body + closer)
+                session.send(b"\x13")
+                expected = opener * 2 + body + closer * 2
+                assert path.read_text() == expected, path.read_text()
+                # The original outer closer is still reusable once the inner pair closes.
+                session.send("i" + closer)
+                session.send(b"\x13")
+                assert path.read_text() == expected, path.read_text()
+                session.quit()
+
+    for opener, closer in [("(", ")"), ("[", "]"), ("{", "}")]:
+        path.write_text(opener + "\n    \n" + closer)
+        with Session(binary, folder, "-r", path.name, environment=environment) as session:
+            session.send("jI" + opener + "\r")
+            session.send(b"\x13")
+            expected = opener + "\n    " + opener + "\n        \n    " + closer + "\n" + closer
+            assert path.read_text() == expected, path.read_text()
+            session.quit()
+
+
 def nerd_format_save(binary, folder):
     path = folder / "source with spaces.n"
     original = b"value:=42"
@@ -4723,7 +4751,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, completion_escape, large_lsp_documents, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, completion_escape, large_lsp_documents, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nested_delimiters, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

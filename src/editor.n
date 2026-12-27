@@ -76,7 +76,7 @@ document_match :: fn (doc         : ^Document,
 -- Terminals send pasted line breaks as CR (sometimes CR LF or LF); documents
 -- receive LF, adapted to the local line ending when inserted.
 pub normalise_paste :: fn (scratch: ^arena, text: string) -> string {
-    bytes          := scratch.alloc_bytes(text.count)
+    bytes  :       = scratch.alloc_bytes(text.count)
     used   : usize = 0
     offset : usize = 0
 
@@ -99,7 +99,7 @@ pub normalise_paste :: fn (scratch: ^arena, text: string) -> string {
 pub with_line_endings :: fn (scratch : ^arena,
                              text    : string,
                              ending  : string) -> string {
-    bytes         := scratch.alloc_bytes(text.count * ending.count)
+    bytes :       = scratch.alloc_bytes(text.count * ending.count)
     used  : usize = 0
 
     for byte in text {
@@ -123,7 +123,7 @@ pub with_line_endings :: fn (scratch : ^arena,
 -- Single-line prompts take pasted line breaks and tabs as spaces and drop other
 -- control characters, so a paste can never submit or reshape a prompt.
 pub single_line_paste :: fn (scratch: ^arena, text: string) -> string {
-    bytes         := scratch.alloc_bytes(text.count)
+    bytes :       = scratch.alloc_bytes(text.count)
     used  : usize = 0
 
     for byte in text {
@@ -235,12 +235,21 @@ pub TypedOpener :: plex {
     end      usize
 }
 
+-- Original ownership of a closer while an inner pair is being typed.
+pub DelimiterOwner :: plex {
+    document u64
+    revision u64
+    opener   usize
+    closer   usize
+}
+
 -- Typed after `fn (` in an `impl` or `trait` block of a Nerd file (T96).
 METHOD_RECEIVER :: "self: ^Self, "
 
 pub Editor :: plex {
     method_receiver           MethodReceiver
     typed_opener              TypedOpener
+    delimiter_owners          [..]DelimiterOwner
     assist_ui                 LanguageAssist
     renaming                  RenameSession
     actions                   CodeActionSession
@@ -353,6 +362,7 @@ pub Editor :: plex {
 impl Editor {
 
     pub release :: fn (self: ^Self) {
+        self.delimiter_owners.free()
         self.assist_ui.release()
         self.renaming.release()
         self.actions.release()
@@ -684,9 +694,9 @@ impl Editor {
         self.cancel_definition()
         self.cancel_code_actions()
         self.diagnostic_popup.clear()
-        workspace          := ^self.workspace
-        split              := self.leave_terminal_pane()
-        original           := workspace.surface.view_id
+        workspace :        = ^self.workspace
+        split     :        = self.leave_terminal_pane()
+        original  :        = workspace.surface.view_id
         first     : ?usize = nil
 
         for path in request.paths {
@@ -931,9 +941,9 @@ impl Editor {
     -- Loads the rendered transcript. Views typing into the shell, or resting
     -- on its cursor, follow it; other views keep their place.
     pub sync_terminal :: fn (self: ^Self, document_id: usize) {
-        entry                := ^self.workspace.documents[document_id]
-        previous             := self.shell.cursor
-        _                    := self.shell.render()
+        entry     :          = ^self.workspace.documents[document_id]
+        previous  :          = self.shell.cursor
+        _         :          = self.shell.render()
         following : [..]bool
 
         defer following.free()
@@ -1046,6 +1056,7 @@ impl Editor {
                              document_id   : usize,
                              invoking_view : usize,
                              change        : TextChange) {
+        self.adjust_delimiter_owners(document_id, change)
         doc := ^self.workspace.documents[document_id].text
         for id, other in self.workspace.views {
             on id != invoking_view &&
@@ -1103,7 +1114,7 @@ impl Editor {
 
     current_location :: fn (self: ^Self) -> JumpLocation {
         location : JumpLocation
-        entry                   := self.workspace.active_document()
+        entry    :              = self.workspace.active_document()
 
         on entry.navigation_identity == 0 => {
             self.jump_identities += 1
@@ -1133,8 +1144,8 @@ impl Editor {
     }
 
     match_brace :: fn (self: ^Self) -> void\string {
-        entry                    := self.workspace.active_document()
-        _                        := entry.update_syntax()
+        entry    :               = self.workspace.active_document()
+        _        :               = entry.update_syntax()
         excluded : [..]TextRange
 
         defer excluded.free()
@@ -1536,7 +1547,7 @@ impl Editor {
                            scratch  : ^arena,
                            raw      : string,
                            resolved : bool) -> void\string {
-        language        := self.language_for(self.actions.mode)
+        language :      = self.language_for(self.actions.mode)
         reader   : Json
 
         defer reader.release()
@@ -1608,7 +1619,7 @@ impl Editor {
 
     execute_code_action_command :: fn (self    : ^Self,
                                        scratch : ^arena) -> void\string {
-        language        := self.language_for(self.actions.mode)
+        language :      = self.language_for(self.actions.mode)
         reader   : Json
 
         defer reader.release()
@@ -1634,7 +1645,7 @@ impl Editor {
     -- Applies a server's workspace/applyEdit while its command runs, and
     -- answers it. Edits for text the server has not yet seen are declined.
     apply_server_edit :: fn (self: ^Self, scratch: ^arena) {
-        language        := self.language_for(self.actions.mode)
+        language :      = self.language_for(self.actions.mode)
         reader   : Json
 
         defer reader.release()
@@ -2023,7 +2034,7 @@ impl Editor {
 
                 else => return "Navigation target no longer exists"!
             }
-            text                 := read_file(scratch, path)?
+            text      :          = read_file(scratch, path)?
             temporary : Document
 
             defer temporary.release()
@@ -3364,8 +3375,8 @@ impl Editor {
             return
         }
         number  : usize = 0
-        numeric         := command.count > 0
-        maximum         := self.workspace.active_document().text.lines.count
+        numeric :       = command.count > 0
+        maximum :       = self.workspace.active_document().text.lines.count
 
         for byte in command {
             on byte^ < '0' || byte^ > '9' {
@@ -3565,7 +3576,7 @@ impl Editor {
     }
 
     pub indent_width :: fn (self: ^Self) -> usize {
-        doc             := ^self.workspace.active_document().text
+        doc     :       = ^self.workspace.active_document().text
         width   : usize = 0
         samples : usize = 0
 
@@ -3709,12 +3720,10 @@ impl Editor {
     }
 
     -- Nerd's lexical exclusions are shared with structural brace navigation.
-    nerd_matching_delimiter :: fn (self: ^Self, position: usize) -> ?usize {
-        entry                    := self.workspace.active_document()
-        _                        := entry.update_syntax()
-        excluded : [..]TextRange
+    nerd_delimiter_exclusions :: fn (self: ^Self, excluded: ^[..]TextRange) {
+        entry := self.workspace.active_document()
+        _     := entry.update_syntax()
 
-        defer excluded.free()
         on entry.nerd_syntax => [cache] {
             for line, row in cache.lines {
                 for span in row.spans {
@@ -3726,7 +3735,89 @@ impl Editor {
                 }
             }
         }
+    }
+
+    nerd_matching_delimiter :: fn (self: ^Self, position: usize) -> ?usize {
+        excluded : [..]TextRange
+        defer excluded.free()
+        self.nerd_delimiter_exclusions(^excluded)
+        entry := self.workspace.active_document()
         return matching_brace(^entry.text, position, excluded[..])
+    }
+
+    protect_enclosing_delimiter :: fn (self: ^Self, position: usize, opener: u8) {
+        -- Keep one record per surviving original closer, rather than a typing
+        -- history. Drop records for closed buffers or unobserved replacements.
+        kept : usize = 0
+        for owner in self.delimiter_owners {
+            for entry in self.workspace.documents {
+                on entry.navigation_identity == owner.document &&
+                    entry.text.storage.revision() == owner.revision => {
+                    self.delimiter_owners[kept] = owner^
+                    kept += 1
+                    break
+                }
+            }
+        }
+        for self.delimiter_owners.count > kept {
+            _ := self.delimiter_owners.pop()
+        }
+        excluded : [..]TextRange
+        defer excluded.free()
+        self.nerd_delimiter_exclusions(^excluded)
+        entry := self.workspace.active_document()
+        on enclosing_brace(^entry.text, position, opener, excluded[..]) => [pair] {
+            on entry.navigation_identity == 0 => {
+                self.jump_identities += 1
+                entry.navigation_identity = self.jump_identities
+            }
+            for owner in self.delimiter_owners {
+                on owner.document == entry.navigation_identity &&
+                    owner.closer == pair.end - 1 => return
+            }
+            self.delimiter_owners.push({ document: entry.navigation_identity revision: entry.text.storage.revision() opener: pair.start closer: pair.end - 1 })
+        }
+    }
+
+    adjust_delimiter_owners :: fn (self     : ^Self,
+                                   document : usize,
+                                   change   : TextChange) {
+        identity :       = self.workspace.documents[document].navigation_identity
+        kept     : usize = 0
+
+        for stored in self.delimiter_owners {
+            owner := stored^
+            on owner.document == identity => {
+                on owner.revision != change.before_revision ||
+                    (owner.opener >= change.range.start && owner.opener < change.range.end) ||
+                    (owner.closer >= change.range.start && owner.closer < change.range.end) => again
+                on owner.opener >= change.range.end => owner.opener = owner.opener - (change.range.end - change.range.start) + change.inserted_bytes
+                on owner.closer >= change.range.end => owner.closer = owner.closer - (change.range.end - change.range.start) + change.inserted_bytes
+                owner.revision = change.after_revision
+            }
+            self.delimiter_owners[kept] = owner
+            kept += 1
+        }
+        for self.delimiter_owners.count > kept {
+            _ := self.delimiter_owners.pop()
+        }
+    }
+
+    reusable_delimiter :: fn (self: ^Self, position: usize) -> bool {
+        entry := self.workspace.active_document()
+        for owner in self.delimiter_owners {
+            on owner.document == entry.navigation_identity &&
+                owner.revision == entry.text.storage.revision() &&
+                owner.closer == position => return self.nerd_matching_delimiter(position) == owner.opener
+        }
+        return yes
+    }
+
+    needs_delimiter :: fn (self: ^Self, position: usize) -> bool {
+        return on self.nerd_matching_delimiter(position) {
+            partner  => !self.reusable_delimiter(partner)
+            else     => yes
+        }
     }
 
     -- Enter and line-opening commands create one edit, including indentation.
@@ -3771,10 +3862,10 @@ impl Editor {
             yes   => leading(doc.text()[line_start..line_end], limit - line_start)
             else  => leading(doc.text()[anchor_start..doc.line_end(anchor)], doc.line_end(anchor) - anchor_start)
         }
-        prefix                    := base
-        paired                    := no
+        prefix           :        = base
+        paired           :        = no
         generated_closer : string = ""
-        mode                      := entry.file_mode()
+        mode             :        = entry.file_mode()
 
         on mode != FileMode.PlainText => {
             _ := entry.update_syntax()
@@ -3857,7 +3948,7 @@ impl Editor {
                 on byte == '{' || byte == '[' || byte == '(' => opener = byte
             }
             closer : u8 = 0
-            right       := end
+            right  :    = end
 
             for right < line_end &&
                 whitespace(doc.content[right]) {
@@ -3869,14 +3960,16 @@ impl Editor {
                 above && (closer == '}' || closer == ']' || closer == ')') => prefix = deeper(scratch,
                                                                                               base,
                                                                                               self.indent_width())
-            paired = !opening && ((opener == '{' && closer == '}') || (opener == '[' && closer == ']') || (opener == '(' && closer == ')'))
+            protected := mode == FileMode.Nerd && right < line_end && !self.reusable_delimiter(right)
+
+            paired = !opening && !protected && ((opener == '{' && closer == '}') || (opener == '[' && closer == ']') || (opener == '(' && closer == ')'))
             on mode == FileMode.Nerd &&
                 complete &&
                 !opening &&
                 view.selection.empty() &&
                 opener != 0 &&
-                right == line_end &&
-                self.nerd_matching_delimiter(last - 1) == nil => {
+                (right == line_end || protected) &&
+                self.needs_delimiter(last - 1) => {
                 generated_closer = on opener {
                     '{'   => "}"
                     '['   => "]"
@@ -4110,8 +4203,8 @@ impl Editor {
         _          := entry.update_syntax()
 
         on entry.syntax_style(line, keyword) != SyntaxStyle.Keyword => return no
-        position         := line_start + keyword
-        current          := line
+        position :       = line_start + keyword
+        current  :       = line
         depth    : usize = 0
 
         for position > 0 {
@@ -5154,6 +5247,7 @@ impl Editor {
                     }
                     on right < doc.content.count &&
                         doc.content[right] == text[0] &&
+                        self.reusable_delimiter(right) &&
                         self.nerd_matching_delimiter(right) != nil => {
                         on receiver_next && text == ")" {
                             yes => {
@@ -5195,6 +5289,10 @@ impl Editor {
                     else => {
                         payload := text
                         filled  := no
+
+                        on entry.file_mode() == FileMode.Nerd &&
+                            text.count == 1 &&
+                            (text[0] == '{' || text[0] == '[' || text[0] == '(') => self.protect_enclosing_delimiter(view.selection.start(), text[0])
 
                         on text == "(" &&
                             view.selection.empty() &&
@@ -6649,7 +6747,7 @@ impl Editor {
 
                 else => {
                     encoded : [4]u8
-                    size            := rune.as(Rune).utf8_encode(encoded[..])
+                    size    :       = rune.as(Rune).utf8_encode(encoded[..])
 
                     self.shell.send(encoded[..size])
                 }
@@ -6710,7 +6808,7 @@ impl Editor {
             on rune >= 32 &&
                 rune != 127 => {
                 encoded : [4]u8
-                size            := rune.as(Rune).utf8_encode(encoded[..])
+                size    :       = rune.as(Rune).utf8_encode(encoded[..])
 
                 self.picker.insert(encoded[..size].as(string))
             }
@@ -6821,8 +6919,8 @@ impl Editor {
         }
         on suppressed || rune < 32 || rune == 127 => return
         encoded : [4]u8
-        size            := rune.as(Rune).utf8_encode(encoded[..])
-        text            := encoded[..size].as(string)
+        size    :       = rune.as(Rune).utf8_encode(encoded[..])
+        text    :       = encoded[..size].as(string)
 
         on self.prompt_kind != 0 {
             yes => self.prompt_insert(text)
@@ -7358,7 +7456,7 @@ impl Editor {
         defer untracked.free()
         defer added.free()
         defer restored.free()
-        name          := ""
+        name  :       = ""
         total : usize = 0
 
         for index, entry in entries {
@@ -9511,7 +9609,7 @@ test {
         encoded : Encoder
         defer encoded.bytes.free()
         encoded.document(doc)
-        decoded             := Decoder { bytes: bytes_text(encoded.bytes) ... }
+        decoded  :          = Decoder { bytes: bytes_text(encoded.bytes) ... }
         restored : Document
 
         defer restored.release()
@@ -10427,6 +10525,101 @@ test {
         check_indent("plain.txt", "{", 1, 0, """
             {
             """, 2)?
+    }
+
+}
+
+test "Nerd brace ownership preserves enclosing parentheses brackets and braces" {
+    on exercise_nested_delimiters() {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}
+
+test {
+
+    exercise_nested_delimiters :: fn () -> void\string {
+        scratch : arena
+        defer scratch.done()
+        for pair in ["()", "[]", "{}"] {
+            for depth in [1.as(usize) .. 4] {
+                editor : Editor
+                editor.workspace.lock_fd = -1
+                defer editor.release()
+                editor.workspace.add_empty()
+                entry := editor.workspace.active_document()
+                own(^entry.path, "main.n")
+                on entry.text.load(pair^) {
+                    _ok => {
+                    }
+
+                    _error! => {
+                        assert no
+                    }
+                }
+                view := ^editor.workspace.active_view().interaction
+                view.state = Interaction.Insert
+                view.place(^entry.text, 1, no)
+                opener := pair^[..1]
+                closer := pair^[1..]
+
+                for _ in [0 .. depth] {
+                    editor.execute(^scratch, Command.InsertText(opener))?
+                }
+                editor.execute(^scratch, Command.InsertText("value"))?
+                editor.execute(^scratch, Command.Move { direction: Left count: 1 extend: no })?
+                editor.execute(^scratch, Command.Move { direction: Right count: 1 extend: no })?
+                for _ in [0 .. depth] {
+                    applied := entry.text.applied
+                    editor.execute(^scratch, Command.InsertText(closer))?
+                    assert entry.text.applied == applied + 1
+                }
+                assert editor.delimiter_owners.count == 1
+                expected := scratch.pr(entry.text.text())
+                assert expected.count == (depth + 1) * 2 + 5 && view.selection.active == expected.count - 1
+                -- Only the original outer closer is reused after all inner pairs close.
+                applied := entry.text.applied
+                editor.execute(^scratch, Command.InsertText(closer))?
+                assert entry.text.text() == expected && entry.text.applied == applied && view.selection.active == expected.count
+                -- Undoing the last inner closer must restore its need for a partner.
+                editor.execute(^scratch, Command.Undo)?
+                editor.execute(^scratch, Command.EnterInsert('i'.as(u32)))?
+                editor.execute(^scratch, Command.InsertText(closer))?
+                assert entry.text.text() == expected && view.selection.active == expected.count - 1
+                editor.execute(^scratch, Command.Undo)?
+                editor.execute(^scratch, Command.Redo)?
+                assert entry.text.text() == expected
+            }
+            -- Enter creates a distinct inner partner, then typing it reuses that one.
+            editor : Editor
+            editor.workspace.lock_fd = -1
+            defer editor.release()
+            editor.workspace.add_empty()
+            entry := editor.workspace.active_document()
+            own(^entry.path, "main.n")
+            on entry.text.load(pair^) {
+                _ok => {
+                }
+
+                _error! => {
+                    assert no
+                }
+            }
+            view := ^editor.workspace.active_view().interaction
+            view.state = Interaction.Insert
+            view.place(^entry.text, 1, no)
+            editor.execute(^scratch, Command.InsertText(pair^[..1]))?
+            editor.execute(^scratch, Command.InsertText("\n"))?
+            expected := scratch.pr($"{pair^[..1]}{pair^[..1]}\n    \n{pair^[1..]}{pair^[1..]}")
+            assert entry.text.text() == expected, entry.text.text()
+            editor.execute(^scratch, Command.InsertText(pair^[1..]))?
+            expected = scratch.pr($"{pair^[..1]}{pair^[..1]}\n{pair^[1..]}{pair^[1..]}")
+            assert entry.text.text() == expected && view.selection.active == expected.count - 1
+        }
     }
 
 }

@@ -1,5 +1,35 @@
 # Test cadence
 
+## T111 — Preserve enclosing delimiter ownership — 26 December 2026 (Linux)
+
+Formatting, Python syntax checks, `just check` and the debug build pass.
+`just test` passes **424 tests**. The new editor regression exercises all three
+pair kinds at one to three nesting levels, body edits, movement away/back,
+inner closer insertion, eventual original-closer reuse, undo/retyping and redo.
+It also checks fresh Enter supplies a distinct inner partner while retaining
+the original outer closer, and typing that generated inner closer reuses it.
+The motion regression checks containing pairs, completed neighbours, lexical
+exclusion spans, Unicode byte positions and a 16,384-byte generated line. The
+backward search scans source bytes and jumps whole ordered string/comment spans.
+
+The focussed `nested_delimiters` PTY scenario passes nine cases: minimal and
+body-text nested typing for each pair kind, then Enter inside a multi-line
+outer pair for each kind. It verifies saved bytes and subsequent reuse of the
+original outer closer. Native checks are broadened because ownership positions
+follow the shared edit-notification path and undo/redo.
+
+The broad Linux terminal run passes **118 scenarios, with one skip** for absent
+optional JSON/YAML/C# tools. It includes the actual Vulkan transport acceptance,
+completion Escape, mouse-after-Run and all existing navigation, formatting,
+selection, macro, recovery, file and pane checks. This refreshes the broad
+terminal baseline at the agreed cadence. That run used the initial ownership
+debug build. The final source-byte lookup optimisation was then validated by
+all 424 native tests and `nested_delimiters` plus `intelligent_indentation` on
+a separate final debug build, without replacing the broad run's executable.
+The final debug build is promoted to `_bin/me` after both runs finish.
+No Nerd source/install changes or compiler full-suite run were needed. Windows
+execution is not claimed by this Linux validation.
+
 ## T110 — Escape after empty completion — 26 December 2026 (Linux)
 
 Formatting, Python syntax checks, `just check` and the debug build pass. The

@@ -1,5 +1,14 @@
 # MS1 progress
 
+## T111 — Preserve original enclosing closers — 26 December 2026
+
+Typing an inner pair no longer reuses its enclosing pair's original closer.
+The original endpoints follow source edits, allowing inner typing and undo/redo
+while retaining ordinary reuse once the original pair is reached. Fresh Enter
+also supplies a distinct inner partner when an outer closer already exists.
+Parentheses, brackets and braces share the rule and lexical exclusions; see
+design.md for runtime tracking and testing.md for verification.
+
 ## T110 — Escape after empty completion — 26 December 2026
 
 Zero-candidate completion results now clear assistance and provider request

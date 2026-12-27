@@ -26,9 +26,9 @@ pub next_word_instance :: fn (doc    : ^Document,
                               origin : usize,
                               count  : usize,
                               wrap   : bool = yes) -> ?usize {
-    range               := on word_range(doc, origin) { value => value else => return nil }
-    text                := doc.text()
-    query               := text[range.start..range.end]
+    range   :           = on word_range(doc, origin) { value => value else => return nil }
+    text    :           = doc.text()
+    query   :           = text[range.start..range.end]
     matches : [..]usize
 
     defer matches.free()
@@ -60,7 +60,7 @@ pub next_word_instance :: fn (doc    : ^Document,
 -- Exclusions are sorted, non-overlapping byte ranges supplied by the mode.
 pub excluded_position :: fn (ranges: []TextRange, position: usize) -> bool {
     lower : usize = 0
-    upper         := ranges.count
+    upper :       = ranges.count
 
     for lower < upper {
         middle := lower + (upper - lower) / 2
@@ -95,7 +95,7 @@ pub matching_brace :: fn (doc      : ^Document,
         excluded_position(excluded, origin) => return nil
     first := text[origin]
     on brace_partner(first) == 0 => return nil
-    backwards          := first == ')' || first == ']' || first == '}'
+    backwards :        = first == ')' || first == ']' || first == '}'
     stack     : [..]u8
 
     defer stack.free()
@@ -126,6 +126,52 @@ pub matching_brace :: fn (doc      : ^Document,
                 on stack.count == 0 => return position
             }
         }
+    }
+    return nil
+}
+
+-- The existing same-kind pair containing an insertion point. The end is
+-- exclusive, including the closer; exclusions and mixed nesting match %.
+pub enclosing_brace :: fn (doc      : ^Document,
+                           position : usize,
+                           opener   : u8,
+                           excluded : []TextRange) -> ?TextRange {
+    closer         :       = brace_partner(opener)
+    depth          : usize = 0
+    excluded_index :       = excluded.count
+    scan           :       = position
+
+    for scan > doc.line_start(0) {
+        -- Delimiters are ASCII bytes; this is a source scan, not caret
+        -- movement. Avoid repeatedly segmenting a long line into graphemes.
+        scan -= 1
+        -- Callers supply source-ordered non-overlapping lexical spans. Jump
+        -- over whole spans rather than searching them for every source byte.
+        for excluded_index > 0 &&
+            excluded[excluded_index - 1].start > scan {
+            excluded_index -= 1
+        }
+        on excluded_index > 0 &&
+            scan < excluded[excluded_index - 1].end => {
+            scan = excluded[excluded_index - 1].start
+            again
+        }
+        byte := doc.content[scan]
+        on byte == closer => depth += 1
+        on byte != opener => again
+        on depth > 0 => {
+            depth -= 1
+            again
+        }
+        on matching_brace(doc, scan, excluded) {
+            end => {
+                on end >= position => return TextRange { start: scan end: end + 1 }
+            }
+
+            else => {
+            }
+        }
+        return nil
     }
     return nil
 }
@@ -175,4 +221,78 @@ test "brace matching respects nesting, lexical exclusions and malformed text" {
     }
     empty : [0]TextRange
     assert matching_brace(^doc, 0, empty[..]) == nil
+}
+
+test "brace enclosing pairs skip lexical spans and completed neighbouring pairs" {
+    doc : Document
+    defer doc.release()
+    on doc.load("(\"(\" ())") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    excluded := [TextRange { start: 1 end: 4 }]
+    on enclosing_brace(^doc, 6, '(', excluded[..]) {
+        pair => {
+            assert pair.start == 5 && pair.end == 7
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on enclosing_brace(^doc, 7, '(', excluded[..]) {
+        pair => {
+            assert pair.start == 0 && pair.end == 8
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert enclosing_brace(^doc, 8, '(', excluded[..]) == nil
+    on doc.load("é(😀)") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    empty : [0]TextRange
+    on enclosing_brace(^doc, 7, '(', empty[..]) {
+        pair => {
+            assert pair.start == 2 && pair.end == 8
+        }
+
+        else => {
+            assert no
+        }
+    }
+    long : [16384]u8
+    for byte in long {
+        byte^ = 'x'
+    }
+    long[0] = '('
+    long[long.count - 1] = ')'
+    on doc.load(long[..].as(string)) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    on enclosing_brace(^doc, long.count - 1, '(', empty[..]) {
+        pair => {
+            assert pair.start == 0 && pair.end == long.count
+        }
+
+        else => {
+            assert no
+        }
+    }
 }
