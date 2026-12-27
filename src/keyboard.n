@@ -417,6 +417,8 @@ impl Keyboard {
         }
         -- Traditional terminals send control bytes without modifier metadata.
         on rune {
+            27 => return Command.Escape
+
             14 => {
                 on self.count > 0 => {
                     self.count = 0
@@ -1388,4 +1390,14 @@ test "Ctrl+. asks for code actions while a plain . does not" {
     assert keyboard.key({ scan_code: TermScanCode.Dot character: '.'.as(u32) ... }) != Command.CodeActions
     keyboard.count = 2
     assert keyboard.key({ scan_code: TermScanCode.Dot modifiers: TERM_MOD_CONTROL ... }) == Command.Error("Command does not accept a count")
+}
+
+test "bare character Escape uses the ordinary command without duplicating key events" {
+    keyboard : Keyboard
+    assert keyboard.character(27, Interaction.Insert) == Command.Escape
+    assert keyboard.character(27, Interaction.Normal) == Command.Escape
+    assert keyboard.key({ scan_code: TermScanCode.Escape action: Press character: 27.as(u32) ... }) == Command.Escape
+    assert keyboard.character(27, Interaction.Insert) == nil
+    keyboard.replace_pending = yes
+    assert keyboard.character(27, Interaction.Normal) == nil && !keyboard.replace_pending
 }

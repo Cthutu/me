@@ -3054,6 +3054,8 @@ while True:
         if mode == "gated":
             gate("startup")
         capabilities = {"positionEncoding": "utf-16", "textDocumentSync": 2}
+        if mode == "completion":
+            capabilities["completionProvider"] = {"triggerCharacters": ["."]}
         if (root / "actions.json").exists():
             capabilities["codeActionProvider"] = {"resolveProvider": True}
         send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": capabilities}})
@@ -3087,6 +3089,12 @@ while True:
                 diagnostics = [{"range": {"start": {"line": row, "character": col}, "end": {"line": row, "character": col}}, "severity": 1, "message": "Navigation issue", "data": {"nerdRendered": f"\x1b[31m{uri}:{row + 1}:{col + 1}\x1b[0m\nNavigation issue\nNote: detail for {row + 1}\nHelp: try a correction"}} for row, col in points]
             send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diagnostics}})
         send({"jsonrpc": "2.0", "id": message["id"], "result": []})
+    elif method == "textDocument/completion" and mode == "completion":
+        configuration = json.loads((root / "completion.json").read_text())
+        if configuration.get("gated"):
+            gate("completion")
+        send({"jsonrpc": "2.0", "id": message["id"], "result": configuration["result"]})
+        (root / "completion.replied").write_text(str(message["id"]))
     elif method == "textDocument/definition":
         if mode == "definition-slow":
             time.sleep(0.65)
@@ -3373,6 +3381,60 @@ def language_assistance(binary, folder):
         await_screen(session, b"b: i32", seconds=25)
         session.normal()
         session.quit("q!")
+
+
+def completion_escape(binary, folder):
+    """Empty/pending completion cannot consume the Escape that leaves Insert."""
+    import json
+    path = folder / "main.n"
+    source = b"obj.na\n"
+    path.write_bytes(source)
+    environment = fake_nerd(folder, "completion")
+    configuration = folder / "completion.json"
+    replied = folder / "completion.replied"
+
+    def configure(result, gated=False):
+        replied.unlink(missing_ok=True)
+        configuration.write_text(json.dumps({"result": result, "gated": gated}))
+
+    def wait_file(session, file):
+        deadline = time.monotonic() + 10
+        while not file.exists() and time.monotonic() < deadline:
+            session.drain(.1)
+        assert file.exists(), (file, screen(session))
+        session.drain(.2)
+
+    with Session(binary, folder, "-r", path.name, environment=environment) as session:
+        await_screen(session, b"E:0")
+        configure([])
+        session.send("A")
+        session.send(b"\x1b[32;5u")
+        wait_file(session, replied)
+        session.send(b"\x1b", .2)
+        assert b"NORMAL" in screen(session) and b"Completion" not in screen(session), screen(session)
+
+        candidates = [{"label": "name"}, {"label": "nature"}]
+        configure(candidates)
+        session.send("i")
+        session.send(b"\x1b[32;5u")
+        await_screen(session, b"Completion")
+        session.send(b"\x1b", .2)
+        assert b"INSERT" in screen(session) and b"Completion" not in screen(session), screen(session)
+        session.send(b"\x1b", .2)
+        assert b"NORMAL" in screen(session), screen(session)
+
+        configure(candidates, gated=True)
+        session.send("i")
+        session.send(b"\x1b[32;5u")
+        wait_file(session, folder / "completion.waiting")
+        session.send(b"\x1b", .2)
+        assert b"NORMAL" in screen(session) and b"Completion" not in screen(session), screen(session)
+        (folder / "completion.release").touch()
+        wait_file(session, replied)
+        assert b"NORMAL" in screen(session) and b"Completion" not in screen(session), screen(session)
+        session.quit("q!")
+    assert path.read_bytes() == source
+    assert_lsp_gone(folder)
 
 
 def large_lsp_documents(binary, folder):
@@ -4661,7 +4723,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, large_lsp_documents, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, completion_escape, large_lsp_documents, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

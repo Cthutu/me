@@ -1,5 +1,15 @@
 # MS1 progress
 
+## T110 — Escape after empty completion — 26 December 2026
+
+Zero-candidate completion results now clear assistance and provider request
+state. Escape cancels pending work without consuming the mode change when no
+popup has content; a visible completion list still takes the first Escape and
+leaves Insert active. Key/character routes share the policy, and cancelled or
+superseded request IDs cannot reopen assistance. Native and controlled/real
+provider PTY evidence is in testing.md. Nerd's installed 06b459c8 fix was used
+unchanged.
+
 ## T109 — Complete only freshly typed openers — 26 December 2026
 
 Nerd's missing-partner generation now requires Enter immediately after typing

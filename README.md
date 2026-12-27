@@ -1051,7 +1051,9 @@ error. Empty/no-newline buffers display LF as their default.
   the text at the end of the file. A click on a pane's status line only focuses
   it. Clicks are ignored while a prompt, picker, menu or panel is open.
 - In Nerd Insert mode, `.`/server triggers or Ctrl+Space open completion.
-  Up/Down selects, Tab/Enter accepts, Escape closes.
+  Up/Down selects, Tab/Enter accepts, Escape closes a visible list. Empty
+  results leave no popup; Escape cancels pending completion without visible
+  content and returns to Normal immediately.
 - Function calls show a compact signature popup with the active argument highlighted.
 - Normal `Z` opens symbol hover; PgUp/PgDn scrolls and Escape closes.
   The title and controls sit below the information, on the popup's bottom row.

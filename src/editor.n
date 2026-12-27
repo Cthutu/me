@@ -1818,6 +1818,15 @@ impl Editor {
         self.csharp_language.cancel_assist()
     }
 
+    -- Only visible assistance consumes Escape; pending work is cancelled
+    -- while the key continues to the ordinary mode/selection handler.
+    dismiss_assistance :: fn (self: ^Self) -> bool {
+        visible := self.assistance_current() && (self.assist_ui.items.count > 0 || self.assist_ui.text.count > 0)
+
+        self.cancel_assistance()
+        return visible
+    }
+
     pub schedule_assistance :: fn (self: ^Self, kind: u32) {
         self.cancel_assistance()
         entry := self.workspace.active_document()
@@ -1895,6 +1904,11 @@ impl Editor {
             }
         }
         self.active_language().cancel_assist()
+        on ui.kind == 'c'.as(u32) &&
+            ui.items.count == 0 => {
+            self.cancel_assistance()
+            return
+        }
         self.complete_sole_candidate(scratch)
     }
 
@@ -6167,9 +6181,10 @@ impl Editor {
             }
             on self.assist_ui.kind != 0 &&
                 key.scan_code == TermScanCode.Escape => {
-                self.cancel_assistance()
-                self.suppress_character = key.character != nil
-                return
+                on self.dismiss_assistance() => {
+                    self.suppress_character = key.character != nil
+                    return
+                }
             }
             on self.assist_ui.text.count > 0 &&
                 (key.scan_code == TermScanCode.PageDown || key.scan_code == TermScanCode.PageUp) => {
@@ -6641,6 +6656,9 @@ impl Editor {
             }
             return
         }
+        on rune == 27 &&
+            self.assist_ui.kind != 0 &&
+            self.dismiss_assistance() => return
         self.diagnostic_popup.clear()
         on self.lsp_issues &&
             self.prompt_kind == 0 => {
@@ -11453,6 +11471,135 @@ test ": opens the command line while the diagnostics panel stays open" {
     editor.key(^scratch, escape)
     editor.character(^scratch, 27)
     assert !editor.lsp_issues
+}
+
+test {
+
+    completion_fixture :: fn (editor: ^Editor) {
+        editor.workspace.lock_fd = -1
+        editor.workspace.add_empty()
+        entry := editor.workspace.active_document()
+        own(^entry.path, "/assist.n")
+        on entry.text.load("obj.na") {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        view := ^editor.workspace.active_view().interaction
+        view.state = Interaction.Insert
+        view.selection.collapse(6)
+        editor.language.has_completion = yes
+        editor.schedule_assistance('c'.as(u32))
+    }
+
+    completion_escape :: fn (editor         : ^Editor,
+                             scratch        : ^arena,
+                             character_only : bool) {
+        on character_only {
+            yes => editor.character(scratch, 27)
+
+            else => {
+                editor.key(scratch,
+                           { scan_code: TermScanCode.Escape action: Press character: 27.as(u32) ... })
+                editor.character(scratch, 27)
+            }
+        }
+    }
+
+    completion_frame :: fn (editor  : ^Editor,
+                            scratch : ^arena,
+                            id      : u64,
+                            result  : string) {
+        body  := scratch.pr($"\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{result}\}")
+        frame := scratch.pr($"Content-Length: {body.count}\r\n\r\n{body}")
+
+        for byte in frame {
+            editor.language.incoming.push(byte^)
+        }
+        on editor.language.process_incoming(scratch, ^editor.workspace, now()) {
+            _ok => {
+            }
+
+            error! => {
+                assert no, error
+            }
+        }
+    }
+
+}
+
+test "completion Escape returns to Normal after empty or filtered results" {
+    scratch : arena
+    defer scratch.done()
+    for character_only in [no, yes] {
+        for result in ["[]", "null", "{\"items\":[],\"isIncomplete\":false}", "[{\"label\":\"snippet\",\"insertTextFormat\":2}]"] {
+            editor : Editor
+            defer editor.release()
+            completion_fixture(^editor)
+            editor.assist_ui.manual = yes
+            editor.assist_ui.sent = yes
+            editor.language.assist_id = 41
+            editor.language.assist_started = now()
+            completion_frame(^editor, ^scratch, 41, result^)
+            editor.poll_assistance(^scratch)
+            assert editor.assist_ui.kind == 0 && !editor.assist_ui.pending && !editor.assist_ui.sent && !editor.assist_ui.manual
+            assert editor.language.assist_id == 0 && !editor.language.assist_done && editor.language.assist_reply.count == 0
+            completion_escape(^editor, ^scratch, character_only^)
+            assert editor.workspace.active_view().interaction.state == Interaction.Normal
+            assert editor.workspace.active_document().text.text() == "obj.na"
+        }
+    }
+}
+
+test "completion Escape cancels pending requests and ignores late replies" {
+    scratch : arena
+    defer scratch.done()
+    candidates := "[{\"label\":\"name\"},{\"label\":\"nature\"}]"
+    for character_only in [no, yes] {
+        -- Not sent, sent, and a reply already received before the UI polls it.
+        for stage in [0 .. 3] {
+            editor : Editor
+            defer editor.release()
+            completion_fixture(^editor)
+            view := ^editor.workspace.active_view().interaction
+            on stage > 0 => {
+                editor.assist_ui.sent = yes
+                editor.language.assist_id = 41
+                editor.language.assist_started = now()
+            }
+            on stage == 2 => completion_frame(^editor, ^scratch, 41, candidates)
+            editor.key(^scratch,
+                       { scan_code: TermScanCode.Escape action: Release ... })
+            assert editor.assist_ui.kind == 'c'.as(u32) && editor.assist_ui.pending
+            completion_escape(^editor, ^scratch, character_only^)
+            assert view.state == Interaction.Normal && editor.assist_ui.kind == 0
+            assert editor.language.assist_id == 0 && !editor.language.assist_done && editor.language.assist_reply.count == 0
+            completion_frame(^editor, ^scratch, 41, candidates)
+            editor.poll_assistance(^scratch)
+            assert view.state == Interaction.Normal && editor.assist_ui.kind == 0 && !editor.language.assist_done
+
+            -- A cancelled reply must not satisfy a newer completion either.
+            view.state = Interaction.Insert
+            editor.schedule_assistance('c'.as(u32))
+            editor.assist_ui.sent = yes
+            editor.language.assist_id = 42
+            editor.language.assist_started = now()
+            completion_frame(^editor, ^scratch, 41, candidates)
+            editor.poll_assistance(^scratch)
+            assert editor.assist_ui.pending && !editor.language.assist_done && editor.assist_ui.items.count == 0
+            completion_frame(^editor, ^scratch, 42, candidates)
+            editor.poll_assistance(^scratch)
+            assert editor.assist_ui.items.count == 2 && !editor.assist_ui.pending
+            completion_escape(^editor, ^scratch, character_only^)
+            assert view.state == Interaction.Insert && editor.assist_ui.kind == 0
+            completion_escape(^editor, ^scratch, character_only^)
+            assert view.state == Interaction.Normal
+            assert editor.workspace.active_document().text.text() == "obj.na"
+        }
+    }
 }
 
 test "language assistance cancels stale results and completion is undoable" {

@@ -1,5 +1,31 @@
 # Test cadence
 
+## T110 — Escape after empty completion — 26 December 2026 (Linux)
+
+Formatting, Python syntax checks, `just check` and the debug build pass. The
+broad `just test` run passes **422 tests**. It refreshes the native baseline
+sooner than the usual cadence because bare-character Escape now reaches the
+ordinary keyboard command. Paired key/character suppression and replacement
+cancellation remain covered. An initial focussed regression caught the missing
+bare-character mapping after the UI state cleared; this was fixed in ME.
+
+New editor tests cover empty arrays, null, empty CompletionList and lists
+filtered to zero supported candidates. Each verifies full UI/provider reset
+and immediate Normal mode for key-plus-character and character-only Escape.
+Pending checks cover unsent, sent and received-before-UI-poll requests,
+ignored key releases, late replies after cancellation, old replies while a
+newer request is pending, and first/second Escape with a visible list. They
+verify source text remains unchanged.
+
+Both final-debug-build PTY scenarios pass: `completion_escape` with a controlled
+server and real installed-Nerd `language_assistance`. The controlled check
+verifies empty results, visible first-Escape dismissal, pending cancellation,
+and a gated late reply that cannot reopen the popup. The real check verifies
+completion, styled hover and signature help. These socket/process checks run
+outside the restricted network sandbox. No Nerd changes or compiler full-suite
+run were needed; Matt's installed 06b459c8 fixes the exposing server issue.
+The full terminal suite was not repeated for T110.
+
 ## T109 — Fresh opening delimiters only — 26 December 2026 (Linux)
 
 `just check`, formatting and the debug build pass. All three native tests selected

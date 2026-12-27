@@ -2852,7 +2852,15 @@ Insert mode requests completion on the server's advertised triggers (currently
 `.` and `{`); Ctrl+Space requests it manually and, when only one candidate
 matches, inserts it directly (T98). Further identifier input refreshes
 the list. Up/Down selects, Tab/Enter applies the selected entry as one undoable
-edit, and Escape dismisses without leaving Insert. Plain insertText and UTF-16
+edit, and Escape dismisses a visible list without leaving Insert. T110
+(26 December 2026) clears completion state after empty results, including null
+results and lists whose unsupported entries are all omitted. Escape while a
+request is pending without visible content cancels it and proceeds through the
+ordinary mode/selection handler, returning Insert to Normal. Key and character
+Escape reports follow the same policy. A bare Escape character uses the
+ordinary Escape command; its paired character is suppressed when the key
+event has already handled it. Cancelled request IDs and late replies
+cannot reopen a popup or satisfy a newer request. Plain insertText and UTF-16
 textEdit ranges are supported. Snippets and additional-edit entries are omitted
 rather than partially applied; no snippet support is advertised. Lists are
 bounded to 256 matching entries and the visible page follows selection.

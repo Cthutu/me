@@ -5,6 +5,31 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T111 — Preserve enclosing delimiters while typing nested pairs — agreed
+
+Matt reported on 26 December 2026 that typing inside an existing matched pair
+can consume its original outer closer. Investigate closer reuse for braces,
+parentheses and brackets, and preserve the enclosing pair when a newly typed
+inner delimiter needs its own closer. Follow T110, with regression tests and
+the normal development, commit, push and installation workflow.
+
+## T110 — Escape after empty or pending completion — done
+
+Matt reported on 26 December 2026 that a zero-candidate completion leaves an
+invisible assistance popup active, so Escape fails to leave Insert. Clear empty
+completion results; Escape without visible assistance must cancel pending work
+and return to Normal immediately. Preserve Escape-to-dismiss for visible
+completion popups, and ignore late replies after cancellation or replacement.
+Add regressions and follow the normal check, commit, push and install workflow.
+Nerd's exposing completion issue is already fixed and installed at 06b459c8;
+this task changes ME only.
+
+Empty/filtered results clear UI/request state. Escape cancels invisible pending
+assistance and reaches the ordinary mode handler; visible lists retain their
+first-Escape dismissal. Bare character Escape now has the same ordinary
+binding, with paired-event suppression preserved. All 422 native tests and
+controlled completion/real Nerd assistance PTY scenarios pass.
+
 ## T109 — Complete only freshly typed Nerd opening delimiters — done
 
 Matt reported on 26 December 2026 that returning to the top of an existing
