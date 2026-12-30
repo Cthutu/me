@@ -6198,7 +6198,11 @@ impl Editor {
         return "Expected d to delete lines; Escape cancels"!
     }
 
-    pub key :: fn (self: ^Self, scratch: ^arena, key: TermKeyEvent) {
+    pub key :: fn (self: ^Self, scratch: ^arena, event: TermKeyEvent) {
+        -- Lock state affects generated text, not command modifier chords.
+        -- Retain the original metadata for diagnostics and embedded terminals.
+        key := event
+        key.modifiers &= ~(TERM_MOD_CAPS_LOCK | TERM_MOD_NUM_LOCK).as(u32)
         on self.git_help => {
             on key.action != TermKeyAction.Release => {
                 self.git_help = no
@@ -6223,7 +6227,7 @@ impl Editor {
             return
         }
         on self.terminal_input() => {
-            self.terminal_key(key)
+            self.terminal_key(event)
             return
         }
         on (self.recording.active || self.recording.playing) &&
@@ -6373,7 +6377,7 @@ impl Editor {
                 }
 
                 else => {
-                    self.diagnostics.record(scratch, TermInputEvent.Key(key))
+                    self.diagnostics.record(scratch, TermInputEvent.Key(event))
                     self.tell(self.diagnostics.message(scratch))
                 }
             }
@@ -9376,6 +9380,81 @@ test "Space leader waits for help, cancels and leaves Insert and prompts literal
     editor.prompt_open(':'.as(u32), initial = "e")
     editor.character(^scratch, 32)
     assert !editor.leader && bytes_text(editor.prompt) == "e "
+}
+
+test "Space leader ignores lock modifiers while repeats and releases stay inert" {
+    scratch : arena
+    defer scratch.done()
+    for locks in [0.as(u32), TERM_MOD_CAPS_LOCK, TERM_MOD_NUM_LOCK, TERM_MOD_CAPS_LOCK | TERM_MOD_NUM_LOCK] {
+        for associated_text in [no, yes] {
+            editor : Editor
+            editor.workspace.lock_fd = -1
+            defer editor.release()
+            editor.workspace.add_empty()
+            own(^editor.workspace.project, "/missing-me-lock-modifier-fixture")
+            space := TermKeyEvent { scan_code: Space action: Press modifiers: locks^ label: 32.as(u32) ... }
+            on associated_text^ => space.character = 32.as(u32)
+            editor.key(^scratch, space)
+            on associated_text^ => editor.character(^scratch, 32)
+            assert editor.leader && !editor.picker.active
+            release := space
+            release.action = TermKeyAction.Release
+            release.character = nil
+            editor.key(^scratch, release)
+            repeat := space
+            repeat.action = TermKeyAction.Repeat
+            editor.key(^scratch, repeat)
+            on associated_text^ => editor.character(^scratch, 32)
+            assert editor.leader && !editor.picker.active
+            editor.key(^scratch, space)
+            on associated_text^ => editor.character(^scratch, 32)
+            assert !editor.leader && editor.picker.active && editor.picking_files
+            assert editor.picker.query.count == 0
+        }
+    }
+}
+
+test "Space leader lock normalisation preserves diagnostics and real command modifiers" {
+    scratch : arena
+    defer scratch.done()
+    for locks in [TERM_MOD_CAPS_LOCK.as(u32), TERM_MOD_NUM_LOCK.as(u32), (TERM_MOD_CAPS_LOCK | TERM_MOD_NUM_LOCK).as(u32)] {
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        editor.workspace.add_empty()
+        editor.diagnostics.start()
+        editor.key(^scratch,
+                   { scan_code: A action: Press modifiers: locks^ ... })
+        expected := scratch.pr($"Key {term_scan_code_name(TermScanCode.A)} press mods={locks^} ")
+        assert bytes_text(editor.diagnostics.trace).starts_with(expected)
+        editor.diagnostics.active = no
+        entry := editor.workspace.active_document()
+        own(^entry.path, "/lock.n")
+        view := ^editor.workspace.active_view().interaction
+        view.state = Interaction.Insert
+        editor.language.has_completion = yes
+        editor.key(^scratch,
+                   { scan_code: Space action: Press modifiers: TERM_MOD_CONTROL | locks^ character: 32.as(u32) ... })
+        editor.character(^scratch, 32)
+        assert editor.assist_ui.manual && editor.assist_ui.pending && entry.text.text().count == 0
+        editor.cancel_assistance()
+        on entry.text.load("abc") {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        view.place(^entry.text, 0, no)
+        editor.key(^scratch,
+                   { scan_code: ArrowRight action: Press modifiers: TERM_MOD_SHIFT | locks^ ... })
+        assert !view.selection.empty() && view.selection.end() == 1
+        editor.tell("message")
+        editor.key(^scratch,
+                   { scan_code: PageDown action: Press modifiers: TERM_MOD_ALT | locks^ ... })
+        assert editor.message_scroll == 1
+    }
 }
 
 test "Ctrl W closes the focused pane and keeps its buffer open" {

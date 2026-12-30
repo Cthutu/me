@@ -483,8 +483,9 @@ command path with `@/` to make it relative to the project folder instead, as in
 ## File picker
 
 **Space Space** in Normal, or **`:files`**, opens a workspace-wide file list
-rooted at the project folder. It opens immediately while discovery runs
-separately. Type to filter using the buffer picker's Unicode case-insensitive
+rooted at the project folder. Caps Lock and Num Lock can remain enabled;
+they do not modify editor command chords or change the terminal-supplied text.
+The picker opens immediately while discovery runs separately. Type to filter using the buffer picker's Unicode case-insensitive
 ordered subsequence matching, including directory components. With a query,
 exact filenames rank first, followed by filename prefixes, contiguous substrings,
 compact fuzzy filename matches and path-only matches. Consecutive characters and

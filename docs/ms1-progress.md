@@ -1,5 +1,14 @@
 # MS1 progress
 
+## T112 — Space leader with Num Lock — 30 December 2026
+
+Space Space now works with enhanced keyboard reports carrying Caps Lock or
+Num Lock. Command matching removes only those lock-state bits; real modifiers
+and supplied text are preserved. Keyboard diagnostics and embedded terminals
+receive the original event. Odin project discovery itself was correct; the
+confirmed input failure cancelled the leader before opening its picker.
+Focussed native/PTY and actual-project verification is recorded in testing.md.
+
 ## T111 — Preserve original enclosing closers — 26 December 2026
 
 Typing an inner pair no longer reuses its enclosing pair's original closer.

@@ -516,7 +516,13 @@ so an associated Enter/Ctrl+W text event cannot affect the destination buffer.
 ### Enhanced key actions — agreed
 
 Keyboard commands and ordinary UI handlers execute on press/repeat, never on
-release. Diagnostic capture is the exception: `:keys` retains releases for
+release. T112 (30 December 2026): Caps Lock and Num Lock are lock-state
+metadata rather than editor command modifiers. Ignore those two bits when
+matching editor chords, including Space Space and leader continuations; retain
+Shift/Ctrl/Alt/Super/Hyper/Meta and the supplied character/label/action. Raw
+keyboard diagnostics and embedded-terminal forwarding retain the original
+event, including its lock flags. This does not change the case of typed text.
+Diagnostic capture is the exception: `:keys` retains releases for
 inspection. This applies to message scrolling as well as buffer/prompt movement.
 Nerd's parser must preserve event-type subparameters for traditional CSI cursor,
 Home/End and tilde-key encodings, not just CSI-u; a missing event type remains a

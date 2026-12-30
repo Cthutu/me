@@ -5,6 +5,23 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T112 — Keep Space leader working with keyboard lock states — done
+
+Matt reported on 30 December 2026 that launching ME from a folder containing
+`.git` does not bring up the project's files with Space Space. Reproduce the
+startup/root/discovery/input behaviour, identify the cause, and correct it if
+it is an ME bug. Preserve project-root and ignore-file policies and add a
+regression for any confirmed failure. Follow the normal verification, commit,
+push and installation workflow.
+
+Matt confirmed Num Lock is the trigger. Enhanced Space reports with Caps Lock
+or Num Lock cancelled the leader sequence. Editor command matching now ignores
+those lock-state bits while preserving real modifiers, terminal-supplied text,
+raw keyboard diagnostics and embedded-terminal events. Five native leader
+checks and four project-picker/leader PTY scenarios pass. The fixed build also
+opens src/main.s from the actual Odin folder with both lock bits enabled,
+without changing the file. Project-root and ignore policies are unchanged.
+
 ## T111 — Preserve enclosing delimiters while typing nested pairs — done
 
 Matt reported on 26 December 2026 that typing inside an existing matched pair

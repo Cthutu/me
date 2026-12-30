@@ -1,5 +1,47 @@
 # Test cadence
 
+## T112 — Project picker with lock-state reports — 30 December 2026 (Linux)
+
+An isolated session of the installed editor in the actual
+`/home/matt/next/projs/odin` folder correctly discovers over 120 files, including
+52 under src; Git-root detection and ignore handling are working. CSI-u Space
+reports with modifiers 65 (Caps Lock), 129 (Num Lock), or both reproduce the
+failure: the second key cancels the leader and suppresses its paired character.
+Matt confirmed Num Lock is the trigger. Command matching now ignores only
+lock-state bits, preserving the original event for diagnostics and terminals.
+
+Formatting, `just check`, Python syntax checks and the debug build pass. All
+five native tests selected by `leader` pass, including the new key/character
+and label-only press cases, ignored repeats/releases, Ctrl+Space, Shift
+selection, Alt message scrolling and original diagnostic modifier values.
+Four focussed PTY scenarios pass: `project_picker_lock_modifiers` (eight
+lock/associated-text combinations, discovery/filter/open), `project_folder`,
+`leader_overlay` and `file_picker` (including ignore toggling). The project-root
+fallback assertion now respects any ancestor Git marker supplied by the test
+environment. A separate isolated session in the actual Odin folder uses both
+lock bits to open src/main.s, closes the picker and verifies the file's bytes
+are unchanged. The live editor and its continuation are not operated on.
+
+This is the first implementation round since T111's broad ME baseline of 424
+native tests and 118 terminal scenarios. Full ME suites were not repeated.
+
+### Daily Nerd gate — 30 December 2026
+
+Before ME implementation, the required daily full gate ran once against
+committed Nerd **8539e59a**, from main, in a detached temporary validation
+worktree. The active ~/nerd checkout's uncommitted compiler work was excluded
+and left untouched. Result: **83 passed, 4 failed, 2 skipped**. The failures are
+`errors-debug`, `errors-release`, `llvm-debug` and `llvm-release`: existing
+expected diagnostic JSON/source-line and arrays.ll IR snapshots differ from
+the committed compiler's output. Runtime, standard-library, LSP and C-generation
+gates pass; these mismatches do not indicate a compiler cause for the ME issue.
+
+Evidence is retained in `/tmp/me-nerd-daily-20261230/summary.json`, its gate logs,
+and `retained-artifacts.tar.gz` (168 generated failure artefacts). The temporary
+worktree was verified clean and idle after archiving those files, its commit
+remains retained, and it was removed. No Nerd source, branch or installation
+changes were made. Do not repeat today's full gate for later tasks.
+
 ## T111 — Preserve enclosing delimiter ownership — 26 December 2026 (Linux)
 
 Formatting, Python syntax checks, `just check` and the debug build pass.
