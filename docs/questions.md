@@ -229,8 +229,10 @@ Remaining:
    on whitespace and exact Unicode classification.
 4. How should final lines without newline be yanked/cut/pasted without silently
    changing file content?
-5. MS1 uses an internal clipboard with characterwise/linewise metadata; system
-   integration is deferred. Define no-selection behaviour and clipboard lifetime.
+5. Clipboard integration is partly settled: Windows uses the native clipboard;
+   Linux copy/cut exports through terminal OSC 52 (T114), retaining internal typed
+   paste. Empty/no-selection copy reports an error; EOF cut is harmless. The
+   clipboard is transient. General Linux clipboard reading remains deferred.
 6. Ctrl+Z undo and Ctrl+R redo, both states, with no alternate bindings (settled).
    Navigation is independent of buffer history; invoking caret moves to the edit
    and selection clears (settled). Ctrl+Z/Ctrl+R enter Normal, even on a no-op.

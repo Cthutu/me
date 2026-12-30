@@ -1,5 +1,23 @@
 # ME design
 
+## Linux clipboard export — agreed 30 December 2026 (T114)
+
+Interactive Linux copy/yank and cut export the selected bytes to the host
+terminal's system clipboard with OSC 52 (`c` selection). This supersedes the
+Linux export part of the original internal-only clipboard policy. Windows
+continues using its native clipboard API. Empty/no-selection yanks and cuts at
+EOF never clear the host clipboard. Deletion commands do not export text.
+
+ME keeps its characterwise/linewise internal clipboard and existing Linux `p`
+semantics. Paste from another application with the terminal's paste shortcut;
+no OSC 52 clipboard-read query is sent. Base64 carries UTF-8, line endings and
+control bytes safely. Output is one command streamed through a fixed 4096-byte
+encoding buffer, without a full encoded allocation or helper process. Headless
+Editor instances do not emit clipboard commands; interactive startup enables
+export. Terminal clipboard permissions, support and size limits still apply;
+OSC 52 offers no acknowledgement, so ME cannot confirm host acceptance. WezTerm
+supports writes; querying is intentionally unsupported by its documented API.
+
 ## sjasmplus Z80/Z80N mode — agreed 30 December 2026 (T113)
 
 One combined Z80/Z80N mode recognises `.s`, `.asm`, `.z80` and `.inc`
@@ -1119,9 +1137,10 @@ navigation assigns `l` to right movement and moves line selection to `q`.
 - Ctrl-modified navigation, such as word movement, preserves the interaction
   state. Classify this explicitly in binding/action metadata rather than
   treating every Ctrl key as an instruction to leave Insert.
-- MS1 uses an **internal ME clipboard**, retaining characterwise/linewise
-  metadata. System clipboard integration is deferred pending API/terminal
-  investigation; persistence of clipboard contents is not yet specified.
+- ME retains an **internal typed clipboard** with characterwise/linewise
+  metadata. Windows uses native system integration (T36); Linux copy/cut exports
+  through OSC 52 (T114). Linux `p` uses the internal clipboard; use terminal paste
+  for external text. Clipboard contents are transient.
 - Ctrl+Z is the sole undo binding and Ctrl+R the sole redo binding, available
   in both Normal and Insert. Do not add `u`, Ctrl+Y, or other aliases.
 - Avoid redundant keybindings for the same command. This does not remove the

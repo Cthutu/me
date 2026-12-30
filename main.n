@@ -106,9 +106,7 @@ main :: fn (args: []string) -> i32 {
     }
 
     terminal : Terminal
-    on "windows" {
-        terminal.editor.system_clipboard = yes
-    }
+    terminal.editor.system_clipboard = yes
     terminal.editor.workspace.lock_fd = -1
     defer terminal.release()
     on terminal.editor.workspace.initialise(^terminal.scratch, reset) {
@@ -131,7 +129,7 @@ main :: fn (args: []string) -> i32 {
         error! => terminal.editor.tell(error)
     }
     first_view  : ?usize = nil
-    open_failed          := no
+    open_failed :        = no
 
     for filename in args[1..] {
         on filename.count == 0 || option(filename^) => again

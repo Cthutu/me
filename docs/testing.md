@@ -1,5 +1,28 @@
 # Test cadence
 
+## T114 — Linux clipboard export — 30 December 2026 (Linux)
+
+Formatting, Python syntax checks, `just check`, debug and release builds pass.
+All three native tests selected by `clipboard` pass: byte/padding vectors,
+character/CRLF cuts with EOF preservation, and selection lifecycle/clipboard
+precision. The encoder was also checked separately before editor integration.
+
+The `system_clipboard_yank` PTY scenario passes. It decodes the actual OSC 52
+commands with Python's independent strict Base64 decoder and compares exact
+bytes for Unicode/emoji, CRLF, embedded ESC/BEL and a multi-chunk selection.
+Input lengths 3071, 3072 and 3073 verify exact chunk and padding boundaries.
+Linewise and characterwise cuts/pastes preserve internal metadata, undo/save
+restore bytes, paste does not export again, and empty/no-selection operations
+do not clear the exported clipboard. No desktop clipboard is touched by these
+PTYs: they verify ME's protocol output, not a real WezTerm permission/session.
+Windows native clipboard paths are unchanged and were not executed here.
+
+T113's broad native baseline is 432 passing tests; T111's broad terminal baseline
+is 118 passing scenarios with one optional-tooling skip. This is the first small
+round after T113, so verification stays focussed. Today's Nerd daily gate is
+already recorded under T112 and was not repeated. PanelCraft was offline during
+T113; its refresh remains pending until its local server is available.
+
 ## T113 — sjasmplus Z80/Z80N — 30 December 2026 (Linux)
 
 Formatting, Python syntax checks, `just check`, debug and release builds pass.

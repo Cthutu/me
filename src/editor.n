@@ -39,6 +39,7 @@ use z80
 on "linux" {
 
     use os.linux
+    use terminal_clipboard
 
 }
 
@@ -5587,6 +5588,9 @@ impl Editor {
                 own(^self.clipboard.bytes,
                     doc.text()[view.selection.start()..view.selection.end()])
                 self.clipboard.linewise = view.linewise
+                on "linux" {
+                    on self.system_clipboard => copy_to_terminal_clipboard(bytes_text(self.clipboard.bytes))
+                }
                 on command {
                     Cut => {
                         on view.replace_selection(doc, "") {

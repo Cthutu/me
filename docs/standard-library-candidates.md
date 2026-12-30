@@ -192,3 +192,14 @@ cleanup for mode Run/Build hooks. `std.process.run_array` is synchronous and its
 Linux implementation currently passes a null environment to `execve`; it cannot
 supply the required editor environment/capture contract. Keep this local first,
 alongside the existing formatter/LSP workers, for later standard-library review.
+
+## Terminal clipboard export — local candidate
+
+`src/terminal_clipboard.n` supplies OSC 52 write commands through `std.term`,
+using a local Base64 encoder with bounded caller-provided output storage.
+Neither a clipboard writer nor a Base64 codec was found in the inspected
+standard library. There is no external helper or library dependency. Evaluation:
+local first; byte/padding vectors and PTY command decoding cover Unicode,
+control bytes and chunk boundaries. A generic Base64 codec and write-only
+terminal clipboard API may be useful upstream; no automatic standard-library
+change is made here.

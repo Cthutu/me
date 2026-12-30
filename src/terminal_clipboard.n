@@ -1,0 +1,63 @@
+-- OSC 52 lets a terminal export text to its host clipboard, including over SSH.
+-- Encoding keeps source controls out of the terminal command stream.
+use std.term
+
+BASE64 :: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+encode_clipboard_chunk :: fn (text: string, output: []u8) -> usize {
+    assert output.count >= ((text.count + 2) / 3) * 4
+    input : usize = 0
+    used  : usize = 0
+
+    for input < text.count {
+        a :       = text[input].as(usize)
+        b : usize = 0
+        c : usize = 0
+
+        on input + 1 < text.count => b = text[input + 1].as(usize)
+        on input + 2 < text.count => c = text[input + 2].as(usize)
+        output[used] = BASE64[a >> 2]
+        output[used + 1] = BASE64[((a & 3) << 4) | (b >> 4)]
+        output[used + 2] = on input + 1 < text.count {
+            yes   => BASE64[((b & 15) << 2) | (c >> 6)]
+            else  => '='
+        }
+        output[used + 3] = on input + 2 < text.count {
+            yes   => BASE64[c & 63]
+            else  => '='
+        }
+        input += 3
+        used  += 4
+    }
+    return used
+}
+
+pub copy_to_terminal_clipboard :: fn (text: string) {
+    -- One command, streamed through bounded storage. Every non-final input
+    -- chunk is a multiple of three, so padding occurs only at the very end.
+    output   : [4096]u8
+    position : usize    = 0
+
+    term_print("\x1b]52;c;")
+    for position < text.count {
+        end := position + 3072
+        on end > text.count => end = text.count
+        count := encode_clipboard_chunk(text[position..end], output[..])
+        term_print(output[..count].as(string))
+        position = end
+    }
+    term_print("\x1b\\")
+}
+
+test "terminal clipboard base64 preserves byte boundaries and padding" {
+    output : [64]u8
+    expected := ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy", "w6kNCg==", "G101MjtjOz8H"]
+    for index, source in ["", "f", "fo", "foo", "foob", "fooba", "foobar", "é\r\n", "\x1b]52;c;?\a"] {
+        count := encode_clipboard_chunk(source^, output[..])
+        assert output[..count].as(string) == expected[index]
+    }
+    bytes : [3]u8 = [255, 251, 0]
+    count :       = encode_clipboard_chunk(bytes[..].as(string), output[..])
+
+    assert output[..count].as(string) == "//sA"
+}

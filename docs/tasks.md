@@ -5,6 +5,25 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T114 — Export Linux yanks to the system clipboard — done
+
+Matt reported on 30 December 2026 that yanking does not reach the system
+clipboard. Linux currently has only the internal clipboard, while Windows has
+native integration. Export explicit Linux copy/cut operations through the
+terminal's OSC 52 clipboard protocol, preserving ME's internal typed clipboard
+and paste behaviour. Verify encoded Unicode, control bytes, long selections,
+cut, linewise paste and empty/no-selection behaviour. Use no helper executable
+or external library; follow normal checks, commit, push and installation.
+Today's Nerd daily gate is already recorded under T112.
+
+Interactive Linux copy/cut now exports via std.term OSC 52 using bounded
+Base64 encoding. Internal linewise/characterwise paste and native Windows
+integration remain intact. Three focussed native tests and the independent
+PTY export/cut/paste/boundary scenario pass, along with type checks and both
+build configurations. Empty operations do not clear the host clipboard. Actual
+host acceptance depends on terminal support/permissions and was not exercised
+in a GUI session. PanelCraft refresh is blocked by its offline local server.
+
 ## T113 — Add sjasmplus Z80/Z80N mode — done
 
 Matt agreed on 30 December 2026 to one combined Z80/Z80N sjasmplus mode:

@@ -4766,6 +4766,52 @@ def explicit_mode_selection(binary, folder):
     run(binary, folder, Session)
 
 
+def system_clipboard_yank(binary, folder):
+    import base64
+
+    def exports(session):
+        packets = re.findall(rb"\x1b\]52;c;([A-Za-z0-9+/=]*)\x1b\\", bytes(session.output))
+        return [base64.b64decode(packet, validate=True) for packet in packets]
+
+    path = folder / "clipboard.txt"
+    original = "é😀\r\n".encode() + b"A" * 6141 + b"literal\x1b]52;c;?\x07\r\n"
+    path.write_bytes(original)
+    with Session(binary, folder, "-r", path.name) as session:
+        session.send("2vy")
+        assert exports(session) == [original], exports(session)
+        assert path.read_bytes() == original
+        session.send("p\x13")
+        assert path.read_bytes() == original + original, path.read_bytes()[-100:]
+        assert exports(session) == [original], "paste must not export again"
+        session.send(b"\x1a\x13")
+        assert path.read_bytes() == original
+        session.send(b"\x1b[1;5H")
+        session.send("2vx\x13")
+        assert exports(session) == [original, original]
+        assert path.read_bytes() == b""
+        session.send("x")  # Cutting EOF must not clear the host clipboard.
+        session.send("y")  # No selection must not export an empty command.
+        assert exports(session) == [original, original]
+        session.send(b"\x1a\x13")
+        assert path.read_bytes() == original
+        session.send(b"\x1b[1;5H")
+        session.send("x\x13")  # A characterwise cut also exports.
+        assert exports(session) == [original, original, "é".encode()]
+        session.send("p\x13")
+        assert path.read_bytes() == original
+        session.quit()
+
+    # Exact encoder chunk boundaries, including both possible final paddings.
+    for length in (3071, 3072, 3073):
+        content = b"B" * length
+        path.write_bytes(content)
+        with Session(binary, folder, "-r", path.name) as session:
+            session.send("vy")
+            assert exports(session) == [content], length
+            session.quit()
+        assert path.read_bytes() == content
+
+
 def z80_mode(binary, folder):
     # Auto recognition includes assembly includes, without invoking a formatter.
     original = b"entry:\r\n                NEXTREG $07,A ; Z80N\r\n"
@@ -4823,7 +4869,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [z80_mode, git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, completion_escape, large_lsp_documents, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nested_delimiters, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, project_picker_lock_modifiers, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [system_clipboard_yank, z80_mode, git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, completion_escape, large_lsp_documents, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nested_delimiters, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, project_picker_lock_modifiers, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

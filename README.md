@@ -151,7 +151,7 @@ these letters remain literal text in Insert and prompts.
 | Ctrl+F5 / Ctrl+F7                   | Run / build or lint the saved current file using its mode, even when the project folder has a Justfile |
 | F4 / Shift+F4                       | Open the next / previous file location from the last Output (Tab/Enter or click inside the panel)                                                                               |
 | `v`                                 | Select the current line; repeat to extend; switch an existing selection to line units                                                                                           |
-| `y` / `x` / `p`                     | Copy / cut / paste using the internal typed clipboard; `y` clears the selection and reports how many characters it copied; `x` without selection cuts one grapheme              |
+| `y` / `x` / `p`                     | Copy / cut / paste using the typed clipboard (copy/cut also export to the system clipboard); `y` clears the selection and reports how many characters it copied; `x` without selection cuts one grapheme              |
 | `c` / `cc`                          | Change a selection / current line and enter Insert; line changes retain indentation and the line ending                                                                         |
 | `r` then a character / `3rx`        | Replace the grapheme under the cursor / three graphemes, as one undoable, recordable edit; Enter splits the line, Escape cancels, and a count past the line end changes nothing |
 | `r` with a selection                | Replace every grapheme in the selection, keeping its line breaks; Enter replaces the selection with one line break                                                              |
@@ -899,7 +899,12 @@ non-persisting session, `!conflict` and `?missing` backing-file conditions.
 
 MS1 originally omitted the file picker, pane controls and language services
 delivered above. Mouse input beyond wheel scrolling and left clicks, Linux
-desktop clipboard integration and general configuration remain unimplemented.
+system clipboard reading and general configuration remain unimplemented.
+On Linux, `y` and `x` also export copied/cut text through OSC 52 to the terminal's
+system clipboard, supported by WezTerm. The terminal must allow clipboard
+writes; unsupported or restricted terminals may ignore them or impose size
+limits. No helper program is needed. Normal `p` retains ME's typed clipboard;
+use the terminal's paste shortcut (for example Ctrl+Shift+V) for external text.
 Terminal pastes use bracketed paste: `std.term` enables it on start and disables
 it on exit, and ME inserts the pasted text literally, in any mode, as one undo
 operation. Pasted keys are never commands and receive no intelligent indentation

@@ -1,5 +1,14 @@
 # MS1 progress
 
+## T114 — Linux system clipboard export — 30 December 2026
+
+Interactive Linux yanks/cuts now send OSC 52 clipboard writes through std.term.
+The existing internal clipboard and linewise paste metadata remain intact;
+Windows continues its native API integration. A fixed-size Base64 buffer streams
+one terminal command, preserving Unicode and control bytes without a full
+encoded allocation. External Linux paste continues through the terminal's paste
+shortcut. See design.md for terminal limitations and testing.md for evidence.
+
 ## T113 — sjasmplus Z80/Z80N mode — 30 December 2026
 
 The combined mode recognises `.s`, `.asm`, `.z80` and `.inc` automatically and
