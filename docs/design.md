@@ -1,5 +1,27 @@
 # ME design
 
+## sjasmplus Z80/Z80N mode — agreed 30 December 2026 (T113)
+
+One combined Z80/Z80N mode recognises `.s`, `.asm`, `.z80` and `.inc`
+case-insensitively. `:m z80` selects it explicitly (`z80n` and `sjasmplus` are
+aliases); `:m auto` restores filename recognition. Overrides use continuation
+mode code 10, preserving all earlier codes and the existing snapshot version.
+
+Highlight instructions, Z80N extensions, directives, macro invocations, labels,
+registers, condition codes, numbers, strings and comments. Keep nested block
+comment state across lines; treat `LUA` through `ENDLUA` bodies as opaque code.
+This is lexical presentation, not assembler validation. Reuse the shared
+incremental line cache, including convergence after edits and invalidation on
+mode changes. Sources and their line endings remain unchanged on save.
+
+Tab inserts spaces up to mnemonic column 17, then operand column 25, then
+ordinary eight-column stops. Inside opaque Lua blocks use eight-column stops.
+Enter after a column-one label/code line starts the mnemonic field at column
+17; indented instruction lines retain their existing indentation. Blank,
+comment-only and Lua lines use ordinary whitespace continuation. Existing
+Justfile run/build commands remain the project workflow. This version has no
+Z80 language server, formatter or direct sjasmplus command integration.
+
 ## Explicit buffer modes — agreed 9 December 2026
 
 `:m <mode>` switches the active buffer's file-type mode. Only text buffers with

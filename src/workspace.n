@@ -117,8 +117,8 @@ impl DocumentEntry {
             on self.syntax != nil ||
                 self.nerd_syntax != nil ||
                 self.python_syntax != nil => self.release_syntax()
-            cache            := on self.c_syntax { current => current else => CSyntax { ... } }
-            observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
+            cache    :       = on self.c_syntax { current => current else => CSyntax { ... } }
+            observed :       = on self.text.line_changes { current => current else => LineChanges { ... } }
             prefix   : usize = 0
             suffix   : usize = 0
 
@@ -141,7 +141,8 @@ impl DocumentEntry {
         on self.file_mode() == FileMode.Json ||
             self.file_mode() == FileMode.Yaml ||
             self.file_mode() == FileMode.CSharp ||
-            self.file_mode() == FileMode.Xml => {
+            self.file_mode() == FileMode.Xml ||
+            self.file_mode() == FileMode.Z80 => {
             on self.python_syntax != nil ||
                 self.syntax != nil ||
                 self.c_syntax != nil ||
@@ -150,7 +151,7 @@ impl DocumentEntry {
                 current  => current
                 else     => LanguageSyntax { mode: self.file_mode() ... }
             }
-            observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
+            observed :       = on self.text.line_changes { current => current else => LineChanges { ... } }
             prefix   : usize = 0
             suffix   : usize = 0
 
@@ -174,8 +175,8 @@ impl DocumentEntry {
             on self.syntax != nil ||
                 self.c_syntax != nil ||
                 self.nerd_syntax != nil => self.release_syntax()
-            cache            := on self.python_syntax { current => current else => PythonSyntax { ... } }
-            observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
+            cache    :       = on self.python_syntax { current => current else => PythonSyntax { ... } }
+            observed :       = on self.text.line_changes { current => current else => LineChanges { ... } }
             prefix   : usize = 0
             suffix   : usize = 0
 
@@ -199,8 +200,8 @@ impl DocumentEntry {
             on self.syntax != nil ||
                 self.c_syntax != nil ||
                 self.python_syntax != nil => self.release_syntax()
-            cache            := on self.nerd_syntax { current => current else => NerdSyntax { ... } }
-            observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
+            cache    :       = on self.nerd_syntax { current => current else => NerdSyntax { ... } }
+            observed :       = on self.text.line_changes { current => current else => LineChanges { ... } }
             prefix   : usize = 0
             suffix   : usize = 0
 
@@ -227,8 +228,8 @@ impl DocumentEntry {
         on self.nerd_syntax != nil ||
             self.c_syntax != nil ||
             self.python_syntax != nil => self.release_syntax()
-        cache            := on self.syntax { current => current else => MarkdownSyntax { ... } }
-        observed         := on self.text.line_changes { current => current else => LineChanges { ... } }
+        cache    :       = on self.syntax { current => current else => MarkdownSyntax { ... } }
+        observed :       = on self.text.line_changes { current => current else => LineChanges { ... } }
         prefix   : usize = 0
         suffix   : usize = 0
 
@@ -475,7 +476,7 @@ impl Workspace {
             }
         }
         on self.views.count == 0 => return
-        id            := self.active_view().document_id
+        id    :       = self.active_view().document_id
         index : usize = 0
 
         for index < self.access_order.count &&
@@ -627,7 +628,7 @@ impl Workspace {
             on same_file && self.focus_document(index) => return
         }
         entry       : DocumentEntry
-        transferred                 := no
+        transferred :               = no
 
         defer on !transferred => entry.release()
         own(^entry.path, absolute)
@@ -756,9 +757,9 @@ impl Workspace {
         self.record_access()
         -- Terminals are runtime-only: map the surviving documents and views
         -- to the compact identities a restart will see.
-        dropped                := self.documents.count + self.views.count
-        documents              := scratch.alloc_array[usize](self.documents.count)
-        views                  := scratch.alloc_array[usize](self.views.count)
+        dropped        :       = self.documents.count + self.views.count
+        documents      :       = scratch.alloc_array[usize](self.documents.count)
+        views          :       = scratch.alloc_array[usize](self.views.count)
         kept_documents : usize = 0
         kept_views     : usize = 0
 
@@ -1028,7 +1029,7 @@ impl Workspace {
         on documents > ((reader.bytes.count - reader.offset) / 56).as(u64) => return "Invalid continuation document count"!
         for _ in [0 .. documents] {
             entry       : DocumentEntry
-            transferred                 := no
+            transferred :               = no
 
             defer on !transferred => entry.release()
             own(^entry.path, reader.text()?)
@@ -1397,7 +1398,7 @@ impl Workspace {
             }
         }
         self.access_order.resize_undefined_to(kept)
-        active         := self.surface.view_id
+        active :       = self.surface.view_id
         index  : usize = 0
 
         for index < self.views.count {
@@ -1594,7 +1595,8 @@ test {
             scratch : arena
             defer scratch.done()
             startup := cwd(^scratch)?
-            -- Outside any repository so the walk must fall back to the start.
+            -- Usually outside a repository; test sandboxes may supply an
+            -- ancestor Git marker above /tmp. Keep that legitimate root.
             root   := scratch.pr($"/tmp/me-project-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
             nested := scratch.pr($"{root}/repo/src/deep")
             loose  := scratch.pr($"{root}/loose/inner")
@@ -1637,7 +1639,10 @@ test {
             assert find_project_folder(^scratch, nested) == scratch.pr($"{root}/repo")
             assert find_project_folder(^scratch, scratch.pr($"{root}/repo")) == scratch.pr($"{root}/repo")
             assert find_project_folder(^scratch, linked) == scratch.pr($"{root}/linked")
-            assert find_project_folder(^scratch, loose) == loose
+            ancestor := find_project_folder(^scratch, root)
+            expected := on ancestor == root { yes => loose else => ancestor }
+
+            assert find_project_folder(^scratch, loose) == expected
             assert find_project_folder(^scratch, "/") == "/"
             -- ME's own checkout is a project.
             assert find_project_folder(^scratch, scratch.pr($"{startup}/src")) == startup
@@ -1686,7 +1691,7 @@ test {
             folder := scratch.pr($"_tmp/workspace-test-{syscall(SYS_GETPID, 0, 0, 0, 0, 0, 0)}")
             assert make_directory(^scratch, "_tmp")
             assert make_directory(^scratch, folder)
-            path                 := scratch.pr($"{folder}/snapshot")
+            path     :           = scratch.pr($"{folder}/snapshot")
             original : Workspace
 
             original.lock_fd = -1
@@ -2033,7 +2038,7 @@ on "linux" {
 test {
 
     assert_incremental_analysis :: fn (entry: ^DocumentEntry) -> usize {
-        analysed                   := entry.update_syntax()
+        analysed  :                = entry.update_syntax()
         reference : MarkdownSyntax
 
         defer reference.release()
@@ -2202,7 +2207,7 @@ test "optional Markdown metadata reuses stable lines and agrees with full analys
 test {
 
     assert_nerd_analysis :: fn (entry: ^DocumentEntry) -> usize {
-        analysed               := entry.update_syntax()
+        analysed  :            = entry.update_syntax()
         reference : NerdSyntax
 
         defer reference.release()
@@ -2259,8 +2264,8 @@ test {
         assert assert_nerd_analysis(^entry) == 1
         _ := entry.text.edit({ start: middle end: middle }, "\"\"\"")?
         assert assert_nerd_analysis(^entry) > 50
-        _            := entry.text.undo_edit()
-        _            := assert_nerd_analysis(^entry)
+        _    :       = entry.text.undo_edit()
+        _    :       = assert_nerd_analysis(^entry)
         seed : usize = 19
 
         for step in [0 .. 200] {
@@ -2528,7 +2533,7 @@ test "closing the last pane mounts an empty buffer and retains unsaved work" {
 test {
 
     assert_c_analysis :: fn (entry: ^DocumentEntry) -> usize {
-        analysed            := entry.update_syntax()
+        analysed  :         = entry.update_syntax()
         reference : CSyntax
 
         defer reference.release()
@@ -2585,8 +2590,8 @@ test {
         assert assert_c_analysis(^entry) == 1
         _ := entry.text.edit({ start: middle end: middle }, "/*")?
         assert assert_c_analysis(^entry) > 40
-        _            := entry.text.undo_edit()
-        _            := assert_c_analysis(^entry)
+        _    :       = entry.text.undo_edit()
+        _    :       = assert_c_analysis(^entry)
         seed : usize = 31
 
         for step in [0 .. 120] {
@@ -2769,4 +2774,65 @@ test "new language caches converge after multiline edits undo and mode changes" 
     own(^entry.path, "/source.n")
     _ := entry.update_syntax()
     assert entry.language_syntax == nil && entry.nerd_syntax != nil
+}
+
+test "Z80 incremental highlighting converges after nested-comment edits and mode changes" {
+    entry : DocumentEntry
+    defer entry.release()
+    own(^entry.path, "/project/defs.inc")
+    on entry.text.load("""
+    /* start
+        LD A,1
+    */
+        NEXTREG $07,A
+    """) {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert entry.update_syntax() == 5
+    assert entry.syntax_style(1, 4) == SyntaxStyle.Comment
+    retained : ^SyntaxSpan = nil
+    on entry.language_syntax {
+        cache => {
+            retained = cache.lines[3].spans.data
+        }
+
+        else => {
+            assert no
+        }
+    }
+    on entry.text.edit({ start: 0 end: 2 }, "  ") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    assert entry.update_syntax() == 3
+    assert entry.syntax_style(1, 4) == SyntaxStyle.Keyword
+    on entry.language_syntax {
+        cache => {
+            assert cache.lines[3].spans.data == retained
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert entry.update_syntax() == 0
+    _ := entry.text.undo_edit()
+    _ := entry.update_syntax()
+
+    assert entry.syntax_style(1, 4) == SyntaxStyle.Comment
+    entry.mode_override = FileMode.PlainText
+    _ := entry.update_syntax()
+    assert entry.language_syntax == nil
+    entry.mode_override = FileMode.Z80
+    _ := entry.update_syntax()
+    assert entry.language_syntax != nil
 }

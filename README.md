@@ -6,7 +6,7 @@ closes the focused pane and keeps its buffer open. Special reports use reusable
 names such as `*doctor*`. Tool discovery uses the editor's inherited PATH,
 including mise shims.
 
-See [Language tools and doctor](docs/languages.md) for JSON, YAML, C# and XML
+See [Language tools and doctor](docs/languages.md) for Z80/Z80N, JSON, YAML, C# and XML
 support, tool installation and `:doctor` reports.
 
 ME is a modal Linux and Windows terminal editor written in **Nerd**, using
@@ -18,7 +18,9 @@ language-server diagnostics, definitions, completion, hover and signatures, with
 rename and formatting where their tools support them; Space a (or Ctrl+.) offers the
 server's code actions (quick fixes and refactorings); C, Python and Markdown
 have highlighting modes, and XML has highlighting, tag-aware indentation and
-closing-tag completion with prettier formatting. Facets remain future work.
+closing-tag completion with prettier formatting. sjasmplus Z80/Z80N mode
+recognises `.s`, `.asm`, `.z80` and `.inc`, with highlighting and assembly-column
+Tab stops. Facets remain future work.
 
 ## Build and run
 
@@ -728,7 +730,7 @@ capability reporting, not detection of every terminal-specific protocol.
 | `:buffer N`       | Focus a retained document's view in the single pane                                                                                               |
 | `:kill`           | Kill active buffer and all its views; refuse unsaved work                                                                                         |
 | `:kill!`          | Kill active buffer and all its views, discarding unsaved work                                                                                     |
-| `:m [mode]`       | Show the active buffer's mode, or select `text`, `markdown`, `nerd`, `c`, `python`, `json`, `yaml`, `csharp` or `xml`; `auto` follows the filename again |
+| `:m [mode]`       | Show the active buffer's mode, or select `text`, `markdown`, `nerd`, `c`, `python`, `json`, `yaml`, `csharp`, `xml` or `z80`; `auto` follows the filename again |
 
 `:m` names are case-insensitive, with short forms `md`, `py`, `yml`, `cs` and
 `c#`. The selection replaces filename recognition for highlighting, indentation,

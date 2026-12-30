@@ -5,6 +5,24 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T113 — Add sjasmplus Z80/Z80N mode — done
+
+Matt agreed on 30 December 2026 to one combined Z80/Z80N sjasmplus mode:
+syntax highlighting, automatic `.s`, `.asm`, `.z80` and `.inc` recognition,
+and manual `:m z80` selection. Tab stops follow Odin: labels at column 1,
+mnemonics at 17 and operands at 25. Preserve the existing Justfile build/run
+workflow. Reuse incremental syntax/mode infrastructure, add regressions and
+follow the normal commit, push and installation workflow. Today's Nerd daily
+gate is recorded under T112 and must not be repeated.
+
+The combined mode is implemented, including case-insensitive extensions,
+persistent overrides, incremental nested-comment/Lua state, assembly field Tab
+stops and label newline indentation. All 432 native tests pass, along with the
+Z80 PTY scenario and read-only recognition of Odin's actual src/main.s. Type
+checks and debug/release builds pass. Source/line-ending fidelity and the
+existing Justfile commands are verified. Detailed evidence is in testing.md;
+PanelCraft refresh remains pending because its local server is offline.
+
 ## T112 — Keep Space leader working with keyboard lock states — done
 
 Matt reported on 30 December 2026 that launching ME from a folder containing

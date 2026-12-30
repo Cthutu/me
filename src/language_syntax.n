@@ -1,7 +1,9 @@
 use modes
 use syntax
+use z80
 
 pub LanguageState :: plex {
+    assembly         Z80State
     quote            u8
     verbatim         bool
     raw              usize
@@ -61,6 +63,13 @@ word_style :: fn (word: string, mode: FileMode) -> SyntaxStyle {
 lex_line :: fn (text  : string,
                 input : LanguageState,
                 mode  : FileMode) -> LanguageLine {
+    on mode == FileMode.Z80 => {
+        scanned := lex_z80(text, input.assembly)
+        output  := input
+
+        output.assembly = scanned.output
+        return LanguageLine { input output length: scanned.length spans: scanned.spans }
+    }
     on mode == FileMode.Xml => return lex_xml(text, input)
     line : LanguageLine
     line.input = input
@@ -311,7 +320,7 @@ lex_xml :: fn (text: string, input: LanguageState) -> LanguageLine {
     line.output = input
     line.length = text.count
     on line.length > 0 && text[line.length - 1] == '\r' => line.length -= 1
-    end              := line.length
+    end      :       = line.length
     position : usize = 0
 
     for position < end {
@@ -598,9 +607,9 @@ impl LanguageSyntax {
                           position : usize) -> SyntaxStyle {
         on line >= self.lines.count ||
             position >= self.lines[line].length => return SyntaxStyle.Text
-        spans         := self.lines[line].spans[..]
+        spans :       = self.lines[line].spans[..]
         lower : usize = 0
-        upper         := spans.count
+        upper :       = spans.count
 
         for lower < upper {
             middle := lower + (upper - lower) / 2
@@ -714,7 +723,7 @@ test "XML lexer styles tags attributes values references and multi-line comments
 }
 
 test "XML open-tag tracking skips closed, self-closing and commented tags" {
-    text               := "<Project>\n  <A x=\"<B>\"/>\n  <C>\n    <!-- <D> -->\n    <E></E>\n    <"
+    text   :           = "<Project>\n  <A x=\"<B>\"/>\n  <C>\n    <!-- <D> -->\n    <E></E>\n    <"
     starts : [..]usize
 
     defer starts.free()
@@ -736,7 +745,7 @@ test "XML open-tag tracking skips closed, self-closing and commented tags" {
             assert no
         }
     }
-    closed                  := "<a><b></a><"
+    closed :                = "<a><b></a><"
     lines  : [1]usize       = [0]
     other  : LanguageSyntax = { mode: FileMode.Xml ... }
 

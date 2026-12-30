@@ -1,0 +1,598 @@
+-- sjasmplus lexical rules. Opcode/directive names follow the assembler's
+-- documented vocabulary; this is source colouring, not an assembler/parser.
+use syntax
+
+pub Z80State :: plex {
+    comment_depth usize
+    lua           bool
+}
+
+pub Z80Line :: plex {
+    output Z80State
+    length usize
+    spans  [..]SyntaxSpan
+}
+
+impl Z80Line {
+
+    add :: fn (self: ^Self, start: usize, end: usize, style: SyntaxStyle) {
+        on end > start => self.spans.push({ start end style })
+    }
+
+}
+
+pub z80_equal :: fn (word: string, expected: string) -> bool {
+    on word.count != expected.count => return no
+    for index, byte in word {
+        lower := byte^
+        on lower >= 'A' && lower <= 'Z' => lower += 32
+        on lower != expected[index] => return no
+    }
+    return yes
+}
+
+pub z80_instruction :: fn (word: string) -> bool {
+    for expected in [
+    "adc",
+    "add",
+    "and",
+    "bit",
+    "break",
+    "brlc",
+    "bsla",
+    "bsra",
+    "bsrf",
+    "bsrl",
+    "call",
+    "ccf",
+    "cp",
+    "cpd",
+    "cpdr",
+    "cpi",
+    "cpir",
+    "cpl",
+    "daa",
+    "dec",
+    "di",
+    "djnz",
+    "ei",
+    "ex",
+    "exa",
+    "exd",
+    "exit",
+    "exx",
+    "halt",
+    "im",
+    "in",
+    "inc",
+    "ind",
+    "indr",
+    "inf",
+    "ini",
+    "inir",
+    "jp",
+    "jr",
+    "ld",
+    "ldd",
+    "lddr",
+    "lddrx",
+    "lddx",
+    "ldh",
+    "ldi",
+    "ldir",
+    "ldirx",
+    "ldix",
+    "ldpirx",
+    "ldws",
+    "mirror",
+    "mul",
+    "neg",
+    "nextreg",
+    "nop",
+    "or",
+    "otdr",
+    "otir",
+    "out",
+    "outd",
+    "outi",
+    "outinb",
+    "pixelad",
+    "pixeldn",
+    "pop",
+    "push",
+    "res",
+    "ret",
+    "reti",
+    "retn",
+    "rl",
+    "rla",
+    "rlc",
+    "rlca",
+    "rld",
+    "rr",
+    "rra",
+    "rrc",
+    "rrca",
+    "rrd",
+    "rst",
+    "sbc",
+    "scf",
+    "set",
+    "setae",
+    "sla",
+    "sli",
+    "sll",
+    "sra",
+    "srl",
+    "stop",
+    "sub",
+    "swap",
+    "swapnib",
+    "test",
+    "xor",
+] {
+        on z80_equal(word, expected^) => return yes
+    }
+    return no
+}
+
+pub z80_directive :: fn (word: string) -> bool {
+    for expected in [
+    "#line",
+    "abyte",
+    "abytec",
+    "abytez",
+    "align",
+    "assert",
+    "binary",
+    "block",
+    "bplist",
+    "byte",
+    "cspectmap",
+    "d24",
+    "db",
+    "dc",
+    "dd",
+    "defarray",
+    "defb",
+    "defd",
+    "defdevice",
+    "defg",
+    "defh",
+    "define",
+    "defl",
+    "defm",
+    "defp",
+    "defs",
+    "defw",
+    "dephase",
+    "device",
+    "dg",
+    "dh",
+    "disp",
+    "display",
+    "dm",
+    "dp",
+    "ds",
+    "dup",
+    "dw",
+    "dword",
+    "dz",
+    "edup",
+    "else",
+    "elseif",
+    "emptytap",
+    "emptytrd",
+    "encoding",
+    "end",
+    "endif",
+    "endlua",
+    "endm",
+    "endmacro",
+    "endmap",
+    "endmod",
+    "endmodule",
+    "endr",
+    "ends",
+    "endstruct",
+    "endt",
+    "endw",
+    "ent",
+    "equ",
+    "export",
+    "fpos",
+    "hex",
+    "hexend",
+    "hexout",
+    "if",
+    "ifdef",
+    "ifn",
+    "ifndef",
+    "ifnused",
+    "ifused",
+    "incbin",
+    "inchob",
+    "include",
+    "includelua",
+    "inctrd",
+    "insert",
+    "labelslist",
+    "lua",
+    "macro",
+    "map",
+    "mmu",
+    "module",
+    "opt",
+    "org",
+    "outend",
+    "output",
+    "page",
+    "phase",
+    "relocate_end",
+    "relocate_start",
+    "relocate_table",
+    "repeat",
+    "rept",
+    "save3dos",
+    "saveamsdos",
+    "savebin",
+    "savecdt",
+    "savecpcsna",
+    "savecpr",
+    "savedev",
+    "savehex",
+    "savehob",
+    "savenex",
+    "savesna",
+    "savetap",
+    "savetrd",
+    "setbp",
+    "setbreakpoint",
+    "shellexec",
+    "size",
+    "sldopt",
+    "slot",
+    "struct",
+    "tapend",
+    "tapout",
+    "textarea",
+    "undefine",
+    "unphase",
+    "while",
+    "winexec",
+    "word",
+] {
+        on z80_equal(word, expected^) => return yes
+    }
+    return no
+}
+
+pub z80_register :: fn (word: string) -> bool {
+    for expected in [
+    "a",
+    "af",
+    "b",
+    "bc",
+    "c",
+    "d",
+    "de",
+    "e",
+    "f",
+    "h",
+    "hl",
+    "i",
+    "ix",
+    "ixh",
+    "ixl",
+    "iy",
+    "iyh",
+    "iyl",
+    "l",
+    "m",
+    "nc",
+    "nz",
+    "p",
+    "pc",
+    "pe",
+    "po",
+    "r",
+    "sp",
+    "z",
+] {
+        on z80_equal(word, expected^) => return yes
+    }
+    return no
+}
+
+letter :: fn (byte: u8) => byte >= 128 || byte == '_' || byte >= 'a' && byte <= 'z' || byte >= 'A' && byte <= 'Z'
+
+digit :: fn (byte: u8) => byte >= '0' && byte <= '9'
+
+hex :: fn (byte: u8) => digit(byte) || byte >= 'a' && byte <= 'f' || byte >= 'A' && byte <= 'F'
+
+name_byte :: fn (byte: u8) => letter(byte) || digit(byte) || byte == '.' || byte == '!' || byte == '?' || byte == '#' || byte == '@'
+
+blank :: fn (byte: u8) => byte == ' ' || byte == '\t'
+
+pub z80_field_padding :: fn (column: usize) -> usize {
+    on column < 16 => return 16 - column
+    on column < 24 => return 24 - column
+    return 8 - column % 8
+}
+
+pub lex_z80 :: fn (text: string, input: Z80State) -> Z80Line {
+    line := Z80Line { output: input length: text.count ... }
+    on line.length > 0 && text[line.length - 1] == '\r' => line.length -= 1
+    end      :       = line.length
+    position : usize = 0
+
+    for position < end && blank(text[position]) {
+        position += 1
+    }
+    first := position
+    on input.lua => {
+        finish := position
+        for finish < end && name_byte(text[finish]) {
+            finish += 1
+        }
+        word := text[position..finish]
+        on z80_equal(word, "endlua") || z80_equal(word, ".endlua") {
+            yes => {
+                line.add(position, finish, SyntaxStyle.Keyword)
+                line.add(finish, end, SyntaxStyle.Code)
+                line.output.lua = no
+            }
+
+            else => line.add(0, end, SyntaxStyle.Code)
+        }
+        return line
+    }
+    operator_slot := yes
+    forced_label  := no
+
+    for position < end {
+        start := position
+        on line.output.comment_depth > 0 => {
+            for position < end {
+                on position + 1 < end &&
+                    text[position..position + 2] == "/*" => {
+                    line.output.comment_depth += 1
+                    position += 2
+                    again
+                }
+                on position + 1 < end &&
+                    text[position..position + 2] == "*/" => {
+                    line.output.comment_depth -= 1
+                    position += 2
+                    on line.output.comment_depth == 0 => break
+                    again
+                }
+                position += 1
+            }
+            line.add(start, position, SyntaxStyle.Comment)
+            again
+        }
+        byte := text[position]
+        on blank(byte) => {
+            position += 1
+            again
+        }
+        on byte == ';' ||
+            position + 1 < end && text[position..position + 2] == "//" => {
+            line.add(position, end, SyntaxStyle.Comment)
+            break
+        }
+        on position + 1 < end &&
+            text[position..position + 2] == "/*" => {
+            line.output.comment_depth = 1
+            position += 2
+            line.add(start, position, SyntaxStyle.Comment)
+            again
+        }
+        on byte == '"' ||
+            byte == '\'' => {
+            quote := byte
+
+            position += 1
+            for position < end {
+                current := text[position]
+
+                position += 1
+                on quote == '"' &&
+                    current == '\\' &&
+                    position < end => {
+                    position += 1
+                    again
+                }
+                on current == quote => {
+                    on quote == '\'' &&
+                        position < end &&
+                        text[position] == quote => {
+                        position += 1
+                        again
+                    }
+                    break
+                }
+            }
+            on position < end &&
+                (text[position] == 'Z' || text[position] == 'z' || text[position] == 'C' || text[position] == 'c') => position += 1
+            line.add(start, position, SyntaxStyle.String)
+            again
+        }
+        on digit(byte) ||
+            (byte == '$' || byte == '#') && position + 1 < end && hex(text[position + 1]) ||
+            byte == '%' && position + 1 < end && (text[position + 1] == '0' || text[position + 1] == '1') => {
+            position += 1
+            for position < end &&
+                (hex(text[position]) ||
+                    text[position] == 'x' ||
+                    text[position] == 'X' ||
+                    text[position] == 'h' ||
+                    text[position] == 'H' ||
+                    text[position] == 'o' ||
+                    text[position] == 'O' ||
+                    text[position] == 'q' ||
+                    text[position] == 'Q' ||
+                    text[position] == '_' ||
+                    text[position] == '\'' ||
+                    text[position] == '.') {
+                position += 1
+            }
+            style := on start == 0 && position < end && text[position] == ':' {
+                yes   => SyntaxStyle.Marker
+                else  => SyntaxStyle.Number
+            }
+            line.add(start, position, style)
+            operator_slot = no
+            again
+        }
+        on letter(byte) ||
+            byte == '.' ||
+            byte == '@' ||
+            byte == '#' => {
+            position += 1
+            for position < end && name_byte(text[position]) {
+                position += 1
+            }
+            word := text[start..position]
+            directive := on word.count > 1 && word[0] == '.' {
+                yes   => z80_directive(word[1..])
+                else  => z80_directive(word)
+            }
+            known := z80_instruction(word) || directive
+            tail  := position
+
+            on tail + 1 < end &&
+                text[tail] == '+' &&
+                (digit(text[tail + 1]) || text[tail + 1] == '*') => tail += 2
+            colon := tail < end && text[tail] == ':'
+            label := forced_label || start == 0 && (!known || colon) || operator_slot && !known && colon
+
+            forced_label = no
+            style := SyntaxStyle.Text
+
+            on {
+                label => {
+                    style         = SyntaxStyle.Marker
+                    operator_slot = yes
+                }
+                operator_slot => {
+                    style         = SyntaxStyle.Keyword
+                    operator_slot = no
+                    on z80_equal(word, "lua") ||
+                        z80_equal(word, ".lua") => line.output.lua = yes
+                }
+                z80_register(word) => {
+                    style = SyntaxStyle.Type
+                    on position < end && text[position] == '\'' => position += 1
+                }
+                z80_equal(word, "high") || z80_equal(word, "low") || z80_equal(word, "not") || z80_equal(word, "mod") || z80_equal(word, "shl") || z80_equal(word, "shr") || z80_equal(word, "and") || z80_equal(word, "or") || z80_equal(word, "xor") || z80_equal(word, "sizeof") => style = SyntaxStyle.Operator
+                else => {
+                }
+            }
+            line.add(start, position, style)
+            again
+        }
+        position += 1
+        on byte == ':' => operator_slot = yes
+        on byte == '>' &&
+            start == first => {
+            operator_slot = yes
+            forced_label  = yes
+        }
+        line.add(start,
+                 position,
+                 on byte == '$' { yes => SyntaxStyle.Literal else => SyntaxStyle.Operator })
+    }
+    return line
+}
+
+test {
+
+    z80_style :: fn (text: string, token: string, expected: SyntaxStyle) {
+        line := lex_z80(text, Z80State { ... })
+        defer line.spans.free()
+        start : usize = 0
+        for start + token.count <= text.count &&
+            text[start..start + token.count] != token {
+            start += 1
+        }
+        assert start + token.count <= text.count, token
+        for position in [start .. start + token.count] {
+            found := no
+            for span in line.spans {
+                on span.start <= position &&
+                    position < span.end => {
+                    assert span.style == expected, token
+                    found = yes
+                }
+            }
+            assert found, token
+        }
+    }
+
+}
+
+test "Z80 sjasmplus colours instructions registers labels directives and macro fields" {
+    z80_style("    LD A,$2A", "LD", SyntaxStyle.Keyword)
+    z80_style("    LD A,$2A", "A", SyntaxStyle.Type)
+    z80_style("    EX AF,AF' ; alternate", "AF'", SyntaxStyle.Type)
+    z80_style(".local:    jr nz,.local", ".local", SyntaxStyle.Marker)
+    z80_style("patch+*: ld a,0", "patch", SyntaxStyle.Marker)
+    z80_style("const EQU $8000", "EQU", SyntaxStyle.Keyword)
+    z80_style("    nop:inc a", "nop", SyntaxStyle.Keyword)
+    z80_style("    nop:inc a", "inc", SyntaxStyle.Keyword)
+    z80_style("    DrawThing a", "DrawThing", SyntaxStyle.Keyword)
+    z80_style("    >local: nop", "local", SyntaxStyle.Marker)
+    for word in ["MUL", "nextreg", "SWAPNIB", "ldirx", "PIXELAD", "bsla", "test", "ldpirx"] {
+        text : arena
+        defer text.done()
+        z80_style(text.pr($"    {word^} a"), word^, SyntaxStyle.Keyword)
+    }
+}
+
+test "Z80 sjasmplus numbers strings and comments retain literal boundaries" {
+    for number in [
+    "$2a",
+    "#FF",
+    "%11'00",
+    "0x2A",
+    "0b1010",
+    "0q17",
+    "12d",
+    "0F"
+        +"Eh",
+    "17o",
+    "1_024",
+] {
+        scratch : arena
+        defer scratch.done()
+        z80_style(scratch.pr($"    db {number^}"), number^, SyntaxStyle.Number)
+    }
+    z80_style("    db 'isn''t'", "'isn''t'", SyntaxStyle.String)
+    z80_style("    db \"a;/*b*/\"Z ; rest", "\"a;/*b*/\"Z", SyntaxStyle.String)
+    z80_style("    db 0 // tail", "// tail", SyntaxStyle.Comment)
+    first := lex_z80("/* outer /* inner", { ... })
+    defer first.spans.free()
+    assert first.output.comment_depth == 2
+    second := lex_z80("*/ outer */ LD A,1", first.output)
+    defer second.spans.free()
+    assert second.output.comment_depth == 0
+    assert second.spans[second.spans.count - 1].style == SyntaxStyle.Number
+    assert z80_field_padding(0) == 16 && z80_field_padding(16) == 8 && z80_field_padding(24) == 8 && z80_field_padding(18) == 6
+}
+
+test "Z80 sjasmplus Lua regions remain opaque and stop at ENDLUA" {
+    first := lex_z80("    LUA ALLPASS", { ... })
+    defer first.spans.free()
+    assert first.output.lua
+    body := lex_z80("print('nextreg ; /*')", first.output)
+    defer body.spans.free()
+    assert body.output.lua && body.spans.count == 1 && body.spans[0].style == SyntaxStyle.Code
+    last := lex_z80("    ENDLUA", body.output)
+    defer last.spans.free()
+    assert !last.output.lua && last.spans[0].style == SyntaxStyle.Keyword
+    operand := lex_z80("    ld hl,lua", { ... })
+    defer operand.spans.free()
+    assert !operand.output.lua
+}

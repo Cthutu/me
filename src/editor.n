@@ -34,6 +34,7 @@ use nerd_lsp
 use nerd_syntax
 use output_locations
 use tool_process
+use z80
 
 on "linux" {
 
@@ -3870,6 +3871,20 @@ impl Editor {
         on mode != FileMode.PlainText => {
             _ := entry.update_syntax()
         }
+        on mode == FileMode.Z80 &&
+            !above &&
+            base.count == 0 => {
+            on entry.language_syntax => [cache] {
+                for span in cache.lines[line].spans {
+                    on span.start >= limit - line_start => break
+                    on span.style != SyntaxStyle.Comment &&
+                        span.style != SyntaxStyle.Code => {
+                        prefix = "                "
+                        break
+                    }
+                }
+            }
+        }
         on mode == FileMode.Markdown &&
             entry.syntax_style(line, base.count) != SyntaxStyle.Code => {
             plan := markdown_indent(scratch,
@@ -4031,6 +4046,7 @@ impl Editor {
         entry := self.workspace.active_document()
         doc   := ^entry.text
 
+        on entry.file_mode() == FileMode.Z80 => return line
         on entry.file_mode() != FileMode.PlainText => {
             _ := entry.update_syntax()
         }
@@ -5355,8 +5371,21 @@ impl Editor {
             Tab => {
                 on view.state != Interaction.Insert => return "Tab is only "
                     +"available in Insert"!
-                spaces := "        "
-                on view.replace_selection(doc, spaces[..self.indent_width()]) {
+                spaces := "                "
+                width  := self.indent_width()
+
+                on entry.file_mode() == FileMode.Z80 => {
+                    column := display_column(doc.text(),
+                                             doc.line_start(doc.line_at(view.selection.active)),
+                                             view.selection.active)
+
+                    width = z80_field_padding(column)
+                    _ := entry.update_syntax()
+                    on entry.language_syntax => [cache] {
+                        on cache.lines[doc.line_at(view.selection.active)].input.assembly.lua => width = 8 - column % 8
+                    }
+                }
+                on view.replace_selection(doc, spaces[..width]) {
                     _success => {
                     }
 
@@ -14328,4 +14357,52 @@ test "XML Enter indents after start tags and typing </ closes the open element" 
     view.selection.collapse(13)
     type(^editor, ^scratch, "/")
     assert entry.text.text() == "<!-- <x> --></"
+}
+
+test "Z80 Tab uses Odin columns and newline after a label enters the mnemonic field" {
+    scratch : arena
+    defer scratch.done()
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    editor.workspace.add_empty()
+    entry := editor.workspace.active_document()
+    own(^entry.path, "/main.s")
+    view := ^editor.workspace.active_view().interaction
+    view.state = Interaction.Insert
+    on exercise_z80_columns(^editor, ^scratch) {
+        _ok => {
+        }
+
+        error! => {
+            assert no, error
+        }
+    }
+}
+
+test {
+
+    exercise_z80_columns :: fn (editor: ^Editor, scratch: ^arena) -> void\string {
+        entry := editor.workspace.active_document()
+        view  := ^editor.workspace.active_view().interaction
+
+        editor.execute(scratch, Command.InsertText("start:"))?
+        editor.execute(scratch, Command.InsertText("\n"))?
+        assert entry.text.text() == "start:\n                " && view.selection.active == 23
+        editor.execute(scratch, Command.InsertText("ld"))?
+        editor.execute(scratch, Command.Tab)?
+        assert view.selection.active - entry.text.line_start(1) == 24
+        editor.execute(scratch, Command.InsertText("a,$07"))?
+        editor.execute(scratch, Command.InsertText("\n"))?
+        assert view.selection.active - entry.text.line_start(2) == 16
+        editor.execute(scratch, Command.Undo)?
+        assert entry.text.lines.count == 2
+        editor.execute(scratch, Command.Redo)?
+        assert entry.text.lines.count == 3
+        view.state = Interaction.Insert
+        view.place(^entry.text, 0, no)
+        editor.execute(scratch, Command.Tab)?
+        assert entry.text.text().starts_with("                start:")
+    }
+
 }

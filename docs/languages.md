@@ -1,5 +1,24 @@
 # Language tools and doctor
 
+## sjasmplus Z80/Z80N
+
+Assembly files ending in `.s`, `.asm`, `.z80` or `.inc` automatically use the
+combined Z80/Z80N mode, including uppercase extensions. Use `:m z80` for other
+filenames or `:m text` to override an assembly-looking filename; `:m auto`
+restores automatic recognition. The selection survives editor continuation.
+
+Instructions (including Z80N), directives, macro calls, labels, registers,
+condition codes, numeric literals, strings and comments are coloured. Nested
+`/* ... */` comments are tracked across lines; embedded `LUA` blocks remain
+opaque until `ENDLUA`. Highlighting does not validate assembler syntax.
+
+Tab inserts spaces to column 17 for mnemonics, then 25 for operands, then
+continues at eight-column stops. Enter after a column-one label starts at
+column 17; existing instruction indentation is preserved. Lua uses ordinary
+eight-column stops. F5/F7 continue using the project's `just run` / `just build`
+recipes. No Z80 formatter or language server is launched, and saves preserve
+source bytes and line endings apart from your edits.
+
 JSON (`.json`), YAML (`.yaml`/`.yml`) and C# (`.cs`/`.csx`) have incremental
 lexical highlighting. JSON/YAML default to two-space indentation, C# to four.
 JSON/C# use paired-brace indentation and string/comment-aware brace matching;

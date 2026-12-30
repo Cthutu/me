@@ -1,5 +1,15 @@
 # MS1 progress
 
+## T113 — sjasmplus Z80/Z80N mode — 30 December 2026
+
+The combined mode recognises `.s`, `.asm`, `.z80` and `.inc` automatically and
+supports persistent `:m z80` overrides. Incremental highlighting covers assembly
+vocabulary, labels, operands, strings, nested comments and opaque Lua blocks.
+Tab uses columns 17/25 followed by eight-column stops; Enter after a column-one
+label starts the mnemonic field. Existing Justfile commands remain available.
+There is no formatter or language server for this mode. See languages.md for
+usage and testing.md for verification scope.
+
 ## T112 — Space leader with Num Lock — 30 December 2026
 
 Space Space now works with enhanced keyboard reports carrying Caps Lock or

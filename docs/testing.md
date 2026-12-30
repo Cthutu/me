@@ -1,5 +1,31 @@
 # Test cadence
 
+## T113 — sjasmplus Z80/Z80N — 30 December 2026 (Linux)
+
+Formatting, Python syntax checks, `just check`, debug and release builds pass.
+`just test` passes **432 native tests**. Native coverage adds mode recognition and continuation-code checks, lexical
+vocabulary/number/string/comment/Lua checks, incremental comment-state
+convergence with suffix allocation reuse, mode switching, Tab columns, label
+newline indentation and undo/redo.
+
+The `z80_mode` PTY scenario passes: all four automatic suffixes and uppercase
+`.INC`, CRLF-preserving saves without a formatter, columns 17/25, newline
+indentation, manual text/Z80 selection, continuation restoration and `:m auto`,
+plus F5/F7 through a temporary Justfile. A separate isolated session opens the
+actual Odin `src/main.s` in Z80 mode and verifies unchanged bytes; no project
+build or run is invoked. No Windows runtime check was performed.
+
+The first full native run stopped at an existing project-root assertion because
+the test environment supplies an ancestor `/tmp/.git` marker. The native fixture
+now respects a legitimate ancestor root, matching T112's PTY fixture adjustment;
+production discovery behaviour is unchanged. PanelCraft's local server refuses
+connections, so its existing task panel could not be refreshed.
+
+Today's Nerd daily gate is recorded under T112 and was not repeated. This is
+the second implementation round since T111's broad terminal baseline; terminal
+checks stay focussed, while native checks are broadened for the new mode/cache
+integration.
+
 ## T112 — Project picker with lock-state reports — 30 December 2026 (Linux)
 
 An isolated session of the installed editor in the actual
