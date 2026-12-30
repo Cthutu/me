@@ -622,9 +622,10 @@ The `*terminal*` buffer starts in Insert, where keys, Alt combinations and paste
 go to the shell and the caret sits on its cursor. **Escape** returns to Normal,
 where the transcript (scrollback and screen) is read-only text to navigate,
 search, select and copy; **i**/**a** return the caret to the shell's cursor and
-**p** pastes ME's clipboard into the shell. **Ctrl+D** also reaches the shell
-from Normal, retaining that mode and the transcript caret; at an empty bash
-prompt it exits. Prompts and pending editor commands keep input ownership.
+**p** pastes ME's clipboard into the shell. **Ctrl+C** interrupts the foreground
+command from Normal, retaining that mode and the transcript caret. **Ctrl+D**
+also reaches the shell from Normal; at an empty bash prompt it exits. Prompts
+and pending editor commands keep input ownership.
 Colours, cursor movement, clearing,
 resizing and scrollback suit shells; full-screen programs may render poorly.
 When the shell exits its pane and buffer close. Terminals are not saved and are

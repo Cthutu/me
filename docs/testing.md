@@ -1,5 +1,28 @@
 # Test cadence
 
+## T117 — Normal shell Ctrl+C — 30 December 2026 (Linux)
+
+Formatting, Python syntax checks, `just check`, debug and release builds pass.
+The focussed `Normal terminal Ctrl` native test passes for both ETX and EOT.
+It uses a non-blocking pipe to verify one byte for an enhanced press with paired
+text, ignored release and a separate legacy event. Both controls preserve
+Normal caret/selection, respect prompts/pickers/panels/pending yanks, and retain
+Insert forwarding and closed-shell rejection.
+
+Both `normal_shell_interrupt` and `normal_shell_eof` PTY scenarios pass. Legacy
+Ctrl+C and enhanced CSI-u Ctrl+C interrupt an actual `sleep 30` from Normal;
+bash reports status 130 within eight seconds, remains usable, and subsequently
+exits through Normal Ctrl+D. The view stays Normal until the test deliberately
+enters Insert to inspect the command's status. Ordinary text Ctrl+C leaves the
+file unchanged. Existing Ctrl+D prompt ownership, foreground-read/EOF handling
+and text-buffer duplication are also rechecked.
+
+This small extension shares T115's existing ownership/transport path. T116/T115's
+436-test native and four-scenario PTY baseline remains recorded below; broad
+suites were not repeated. Today's Nerd daily gate remains T112's result, with
+no Nerd changes. Windows execution was not tested. PanelCraft's local server
+still refuses connections, so its existing task panel refresh remains pending.
+
 ## T116/T115 — Whole-line yanks and Normal shell EOF — 30 December 2026 (Linux)
 
 Formatting, Python syntax checks, `just check`, debug and release builds pass.

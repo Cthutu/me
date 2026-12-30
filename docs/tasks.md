@@ -5,6 +5,23 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T117 — Interrupt the shell with Ctrl+C from Normal — done
+
+Matt asked on 30 December 2026 for Ctrl+C in a Normal shell view to interrupt
+the running command without entering Insert. Forward ETX through the existing
+shell transport, retaining Normal mode, caret and selection. Share Ctrl+D's
+modal/pending-command ownership and event suppression; preserve Insert and
+text-buffer input. Add native and real-shell PTY regressions, then follow the
+normal commit, push and installation workflow. Today's Nerd gate is already
+recorded under T112; do not repeat it.
+
+Normal Ctrl+C now shares Ctrl+D's guarded shell-control path. The expanded
+native pipe test and both real-shell interrupt/EOF PTY scenarios pass: legacy
+and enhanced Ctrl+C interrupt a foreground sleep with status 130, retain Normal
+and leave bash usable. Type checks and debug/release builds pass. Existing
+Ctrl+D, text-buffer bindings and Insert forwarding are verified. See testing.md;
+PanelCraft refresh is blocked by its offline local server.
+
 ## T116 — Add whole-line yy and counted yanks — done
 
 Matt asked on 30 December 2026 for Normal `yy` and `<num>yy` to yank whole

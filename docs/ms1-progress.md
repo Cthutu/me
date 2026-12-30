@@ -1,5 +1,13 @@
 # MS1 progress
 
+## T117 — Normal shell interrupt — 30 December 2026
+
+Normal-mode Ctrl+C now sends ETX alongside Ctrl+D's EOT through the shell
+transport. Both retain transcript navigation and share modal/pending-command
+ownership and key/character suppression. Insert input and ordinary text buffers
+keep their previous behaviour. Native pipe and real-shell PTY evidence is
+recorded in testing.md.
+
 ## T116/T115 — Whole-line yanks and Normal shell EOF — 30 December 2026
 
 `yy` and counted forms copy complete lines using the existing typed clipboard

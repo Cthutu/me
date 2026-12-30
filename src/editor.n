@@ -791,10 +791,10 @@ impl Editor {
         return self.terminal_ready() && self.workspace.active_view().interaction.state == Interaction.Insert
     }
 
-    -- Normal Ctrl+D is the one direct shell-input shortcut. Pending editor
-    -- commands keep ownership, and sending EOF does not move the transcript caret.
-    terminal_eof :: fn (self: ^Self) -> bool {
-        on !self.terminal_ready() => return no
+    -- Normal shell controls preserve transcript navigation. Pending editor
+    -- commands keep ownership; the pty applies the foreground command's settings.
+    terminal_control :: fn (self: ^Self, byte: u8) -> bool {
+        on (byte != 3 && byte != 4) || !self.terminal_ready() => return no
         view := self.workspace.active_view()
         on view.interaction.state != Interaction.Normal ||
             view.keyboard.count > 0 ||
@@ -804,7 +804,8 @@ impl Editor {
             view.keyboard.replace_pending ||
             view.keyboard.goto_pending ||
             view.keyboard.viewport_pending => return no
-        self.shell.send("\x04".as([]u8))
+        bytes := [byte]
+        self.shell.send(bytes[..])
         return yes
     }
 
@@ -6293,9 +6294,9 @@ impl Editor {
             return
         }
         on key.action != TermKeyAction.Release &&
-            key.scan_code == TermScanCode.D &&
+            (key.scan_code == TermScanCode.C || key.scan_code == TermScanCode.D) &&
             key.modifiers == TERM_MOD_CONTROL &&
-            self.terminal_eof() => {
+            self.terminal_control(on key.scan_code == TermScanCode.C { yes => 3 else => 4 }) => {
             self.suppress_character = key.character != nil
             return
         }
@@ -6828,7 +6829,8 @@ impl Editor {
             }
             return
         }
-        on rune == 4 && self.terminal_eof() => return
+        on (rune == 3 || rune == 4) &&
+            self.terminal_control(rune.as(u8)) => return
         on rune == 27 &&
             self.assist_ui.kind != 0 &&
             self.dismiss_assistance() => return
@@ -14405,70 +14407,74 @@ test "XML Enter indents after start tags and typing </ closes the open element" 
 
 on "linux" {
 
-    test "Normal terminal Ctrl+D sends one EOF per event and respects modal ownership" {
-        scratch : arena
-        defer scratch.done()
-        editor : Editor
-        editor.workspace.lock_fd = -1
-        defer editor.release()
-        editor.workspace.add_empty()
-        editor.workspace.active_document().terminal_mode = yes
-        on editor.workspace.active_document().text.load("""
+    test "Normal terminal Ctrl+C and Ctrl+D send one control byte per event and respect modal ownership" {
+        for code in [3.as(u32), 4] {
+            control :       = code^
+            scratch : arena
+
+            defer scratch.done()
+            editor : Editor
+            editor.workspace.lock_fd = -1
+            defer editor.release()
+            editor.workspace.add_empty()
+            editor.workspace.active_document().terminal_mode = yes
+            on editor.workspace.active_document().text.load("""
     log
     """) {
-            _ok => {
-            }
+                _ok => {
+                }
 
-            _error! => {
-                assert no
+                _error! => {
+                    assert no
+                }
             }
+            view := ^editor.workspace.active_view().interaction
+            view.selection = { anchor: 1 active: 2 ... }
+            descriptors : [2]i32
+            -- Linux O_NONBLOCK is not exported by os.linux.
+            nonblocking :: 2048
+
+            assert sys_pipe2(descriptors.data, O_CLOEXEC | nonblocking) == 0
+            defer _ := sys_close(descriptors[0])
+            -- The write side stands in for the pty without starting a child.
+            editor.shell.pty.master = descriptors[1]
+            editor.shell.pty.running = yes
+            editor.shell.open = yes
+            event := TermKeyEvent { scan_code: on control == 3 { yes => TermScanCode.C else => TermScanCode.D } action: Press character: control modifiers: TERM_MOD_CONTROL | TERM_MOD_NUM_LOCK | TERM_MOD_CAPS_LOCK ... }
+            editor.key(^scratch, event)
+            editor.character(^scratch, control)
+            event.action = TermKeyAction.Release
+            editor.key(^scratch, event)
+            editor.character(^scratch, control)
+            bytes : [8]u8
+            assert sys_read(descriptors[0], bytes.data.as(^void), bytes.count) == 2
+            assert bytes[0] == control.as(u8) && bytes[1] == control.as(u8) && view.state == Interaction.Normal
+            assert view.selection.active == 2 && view.selection.anchor == 1
+            editor.prompt_kind = ':'.as(u32)
+            assert !editor.terminal_control(control.as(u8))
+            editor.prompt_kind = 0
+            editor.picker.active = yes
+            assert !editor.terminal_control(control.as(u8))
+            editor.picker.active = no
+            editor.leader = yes
+            assert !editor.terminal_control(control.as(u8))
+            editor.leader = no
+            editor.lsp_issues = yes
+            assert !editor.terminal_control(control.as(u8))
+            editor.lsp_issues = no
+            editor.workspace.active_view().keyboard.yank_count = 1
+            editor.character(^scratch, control)
+            assert editor.workspace.active_view().keyboard.yank_count == 0
+            assert sys_read(descriptors[0], bytes.data.as(^void), bytes.count) < 0
+            view.state = Interaction.Insert
+            event.action = TermKeyAction.Press
+            editor.key(^scratch, event)
+            editor.character(^scratch, control)
+            assert sys_read(descriptors[0], bytes.data.as(^void), bytes.count) == 1
+            assert bytes[0] == control.as(u8) && view.state == Interaction.Insert
+            editor.shell.open = no
+            assert !editor.terminal_control(control.as(u8))
         }
-        view := ^editor.workspace.active_view().interaction
-        view.selection = { anchor: 1 active: 2 ... }
-        descriptors : [2]i32
-        nonblocking          :: 2048  -- Linux O_NONBLOCK is not exported by
-                                      --     os.linux.
-
-        assert sys_pipe2(descriptors.data, O_CLOEXEC | nonblocking) == 0
-        defer _ := sys_close(descriptors[0])
-        -- The write side stands in for the pty without starting a child.
-        editor.shell.pty.master = descriptors[1]
-        editor.shell.pty.running = yes
-        editor.shell.open = yes
-        event := TermKeyEvent { scan_code: D action: Press character: 4.as(u32) modifiers: TERM_MOD_CONTROL | TERM_MOD_NUM_LOCK | TERM_MOD_CAPS_LOCK ... }
-        editor.key(^scratch, event)
-        editor.character(^scratch, 4)
-        event.action = TermKeyAction.Release
-        editor.key(^scratch, event)
-        editor.character(^scratch, 4)
-        bytes : [8]u8
-        assert sys_read(descriptors[0], bytes.data.as(^void), bytes.count) == 2
-        assert bytes[0] == 4 && bytes[1] == 4 && view.state == Interaction.Normal
-        assert view.selection.active == 2 && view.selection.anchor == 1
-        editor.prompt_kind = ':'.as(u32)
-        assert !editor.terminal_eof()
-        editor.prompt_kind = 0
-        editor.picker.active = yes
-        assert !editor.terminal_eof()
-        editor.picker.active = no
-        editor.leader = yes
-        assert !editor.terminal_eof()
-        editor.leader = no
-        editor.lsp_issues = yes
-        assert !editor.terminal_eof()
-        editor.lsp_issues = no
-        editor.workspace.active_view().keyboard.yank_count = 1
-        editor.character(^scratch, 4)
-        assert editor.workspace.active_view().keyboard.yank_count == 0
-        assert sys_read(descriptors[0], bytes.data.as(^void), bytes.count) < 0
-        view.state = Interaction.Insert
-        event.action = TermKeyAction.Press
-        editor.key(^scratch, event)
-        editor.character(^scratch, 4)
-        assert sys_read(descriptors[0], bytes.data.as(^void), bytes.count) == 1
-        assert bytes[0] == 4 && view.state == Interaction.Insert
-        editor.shell.open = no
-        assert !editor.terminal_eof()
     }
 
 }

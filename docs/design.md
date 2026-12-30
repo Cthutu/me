@@ -1,5 +1,16 @@
 # ME design
 
+## Normal shell Ctrl+C — agreed 30 December 2026 (T117)
+
+Ctrl+C in an unblocked Normal terminal view sends ETX through the existing pty
+transport, allowing the foreground command's normal terminal settings to deliver
+an interrupt. Keep Normal mode, transcript caret and selection. Share Ctrl+D's
+ownership checks and legacy/enhanced event suppression: prompts, pickers,
+panels and pending editor commands must keep their input, and paired text or
+release reports must not send a second control byte. Insert shell input and
+text-buffer bindings retain their existing behaviour. This extends T115's
+Normal shell control shortcuts without introducing a process-kill command.
+
 ## Whole-line yanks — agreed 30 December 2026 (T116)
 
 Normal `yy` copies the caret's whole line; a leading count, such as `3yy`,
