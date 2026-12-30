@@ -152,6 +152,7 @@ these letters remain literal text in Insert and prompts.
 | F4 / Shift+F4                       | Open the next / previous file location from the last Output (Tab/Enter or click inside the panel)                                                                               |
 | `v`                                 | Select the current line; repeat to extend; switch an existing selection to line units                                                                                           |
 | `y` / `x` / `p`                     | Copy / cut / paste using the typed clipboard (copy/cut also export to the system clipboard); `y` clears the selection and reports how many characters it copied; `x` without selection cuts one grapheme              |
+| `yy` / `3yy`                        | Yank the whole current line / three lines, clamping at EOF; `vy` still works and selected `y` copies immediately |
 | `c` / `cc`                          | Change a selection / current line and enter Insert; line changes retain indentation and the line ending                                                                         |
 | `r` then a character / `3rx`        | Replace the grapheme under the cursor / three graphemes, as one undoable, recordable edit; Enter splits the line, Escape cancels, and a count past the line end changes nothing |
 | `r` with a selection                | Replace every grapheme in the selection, keeping its line breaks; Enter replaces the selection with one line break                                                              |
@@ -621,7 +622,10 @@ The `*terminal*` buffer starts in Insert, where keys, Alt combinations and paste
 go to the shell and the caret sits on its cursor. **Escape** returns to Normal,
 where the transcript (scrollback and screen) is read-only text to navigate,
 search, select and copy; **i**/**a** return the caret to the shell's cursor and
-**p** pastes ME's clipboard into the shell. Colours, cursor movement, clearing,
+**p** pastes ME's clipboard into the shell. **Ctrl+D** also reaches the shell
+from Normal, retaining that mode and the transcript caret; at an empty bash
+prompt it exits. Prompts and pending editor commands keep input ownership.
+Colours, cursor movement, clearing,
 resizing and scrollback suit shells; full-screen programs may render poorly.
 When the shell exits its pane and buffer close. Terminals are not saved and are
 not restored by continuation; `:m` and saving refuse.

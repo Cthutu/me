@@ -51,6 +51,7 @@ pub recordable :: fn (command: Command) -> bool {
         NextWordInstance(_),
         MatchBrace,
         Copy,
+        CopyLines(_),
         Cut,
         Paste,
         PasteText(_),
@@ -245,6 +246,7 @@ impl RepeatRecording {
                 ReplaceCharacters { count: _, rune: _ }     => 23
                 Reflow                                      => 24
                 DeleteWordForward                           => 25
+                CopyLines(_)                                => 26
                 else                                        => 0
             }
             first  : u64 = 0
@@ -277,6 +279,7 @@ impl RepeatRecording {
                 DeleteLines(value)       => first = value.as(u64)
                 SelectWord(value)        => first = value.as(u64)
                 SelectLine(value)        => first = value.as(u64)
+                CopyLines(value)         => first = value.as(u64)
                 NextWordInstance(value)  => first = value.as(u64)
 
                 else => {
@@ -325,6 +328,7 @@ impl RepeatRecording {
                 +"recording direction"!
             on tag == 23 &&
                 (first == 0 || second > 0x10ffff || !replaceable_rune(second.as(u32))) => return "Invalid recording replacement"!
+            on tag == 26 && first == 0 => return "Invalid recording yank count"!
             on tag == 3 &&
                 first != 'i'.as(u64) &&
                 first != 'a'.as(u64) &&
@@ -359,6 +363,7 @@ impl RepeatRecording {
                 23    => Command.ReplaceCharacters { count: first.as(usize) rune: second.as(u32) }
                 24    => Command.Reflow
                 25    => Command.DeleteWordForward
+                26    => Command.CopyLines(first.as(usize))
                 else  => return "Unknown recording action"!
             }
             loaded.append(command, 0, 0)
@@ -492,6 +497,7 @@ test "recording codec round trips every supported command and byte filenames" {
         Command.ChangeLine,
         Command.ReplaceCharacters { count : 3 rune : 0x1f469 },
         Command.ReplaceCharacters { count : 1 rune : 10 },
+        Command.CopyLines(3),
     ]
     for command in commands {
         recording.append(command^, 0, 0)

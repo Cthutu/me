@@ -1,5 +1,14 @@
 # MS1 progress
 
+## T116/T115 — Whole-line yanks and Normal shell EOF — 30 December 2026
+
+`yy` and counted forms copy complete lines using the existing typed clipboard
+and system export path; selected y and vy retain their behaviour. Pending yanks
+cancel cleanly, and the positive line count survives saved macro round trips.
+Ctrl+D in a Normal shell view sends one EOT without changing its caret or mode;
+modal interactions retain input, and ordinary text duplication stays unchanged.
+Native and real-shell PTY coverage is recorded in testing.md.
+
 ## T114 — Linux system clipboard export — 30 December 2026
 
 Interactive Linux yanks/cuts now send OSC 52 clipboard writes through std.term.

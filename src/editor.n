@@ -781,11 +781,31 @@ impl Editor {
         }
     }
 
-    -- Typing reaches the shell only from an Insert-mode terminal view with no
-    -- prompt, picker or other modal interaction open.
-    pub terminal_input :: fn (self: ^Self) -> bool {
+    terminal_ready :: fn (self: ^Self) -> bool {
         on self.workspace.views.count == 0 => return no
-        return self.shell.open && self.workspace.active_document().terminal_mode && self.workspace.active_view().interaction.state == Interaction.Insert && self.prompt_kind == 0 && !self.picker.active && !self.leader && !self.lsp_issues && !self.diagnostics.active && !self.confirmation.active && !self.overwrite.active && !self.find.active && !self.renaming.previewing && !self.close_pending
+        return self.shell.open && self.workspace.active_document().terminal_mode && self.prompt_kind == 0 && !self.picker.active && !self.leader && !self.lsp_issues && !self.diagnostics.active && !self.confirmation.active && !self.overwrite.active && !self.find.active && !self.renaming.previewing && !self.close_pending
+    }
+
+    -- Ordinary typing reaches only an unblocked Insert-mode terminal view.
+    pub terminal_input :: fn (self: ^Self) -> bool {
+        return self.terminal_ready() && self.workspace.active_view().interaction.state == Interaction.Insert
+    }
+
+    -- Normal Ctrl+D is the one direct shell-input shortcut. Pending editor
+    -- commands keep ownership, and sending EOF does not move the transcript caret.
+    terminal_eof :: fn (self: ^Self) -> bool {
+        on !self.terminal_ready() => return no
+        view := self.workspace.active_view()
+        on view.interaction.state != Interaction.Normal ||
+            view.keyboard.count > 0 ||
+            view.keyboard.delete_count > 0 ||
+            view.keyboard.yank_count > 0 ||
+            view.keyboard.change_pending ||
+            view.keyboard.replace_pending ||
+            view.keyboard.goto_pending ||
+            view.keyboard.viewport_pending => return no
+        self.shell.send("\x04".as([]u8))
+        return yes
     }
 
     pub terminal_key :: fn (self: ^Self, key: TermKeyEvent) {
@@ -4348,6 +4368,7 @@ impl Editor {
         self.recording_waiting = no
         self.workspace.active_view().keyboard.count = 0
         self.workspace.active_view().keyboard.delete_count = 0
+        self.workspace.active_view().keyboard.yank_count = 0
         self.workspace.active_view().keyboard.change_pending = no
         self.workspace.active_view().keyboard.replace_pending = no
         self.tell("Recording cancelled")
@@ -4505,6 +4526,7 @@ impl Editor {
     pub execute :: fn (self    : ^Self,
                        scratch : ^arena,
                        command : Command) -> void\string {
+        on self.workspace.views.count > 0 => self.workspace.active_view().keyboard.yank_count = 0
         on self.close_pending => {
             on command {
                 Escape => self.confirm_close(scratch, 27)?
@@ -5567,6 +5589,13 @@ impl Editor {
             SelectWord(count)  => view.select_word(doc, count)
             SelectLine(count)  => view.select_line(doc, count)
 
+            CopyLines(count) => {
+                view.selection.collapse(view.caret(doc))
+                view.linewise = no
+                view.select_line(doc, count)
+                self.execute_inner(scratch, Command.Copy)?
+            }
+
             Copy, Cut => {
                 on view.selection.empty() => {
                     on command {
@@ -6263,6 +6292,13 @@ impl Editor {
             self.terminal_key(event)
             return
         }
+        on key.action != TermKeyAction.Release &&
+            key.scan_code == TermScanCode.D &&
+            key.modifiers == TERM_MOD_CONTROL &&
+            self.terminal_eof() => {
+            self.suppress_character = key.character != nil
+            return
+        }
         on (self.recording.active || self.recording.playing) &&
             key.action != TermKeyAction.Release &&
             (key.character == 7 || (key.scan_code == TermScanCode.G && (key.modifiers & TERM_MOD_CONTROL) != 0)) => {
@@ -6747,6 +6783,7 @@ impl Editor {
         text_view.keyboard.change_pending = no
         text_view.keyboard.replace_pending = no
         text_view.keyboard.delete_count = 0
+        text_view.keyboard.yank_count = 0
         text_view.keyboard.goto_pending = no
         text_view.keyboard.viewport_pending = no
         on self.assist_ui.kind != 0 => self.cancel_assistance()
@@ -6791,6 +6828,7 @@ impl Editor {
             }
             return
         }
+        on rune == 4 && self.terminal_eof() => return
         on rune == 27 &&
             self.assist_ui.kind != 0 &&
             self.dismiss_assistance() => return
@@ -6894,6 +6932,7 @@ impl Editor {
         }
         text_view := self.workspace.active_view()
         on rune == ' '.as(u32) &&
+            text_view.keyboard.yank_count == 0 &&
             !text_view.keyboard.replace_pending &&
             !text_view.keyboard.goto_pending &&
             !text_view.keyboard.viewport_pending &&
@@ -6922,6 +6961,7 @@ impl Editor {
         on self.prompt_kind == 0 &&
             text_view.interaction.state == Interaction.Normal &&
             !text_view.keyboard.suppress_text &&
+            text_view.keyboard.yank_count == 0 &&
             text_view.keyboard.count == 0 &&
             !text_view.keyboard.replace_pending &&
             !text_view.keyboard.goto_pending &&
@@ -14361,6 +14401,110 @@ test "XML Enter indents after start tags and typing </ closes the open element" 
     view.selection.collapse(13)
     type(^editor, ^scratch, "/")
     assert entry.text.text() == "<!-- <x> --></"
+}
+
+on "linux" {
+
+    test "Normal terminal Ctrl+D sends one EOF per event and respects modal ownership" {
+        scratch : arena
+        defer scratch.done()
+        editor : Editor
+        editor.workspace.lock_fd = -1
+        defer editor.release()
+        editor.workspace.add_empty()
+        editor.workspace.active_document().terminal_mode = yes
+        on editor.workspace.active_document().text.load("""
+    log
+    """) {
+            _ok => {
+            }
+
+            _error! => {
+                assert no
+            }
+        }
+        view := ^editor.workspace.active_view().interaction
+        view.selection = { anchor: 1 active: 2 ... }
+        descriptors : [2]i32
+        nonblocking          :: 2048  -- Linux O_NONBLOCK is not exported by
+                                      --     os.linux.
+
+        assert sys_pipe2(descriptors.data, O_CLOEXEC | nonblocking) == 0
+        defer _ := sys_close(descriptors[0])
+        -- The write side stands in for the pty without starting a child.
+        editor.shell.pty.master = descriptors[1]
+        editor.shell.pty.running = yes
+        editor.shell.open = yes
+        event := TermKeyEvent { scan_code: D action: Press character: 4.as(u32) modifiers: TERM_MOD_CONTROL | TERM_MOD_NUM_LOCK | TERM_MOD_CAPS_LOCK ... }
+        editor.key(^scratch, event)
+        editor.character(^scratch, 4)
+        event.action = TermKeyAction.Release
+        editor.key(^scratch, event)
+        editor.character(^scratch, 4)
+        bytes : [8]u8
+        assert sys_read(descriptors[0], bytes.data.as(^void), bytes.count) == 2
+        assert bytes[0] == 4 && bytes[1] == 4 && view.state == Interaction.Normal
+        assert view.selection.active == 2 && view.selection.anchor == 1
+        editor.prompt_kind = ':'.as(u32)
+        assert !editor.terminal_eof()
+        editor.prompt_kind = 0
+        editor.picker.active = yes
+        assert !editor.terminal_eof()
+        editor.picker.active = no
+        editor.leader = yes
+        assert !editor.terminal_eof()
+        editor.leader = no
+        editor.lsp_issues = yes
+        assert !editor.terminal_eof()
+        editor.lsp_issues = no
+        editor.workspace.active_view().keyboard.yank_count = 1
+        editor.character(^scratch, 4)
+        assert editor.workspace.active_view().keyboard.yank_count == 0
+        assert sys_read(descriptors[0], bytes.data.as(^void), bytes.count) < 0
+        view.state = Interaction.Insert
+        event.action = TermKeyAction.Press
+        editor.key(^scratch, event)
+        editor.character(^scratch, 4)
+        assert sys_read(descriptors[0], bytes.data.as(^void), bytes.count) == 1
+        assert bytes[0] == 4 && view.state == Interaction.Insert
+        editor.shell.open = no
+        assert !editor.terminal_eof()
+    }
+
+}
+
+test "yy copies counted whole lines with line endings and selection y remains unchanged" {
+    scratch : arena
+    defer scratch.done()
+    editor : Editor
+    editor.workspace.lock_fd = -1
+    defer editor.release()
+    editor.workspace.add_empty()
+    doc := ^editor.workspace.active_document().text
+    on doc.load("one\r\né\r\nlast") {
+        _ok => {
+        }
+
+        _error! => {
+            assert no
+        }
+    }
+    view := ^editor.workspace.active_view().interaction
+    view.place(doc, 1, no)
+    repeat_keys(^editor, ^scratch, "2yy")
+    assert bytes_text(editor.clipboard.bytes) == "one\r\né\r\n" && editor.clipboard.linewise
+    assert view.selection.empty() && view.state == Interaction.Normal && doc.applied == 0
+    view.place(doc, 10, no)
+    repeat_keys(^editor, ^scratch, "999yy")
+    assert bytes_text(editor.clipboard.bytes) == "last" && editor.clipboard.linewise
+    view.place(doc, 0, no)
+    repeat_keys(^editor, ^scratch, "vy")
+    assert bytes_text(editor.clipboard.bytes) == "one\r\n" && editor.clipboard.linewise
+    view.place(doc, 0, no)
+    repeat_keys(^editor, ^scratch, "wy")
+    assert bytes_text(editor.clipboard.bytes) == "one" && !editor.clipboard.linewise
+    repeat_keys(^editor, ^scratch, "y\x1b")
+    assert bytes_text(editor.clipboard.bytes) == "one" && editor.workspace.active_view().keyboard.yank_count == 0
 }
 
 test "Z80 Tab uses Odin columns and newline after a label enters the mnemonic field" {

@@ -271,7 +271,7 @@ impl Terminal {
                 ink       : Colour,
                 paper     : Colour,
                 max_width : usize) {
-        text           := display_text(^self.scratch, input, single_line = yes)
+        text   :       = display_text(^self.scratch, input, single_line = yes)
         offset : usize = 0
         column : usize = 0
 
@@ -355,10 +355,10 @@ impl Terminal {
             }
             for row in [0.as(usize) .. rows - 1] {
                 on row >= document.lines.count => break
-                offset         := document.line_start(row)
-                end            := document.line_end(row)
+                offset :       = document.line_start(row)
+                end    :       = document.line_end(row)
                 column : usize = 0
-                text           := document.text()
+                text   :       = document.text()
 
                 for offset < end &&
                     column < width {
@@ -491,10 +491,10 @@ impl Terminal {
             else  => 0
         }
         on prefix > 0 => self.text(left, search_y, "> ", ACCENT, GUTTER_PAPER, prefix)
-        shown             := display_text(^self.scratch, bytes_text(picker.query), single_line = yes)
-        before            := display_text(^self.scratch, bytes_text(picker.query)[..picker.caret], single_line = yes)
-        column            := display_column(before, 0, before.count)
-        available         := inner - prefix
+        shown     :       = display_text(^self.scratch, bytes_text(picker.query), single_line = yes)
+        before    :       = display_text(^self.scratch, bytes_text(picker.query)[..picker.caret], single_line = yes)
+        column    :       = display_column(before, 0, before.count)
+        available :       = inner - prefix
         offset    : usize = 0
         skipped   : usize = 0
 
@@ -633,10 +633,10 @@ impl Terminal {
         for x in [field_x .. field_x + field_width] {
             self.set(x, entry_y, ' '.as(u32), INK, MENU_CAP)
         }
-        shown              := display_text(^self.scratch, bytes_text(self.editor.prompt), single_line = yes)
-        prefix             := display_text(^self.scratch, bytes_text(self.editor.prompt)[..self.editor.prompt_caret], single_line = yes)
-        column             := display_column(prefix, 0, prefix.count)
-        horizontal         := on column >= field_width { yes => column - field_width + 1 else => 0 }
+        shown      :       = display_text(^self.scratch, bytes_text(self.editor.prompt), single_line = yes)
+        prefix     :       = display_text(^self.scratch, bytes_text(self.editor.prompt)[..self.editor.prompt_caret], single_line = yes)
+        column     :       = display_column(prefix, 0, prefix.count)
+        horizontal :       = on column >= field_width { yes => column - field_width + 1 else => 0 }
         offset     : usize = 0
         skipped    : usize = 0
 
@@ -677,7 +677,7 @@ impl Terminal {
         on self.width == 0 || self.height == 0 => return
         full := self.height / 2 + 2
         on full > self.height => full = self.height
-        top          := self.height - full
+        top  :       = self.height - full
         kept : usize = 0
 
         for glyph in self.glyphs {
@@ -753,12 +753,12 @@ impl Terminal {
             on wanted < width => width = wanted
             on width < 4 => width = 4
         }
-        inner                := width - 2
+        inner   :            = width - 2
         content : [..]string
 
         defer content.free()
         start : usize = 0
-        page          := on bounds.height > 10 { yes => 8.as(usize) else => bounds.height - 2 }
+        page  :       = on bounds.height > 10 { yes => 8.as(usize) else => bounds.height - 2 }
 
         on page == 0 => return
         on ui.items.count > 0 {
@@ -822,7 +822,7 @@ impl Terminal {
                     part := content[index]
                     on signature || (hover && ui.styles.count == ui.text.count) {
                         yes => {
-                            base           := part.data.as(usize) - ui.text.data.as(usize)
+                            base   :       = part.data.as(usize) - ui.text.data.as(usize)
                             offset : usize = 0
                             column : usize = 0
 
@@ -1024,8 +1024,8 @@ impl Terminal {
         on title_rows > 0 => self.text(left + padding, top, "Diagnostic · any "
             +"key dismisses", MENU_KEY, MENU_CAP, inner)
         for row in [0.as(usize) .. page] {
-            part           := rows[row]
-            base           := part.data.as(usize) - styled.bytes.data.as(usize)
+            part   :       = rows[row]
+            base   :       = part.data.as(usize) - styled.bytes.data.as(usize)
             offset : usize = 0
             column : usize = 0
 
@@ -1055,8 +1055,8 @@ impl Terminal {
         on self.width == 0 || bottom == 0 => return
         full := bottom / 2
         on full < 4 => full = bottom
-        visible         := leader_slide_rows(full, elapsed(self.editor.lsp_issues_revealed, current).to_ms())
-        top             := bottom - visible
+        visible :       = leader_slide_rows(full, elapsed(self.editor.lsp_issues_revealed, current).to_ms())
+        top     :       = bottom - visible
         kept    : usize = 0
 
         for glyph in self.glyphs {
@@ -1131,8 +1131,8 @@ impl Terminal {
         for row in [0.as(usize) .. page] {
             index := self.editor.lsp_issues_scroll + row
             on index < rows.count => {
-                text           := rows[index]
-                base           := text.data.as(usize) - styled.bytes.data.as(usize)
+                text   :       = rows[index]
+                base   :       = text.data.as(usize) - styled.bytes.data.as(usize)
                 offset : usize = 0
                 column : usize = 0
                 -- Links are in text order, so one cursor serves the row.
@@ -1198,7 +1198,7 @@ impl Terminal {
         full := rows + 5
 
         on full > self.height => full = self.height
-        top          := self.height - full
+        top  :       = self.height - full
         kept : usize = 0
 
         for glyph in self.glyphs {
@@ -1235,7 +1235,7 @@ impl Terminal {
     }
 
     paint_leader :: fn (self: ^Self, current: Instant) {
-        prefix          := self.editor.leader_prefix
+        prefix  :       = self.editor.leader_prefix
         choices : usize = 0
 
         for entry in LEADER_ENTRIES {
@@ -1386,7 +1386,7 @@ impl Terminal {
             else  => 1
         }
         digits    : usize = 1
-        magnitude         := doc.lines.count
+        magnitude :       = doc.lines.count
 
         for magnitude >= 10 {
             magnitude /= 10
@@ -1457,7 +1457,7 @@ impl Terminal {
             else  => bytes_text(editor.last_search)
         }
         on active => editor.poll_find()
-        finding                    := active && editor.find.active && !editor.find.waiting
+        finding     :              = active && editor.find.active && !editor.find.waiting
         rename_file : ?^RenameFile = nil
 
         on editor.renaming.previewing ||
@@ -1511,9 +1511,9 @@ impl Terminal {
             }
             -- Every line shares the pane's horizontal scroll (T84), so text,
             -- selections, search matches and find labels stay aligned.
-            horizontal         := view.horizontal
-            position           := doc.line_start(line)
-            end                := doc.line_end(line)
+            horizontal :       = view.horizontal
+            position   :       = doc.line_start(line)
+            end        :       = doc.line_end(line)
             column     : usize = 0
             match_end  : usize = 0
             -- Find visible-line occurrences independently; include a match
@@ -1614,10 +1614,10 @@ impl Terminal {
                 position >= end &&
                 column + 2 >= horizontal &&
                 column + 2 - horizontal < view.columns => {
-                message           := client.line_message(bytes_text(entry.path), line)
-                severity          := client.line_severity(bytes_text(entry.path), line)
-                first             := gutter + column + 2 - horizontal
-                available         := width - first
+                message   :       = client.line_message(bytes_text(entry.path), line)
+                severity  :       = client.line_severity(bytes_text(entry.path), line)
+                first     :       = gutter + column + 2 - horizontal
+                available :       = width - first
                 offset    : usize = 0
                 cells     : usize = 0
 
@@ -1699,9 +1699,16 @@ impl Terminal {
                                 else  => self.scratch.pr($" {text_view.keyboard.delete_count}d")
                             }
 
-                            else => on text_view.keyboard.count > 0 {
-                                yes   => self.scratch.pr($"  {text_view.keyboard.count}")
-                                else  => ""
+                            else => on text_view.keyboard.yank_count > 0 {
+                                yes => on text_view.keyboard.yank_count == 1 {
+                                    yes   => " y"
+                                    else  => self.scratch.pr($" {text_view.keyboard.yank_count}y")
+                                }
+
+                                else => on text_view.keyboard.count > 0 {
+                                    yes   => self.scratch.pr($"  {text_view.keyboard.count}")
+                                    else  => ""
+                                }
                             }
                         }
                     }
@@ -1895,11 +1902,11 @@ impl Terminal {
             bottom := height - message_height
             on editor.prompt_kind != 0 {
                 yes => {
-                    prompt_y         := height - 1
+                    prompt_y :       = height - 1
                     encoded  : [4]u8
-                    size             := editor.prompt_kind.as(Rune).utf8_encode(encoded[..])
-                    shown            := display_text(^self.scratch, bytes_text(editor.prompt), single_line = yes)
-                    prefix           := display_text(^self.scratch, bytes_text(editor.prompt)[..editor.prompt_caret], single_line = yes)
+                    size     :       = editor.prompt_kind.as(Rune).utf8_encode(encoded[..])
+                    shown    :       = display_text(^self.scratch, bytes_text(editor.prompt), single_line = yes)
+                    prefix   :       = display_text(^self.scratch, bytes_text(editor.prompt)[..editor.prompt_caret], single_line = yes)
 
                     label         := encoded[..size].as(string)
                     prompt        := self.scratch.pr($"{label}{shown}")
@@ -2086,7 +2093,7 @@ pub input_hook :: fn (input: TermInput) {
             on event^ {
                 Character(rune) => {
                     encoded : [4]u8
-                    size            := rune.as(Rune).utf8_encode(encoded[..])
+                    size    :       = rune.as(Rune).utf8_encode(encoded[..])
 
                     for byte in encoded[..size] {
                         terminal.paste.push(byte^)
@@ -2749,8 +2756,8 @@ test "rename overlay highlights only semantic ranges in every pane without movin
         }
     }
     terminal.paint(80, 24)
-    pane_height              := terminal.editor.workspace.panes.nodes[0].rect.height
-    gap                      := entry.text.storage.gap_start
+    pane_height :            = terminal.editor.workspace.panes.nodes[0].rect.height
+    gap         :            = entry.text.storage.gap_start
     file        : RenameFile
 
     file.document_id = 0
@@ -3681,7 +3688,7 @@ test "hover popup paints Markdown styles and keeps its footer below scrolling co
     for width in [18.as(usize), 8] {
         terminal.editor.assist_ui.scroll = 999
         terminal.paint(width^, 9)
-        last             := no
+        last     :       = no
         last_row : usize = 0
 
         footer_row = nil

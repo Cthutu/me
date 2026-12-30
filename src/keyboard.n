@@ -1,6 +1,84 @@
 use std.term
 use view
 
+test "yy carries its count and selected y remains immediate" {
+    keyboard : Keyboard
+    assert keyboard.character('3'.as(u32), Interaction.Normal) == nil
+    assert keyboard.character('y'.as(u32), Interaction.Normal) == nil
+    assert keyboard.yank_count == 3 && keyboard.count == 0
+    on keyboard.character('y'.as(u32), Interaction.Normal) {
+        command => on command {
+            CopyLines(count) => {
+                assert count == 3
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.yank_count == 0
+    on keyboard.character('y'.as(u32), Interaction.Normal, selected = yes) {
+        command => on command {
+            Copy => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.character('y'.as(u32), Interaction.Insert) == nil
+    assert keyboard.yank_count == 0
+    assert keyboard.character('y'.as(u32), Interaction.Normal) == nil
+    assert keyboard.key({ scan_code: LeftShift action: Press ... }) == nil
+    assert keyboard.yank_count == 1
+    assert keyboard.key({ scan_code: Escape action: Release ... }) == nil
+    assert keyboard.yank_count == 1
+    assert keyboard.key({ scan_code: Escape action: Press character: 27.as(u32) ... }) == nil
+    assert keyboard.character(27, Interaction.Normal) == nil && keyboard.yank_count == 0
+    assert keyboard.character('y'.as(u32), Interaction.Normal) == nil
+    on keyboard.character('j'.as(u32), Interaction.Normal) {
+        command => on command {
+            Error(_) => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.yank_count == 0
+    assert keyboard.character('y'.as(u32), Interaction.Normal) == nil
+    on keyboard.key({ scan_code: D modifiers: TERM_MOD_CONTROL action: Press character: 4.as(u32) ... }) {
+        command => on command {
+            Error(_) => {
+            }
+
+            else => {
+                assert no
+            }
+        }
+
+        else => {
+            assert no
+        }
+    }
+    assert keyboard.character(4, Interaction.Normal) == nil && keyboard.yank_count == 0
+}
+
 test "Normal selection starters shifted fine-tuners and Z hover remain literal in Insert" {
     keyboard : Keyboard
     for rune in ['w'.as(u32), 'W'.as(u32)] {
@@ -145,6 +223,7 @@ pub Keyboard :: plex {
     -- automatic split instead of the current pane.
     goto_split       bool
     delete_count     usize
+    yank_count       usize
     change_pending   bool
     suppress_text    bool
     -- `r` waits for its replacement character; the count is kept until then.
@@ -204,7 +283,22 @@ impl Keyboard {
 
     pub key :: fn (self: ^Self, key: TermKeyEvent) -> ?Command {
         on key.action == TermKeyAction.Release => return nil
-        on self.replace_pending                => return self.replace_key(key)
+        on self.yank_count > 0 => {
+            on key.scan_code {
+                LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper => return nil
+
+                else => {
+                }
+            }
+            on key.character != nil &&
+                (key.modifiers & (TERM_MOD_CONTROL | TERM_MOD_ALT)) == 0 &&
+                key.scan_code != TermScanCode.Escape => return nil
+            self.yank_count = 0
+            self.suppress_text = key.character != nil
+            on key.scan_code == TermScanCode.Escape => return nil
+            return Command.Error("Expected y to yank lines; Escape cancels")
+        }
+        on self.replace_pending => return self.replace_key(key)
         on key.scan_code == TermScanCode.Escape &&
             (self.goto_pending || self.viewport_pending) => {
             self.goto_pending = no
@@ -401,6 +495,14 @@ impl Keyboard {
             self.suppress_text = no
             return nil
         }
+        on self.yank_count > 0 => {
+            count := self.yank_count
+            self.yank_count = 0
+            on rune == 'y'.as(u32) &&
+                state == Interaction.Normal => return Command.CopyLines(count)
+            on rune == 27 => return nil
+            return Command.Error("Expected y to yank lines; Escape cancels")
+        }
         -- The character after `r` is its replacement, even a command letter or
         -- digit. Traditional terminals deliver Enter, Tab and Escape as bytes.
         on self.replace_pending => {
@@ -505,6 +607,15 @@ impl Keyboard {
         counted := self.count > 0
         count   := self.take_count()
 
+        on rune == 'y'.as(u32) => {
+            on selected => {
+                on count > 1 => return Command.Error("Command does not accept "
+                    +"a count with a selection")
+                return Command.Copy
+            }
+            self.yank_count = count
+            return nil
+        }
         on rune == 'd'.as(u32) => {
             on selected && !counted => return Command.Delete
             self.delete_count = count
@@ -562,7 +673,6 @@ impl Keyboard {
             '.'.as(u32)                                                                   => Command.Replay
             ','.as(u32)                                                                   => Command.BufferPicker
             '`'.as(u32)                                                                   => Command.Terminal
-            'y'.as(u32)                                                                   => Command.Copy
             'x'.as(u32)                                                                   => Command.Cut
             'p'.as(u32)                                                                   => Command.Paste
             ':'.as(u32), '/'.as(u32), '?'.as(u32)                                         => Command.Prompt(rune)
@@ -690,7 +800,7 @@ test "keyboard counts emit commands rather than directly moving a view" {
 
 test "Normal hjkl emit counted arrow-equivalent moves and v selects lines without changing Insert text" {
     keyboard   : Keyboard
-    keys                      := "hjkl"
+    keys       :              = "hjkl"
     directions : [4]Direction =
                                 [Direction.Left, Direction.Down, Direction.Up, Direction.Right]
 
@@ -1076,7 +1186,7 @@ test "Normal q quits while Ctrl Q is unbound and editing letters stay literal" {
     expected := [Command.Quit, Command.SelectLine(1), Command.Paste, Command.Cut, Command.Copy, Command.SearchNext(yes), Command.SearchNext(no)]
 
     for index, rune in keys {
-        on keyboard.character(rune^.as(u32), Interaction.Normal) {
+        on keyboard.character(rune^.as(u32), Interaction.Normal, selected = rune^ == 'y') {
             command => {
                 assert command == expected[index]
             }
@@ -1364,8 +1474,8 @@ test "zero is Home while embedded zero remains part of a count" {
 
 test "viewport prefix cannot leak into go-to commands" {
     keyboard : Keyboard
-    _                   := keyboard.character('g'.as(u32), Interaction.Normal)
-    _                   := keyboard.character('z'.as(u32), Interaction.Normal)
+    _        :          = keyboard.character('g'.as(u32), Interaction.Normal)
+    _        :          = keyboard.character('z'.as(u32), Interaction.Normal)
 
     assert !keyboard.goto_pending && !keyboard.viewport_pending
 }

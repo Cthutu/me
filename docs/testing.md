@@ -1,5 +1,33 @@
 # Test cadence
 
+## T116/T115 — Whole-line yanks and Normal shell EOF — 30 December 2026 (Linux)
+
+Formatting, Python syntax checks, `just check`, debug and release builds pass.
+`just test` passes **436 native tests**, including the new EOF pipe regression
+and saved macro codec checks. Native coverage was broadened for the new parsing
+state and persisted action; the two focussed yy tests also passed independently.
+The two focussed yy native tests pass. Coverage includes counted parsing,
+selected y, Insert literals, modifier/release events, invalid continuations and
+Escape cancellation; editor checks preserve CRLF, clamp counts at an
+unterminated final line, retain typed clipboard metadata and leave history
+unchanged. Saved macro codec coverage now includes the new counted-yank action.
+
+Four focussed PTY scenarios pass: `whole_line_yank`, `normal_shell_eof`,
+`system_clipboard_yank` and the existing `terminal_panes`. Whole-line checks
+verify yy, 2yy, a count beyond EOF, vy, system export, linewise paste and undo.
+Shell checks send legacy and enhanced Ctrl+D to a waiting read, retain Normal,
+respect an open prompt, then exit bash; text-buffer Ctrl+D still duplicates.
+The native EOF regression uses a non-blocking pipe to count emitted bytes and
+checks paired-character/release suppression, caret/selection preservation,
+modal/pending-command ownership and unchanged Insert forwarding.
+
+The long clipboard PTY assertions now wait for the completed yank/save rather
+than assuming a short fixed drain has finished under concurrent build load.
+Pending y without a selection is explicitly cancelled before Undo, reflecting
+the newly agreed yy prefix. The full terminal suite is not repeated at this
+cadence. Today's Nerd daily gate remains T112's recorded result; Nerd is unchanged.
+PanelCraft's local server still refuses connections; its refresh remains pending.
+
 ## T114 — Linux clipboard export — 30 December 2026 (Linux)
 
 Formatting, Python syntax checks, `just check`, debug and release builds pass.

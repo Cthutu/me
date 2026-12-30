@@ -4766,6 +4766,74 @@ def explicit_mode_selection(binary, folder):
     run(binary, folder, Session)
 
 
+def whole_line_yank(binary, folder):
+    import base64
+    path = folder / "yanks.txt"
+    original = b"one\r\ntwo\r\nthree"
+    for keys, copied, pasted in (
+        ("yy", b"one\r\n", b"one\r\none\r\ntwo\r\nthree"),
+        ("2yy", b"one\r\ntwo\r\n", b"one\r\ntwo\r\none\r\ntwo\r\nthree"),
+        ("999yy", original, original + b"\r\n" + original),
+        ("vy", b"one\r\n", b"one\r\none\r\ntwo\r\nthree"),
+    ):
+        path.write_bytes(original)
+        with Session(binary, folder, "-r", path.name) as session:
+            await_screen(session, b"NORMAL")
+            session.send(keys)
+            packets = re.findall(rb"\x1b\]52;c;([A-Za-z0-9+/=]*)\x1b\\", bytes(session.output))
+            assert [base64.b64decode(packet, validate=True) for packet in packets] == [copied], keys
+            assert path.read_bytes() == original
+            session.send("p\x13")
+            assert path.read_bytes() == pasted, (keys, path.read_bytes())
+            session.send(b"\x1a\x13")
+            assert path.read_bytes() == original
+            session.quit()
+    with Session(binary, folder, "-r", path.name) as session:
+        await_screen(session, b"NORMAL")
+        session.send("y")
+        session.send(b"\x1b", .2)
+        session.send("yj")
+        assert b"\x1b]52;c;" not in session.output
+        session.send("yy")
+        await_screen(session, b"Yanked")
+        session.quit()
+    assert path.read_bytes() == original
+
+
+def normal_shell_eof(binary, folder):
+    from terminal_scenarios import await_gone
+    path = folder / "notes.txt"
+    original = b"notes\n"
+    path.write_bytes(original)
+    for key in (b"\x04", b"\x1b[100;5u"):
+        with Session(binary, folder, "-r", path.name) as session:
+            await_screen(session, b"NORMAL")
+            session.send("`", .5)
+            await_screen(session, b"*terminal*")
+            # read receives EOT and leaves the shell alive, proving that the
+            # Normal view stays Normal before a subsequent EOF exits bash.
+            session.send("read -r value; printf 'EOF-%s-DONE\\n' \"$?\"\r", .2)
+            session.send(b"\x1b", .2)
+            session.send(":")
+            session.send(key, .2)
+            assert b"*terminal*" in screen(session) and b"EOF-1-DONE" not in screen(session)
+            session.normal()
+            session.send(key, .3)
+            await_screen(session, b"EOF-1-DONE")
+            assert b"NORMAL" in screen(session) and b"INSERT" not in screen(session)
+            session.command("m")  # Prompts retain their ordinary ownership.
+            session.send(key, .5)
+            await_gone(session, b"*terminal*")
+            assert path.read_bytes() == original
+            # Ordinary text Ctrl+D still duplicates the current line.
+            session.send(key)
+            session.send(b"\x13")
+            assert path.read_bytes() == original + original
+            session.send(b"\x1a\x13")
+            assert path.read_bytes() == original
+            session.quit()
+
+
 def system_clipboard_yank(binary, folder):
     import base64
 
@@ -4775,30 +4843,41 @@ def system_clipboard_yank(binary, folder):
 
     path = folder / "clipboard.txt"
     original = "é😀\r\n".encode() + b"A" * 6141 + b"literal\x1b]52;c;?\x07\r\n"
+
+    def saved(session, expected):
+        deadline = time.monotonic() + 5
+        while path.read_bytes() != expected and time.monotonic() < deadline:
+            session.drain(.05)
+        assert path.read_bytes() == expected, (len(path.read_bytes()), len(expected), screen(session))
+
     path.write_bytes(original)
     with Session(binary, folder, "-r", path.name) as session:
+        await_screen(session, b"NORMAL")
         session.send("2vy")
+        await_screen(session, b"Yanked")
         assert exports(session) == [original], exports(session)
-        assert path.read_bytes() == original
+        saved(session, original)
         session.send("p\x13")
-        assert path.read_bytes() == original + original, path.read_bytes()[-100:]
+        saved(session, original + original)
         assert exports(session) == [original], "paste must not export again"
         session.send(b"\x1a\x13")
-        assert path.read_bytes() == original
+        saved(session, original)
         session.send(b"\x1b[1;5H")
         session.send("2vx\x13")
+        saved(session, b"")
         assert exports(session) == [original, original]
-        assert path.read_bytes() == b""
         session.send("x")  # Cutting EOF must not clear the host clipboard.
-        session.send("y")  # No selection must not export an empty command.
+        session.send("y")  # A pending yy must not export an empty command.
         assert exports(session) == [original, original]
+        session.send(b"\x1b", .2)
         session.send(b"\x1a\x13")
-        assert path.read_bytes() == original
+        saved(session, original)
         session.send(b"\x1b[1;5H")
         session.send("x\x13")  # A characterwise cut also exports.
+        saved(session, original[len("é".encode()):])
         assert exports(session) == [original, original, "é".encode()]
         session.send("p\x13")
-        assert path.read_bytes() == original
+        saved(session, original)
         session.quit()
 
     # Exact encoder chunk boundaries, including both possible final paddings.
@@ -4806,7 +4885,9 @@ def system_clipboard_yank(binary, folder):
         content = b"B" * length
         path.write_bytes(content)
         with Session(binary, folder, "-r", path.name) as session:
+            await_screen(session, b"NORMAL")
             session.send("vy")
+            await_screen(session, b"Yanked")
             assert exports(session) == [content], length
             session.quit()
         assert path.read_bytes() == content
@@ -4869,7 +4950,7 @@ def main():
     allowed = {"libc.so.6", "libm.so.6", "libgcc_s.so.1", "linux-vdso.so.1"}
     unexpected = {name for name in names if name not in allowed and not Path(name).name.startswith("ld-linux-")}
     assert not unexpected, f"Unexpected runtime libraries: {unexpected}\\n{dependencies}"
-    checks = [system_clipboard_yank, z80_mode, git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, completion_escape, large_lsp_documents, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nested_delimiters, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, project_picker_lock_modifiers, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
+    checks = [normal_shell_eof, whole_line_yank, system_clipboard_yank, z80_mode, git_mode, terminal_panes, shell_open_files, code_actions_transport, code_actions_real, replace_character, bracketed_paste, buffer_commands, explicit_mode_selection, language_tools_and_doctor, normal_bindings, home_line_movement, selection_units, macro_persistence_commands, macro_unnamed_save, macro_async_commands, macro_overwrite_commands, language_assistance, completion_escape, large_lsp_documents, mouse_short_file, mouse_after_run, viewport_controls, python_mode, mode_commands, justfile_commands, mode_command_cancel, diagnostic_navigation, lsp_issues, lsp_slow_pending, c_highlighting, file_picker_ranking, file_completion_tab, change_line, rename_highlights, rename_popup, rename_ux, word_instances, brace_navigation, labelled_find_modifiers, labelled_find, rename_transport, rename_real, normal_quit, word_motions, nerd_definition_real, nerd_definition_transport, nerd_definition_split, nerd_format_history, nerd_format_async, nerd_format_save, nerd_format_failures, nerd_format_confirmation, normal_start_and_cut, intelligent_indentation, nested_delimiters, nerd_highlighting, nerd_diagnostics, nerd_lsp_failures, nerd_lsp_real, markdown_incremental, markdown_source, markdown_save_as, markdown_indentation, save_as_confirmation, save_as_changed_target, save_as_changed_source, save_as_quit, backspace_modes, backspace_insert, recording_cancel, delete_lines, normal_delete, repeat_recording, repeat_failure, new_buffer, exit_input_cleanup, pane_controls, pane_ctrl_w, pane_file_picker, project_folder, project_picker_lock_modifiers, file_picker, file_picker_stale_and_cancel, cli_files, startup_modes, recovery, unnamed_discard, buffer_kill, fidelity, external_files, symlinks_and_save_as,
               search_replace_and_buffers, search_origins, slash_replacement, confirmation_recovery, byte_paths_and_checkpoint_failures,
               second_instance, crash_and_signals, undo_caret, word_delete, buffer_picker, buffer_picker_close_selected, buffer_picker_preview, buffer_picker_recovery, buffer_picker_unicode_bytes, enhanced_key_actions, keyboard_diagnostics, hjkl_and_line_selection, leader_overlay, control_hjkl, duplicate_selection, command_completion, live_completion_filter, file_completion, home_paths, completion_byte_paths, mode_presentation, gutter_highlight, graphemes_and_resize]
     selected = [check for check in checks if args.filter in check.__name__]

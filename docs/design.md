@@ -1,5 +1,31 @@
 # ME design
 
+## Whole-line yanks — agreed 30 December 2026 (T116)
+
+Normal `yy` copies the caret's whole line; a leading count, such as `3yy`,
+copies that many lines forward, clamped at EOF. Preserve local line endings
+and an unterminated final line exactly, with the existing linewise paste
+metadata. `vy` and selected `y` remain immediate selection copies. An unselected
+`y` waits for the second `y` and displays the pending count; Escape cancels and
+other continuations report an error without copying or executing that key.
+Insert-mode y remains literal. This supersedes the previous error for an
+unselected y key. Empty copy commands still leave the clipboard unchanged.
+
+Reuse the existing Copy operation for selection clearing, character-count
+messages and system clipboard export. Counted line yanks have a semantic macro
+action: recording tag 26 carries the positive line count, with previous tags
+unchanged in `ME/REPEAT/1`. Clipboard contents remain transient.
+
+## Normal shell Ctrl+D — agreed 30 December 2026 (T115)
+
+In a focused Normal terminal pane, Ctrl+D sends one EOT byte to the shell and
+keeps Normal mode, transcript caret and selection. The foreground command
+interprets Ctrl+D as usual; at an empty bash prompt it exits the shell through
+ME's existing pane/buffer cleanup. Legacy control bytes and enhanced reports
+(including their paired character and release events) must not duplicate input.
+Text-buffer Ctrl+D remains line duplication, and Insert shell input is unchanged.
+Prompts, pickers, panels and pending editor commands retain input ownership.
+
 ## Linux clipboard export — agreed 30 December 2026 (T114)
 
 Interactive Linux copy/yank and cut export the selected bytes to the host

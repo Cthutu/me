@@ -5,6 +5,33 @@ tasks; optional ideas and open interaction choices remain labelled as such.
 Tasks are listed newest first; lettered follow-ups (such as T3a) sit beneath
 their parent in letter order. Dated reconciliation notes are under Notes.
 
+## T116 — Add whole-line yy and counted yanks — done
+
+Matt asked on 30 December 2026 for Normal `yy` and `<num>yy` to yank whole
+lines while retaining `vy`. Preserve selected `y`, typed clipboard metadata,
+system clipboard export and existing line-ending/EOF behaviour. Add regression
+coverage for counts and cancellation, and follow the normal workflow.
+
+yy and counted forms now copy complete lines, retaining selected y/vy,
+CRLF/final-line fidelity, typed paste and system export. Pending y cancellation
+and saved macro counts are covered. All 436 native tests and four focussed PTY
+scenarios pass; type checks and debug/release builds pass. See testing.md.
+
+## T115 — Send shell EOF with Ctrl+D from Normal — done
+
+Matt asked on 30 December 2026 for Ctrl+D in a Normal terminal view to reach
+the shell. Send the ordinary EOT byte, retaining Normal mode and existing modal
+input ownership; keep text-buffer duplication and Insert shell input unchanged.
+Verify legacy/enhanced reports and shell exit, then commit, push and install.
+Today's Nerd daily gate is recorded under T112 and must not be repeated.
+
+Normal Ctrl+D now sends one EOT byte through the existing shell transport,
+preserving caret/selection and Normal mode. Legacy and enhanced reports,
+paired-character suppression, prompt/pending input ownership, foreground read,
+bash exit and unchanged text duplication are verified. The full native suite
+and the existing terminal-pane scenario pass. PanelCraft refresh remains blocked
+by its offline local server.
+
 ## T114 — Export Linux yanks to the system clipboard — done
 
 Matt reported on 30 December 2026 that yanking does not reach the system

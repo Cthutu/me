@@ -50,6 +50,7 @@ pub Command :: enum {
     SelectWord(usize)
     SelectLine(usize)
     Copy
+    CopyLines(usize)
     Cut
     Paste
     -- Terminal (bracketed) paste: literal text replacing the selection in any
@@ -131,7 +132,7 @@ pub View :: plex {
 }
 
 pub display_column :: fn (text: string, start: usize, position: usize) -> usize {
-    offset         := start
+    offset :       = start
     column : usize = 0
 
     for offset < position {
@@ -350,7 +351,7 @@ impl View {
             return
         }
         longest : usize = 0
-        last            := self.top + self.rows
+        last    :       = self.top + self.rows
 
         on last > doc.lines.count => last = doc.lines.count
         for line in [self.top .. last] {
@@ -391,7 +392,7 @@ impl View {
         on x < self.gutter => return offset
         -- The display column under the pointer, allowing for the whole pane's
         -- horizontal scroll (T84).
-        target         := self.horizontal + (x - self.gutter)
+        target :       = self.horizontal + (x - self.gutter)
         column : usize = 0
 
         for offset < end {
@@ -500,8 +501,8 @@ impl View {
     pub position_column :: fn (self : ^Self,
                                doc  : ^Document,
                                line : usize) -> usize {
-        offset         := doc.line_start(line)
-        end            := doc.line_end(line)
+        offset :       = doc.line_start(line)
+        end    :       = doc.line_end(line)
         column : usize = 0
 
         for offset < end {
